@@ -16,7 +16,8 @@ const adminPanelFromAppValue = 'app';
 bool canOpenAdminPanel(PermissionSet? permissions) =>
     permissions?.allows(adminPanelPermission) ?? false;
 
-/// Địa chỉ trang quản trị mở bằng trình duyệt: `admin_base_url` của discovery
+/// Địa chỉ trang quản trị (mở trong app nếu là https, không thì bằng trình
+/// duyệt; xem embedded_web_access.dart): `admin_base_url` của discovery
 /// (đã kiểm cùng origin lúc đọc), không có thì `<origin của API>/admin/`; luôn
 /// kèm `from=app`. Chưa có discovery thì null.
 Uri? adminPanelUri(SelfHostedServerDiscovery? discovery) {

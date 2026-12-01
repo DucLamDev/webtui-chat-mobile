@@ -88,6 +88,8 @@ class MainActivity : FlutterActivity() {
         ideWebAuth?.dispose()
         ideWebAuth = IdeWebAuth(this, flutterEngine.dartExecutor.binaryMessenger)
         flutterEngine.plugins.add(IdeWebHost())
+        // Trang quản trị / AutoSocial mở trong app: làm cứng WebView, không có cầu nối.
+        flutterEngine.plugins.add(EmbeddedWebHost())
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "webtui/launcher"

@@ -18,6 +18,8 @@ import '../../features/conversations/presentation/screens/channel_detail_screen.
 import '../../features/conversations/presentation/screens/chat_room_screen.dart';
 import '../../features/customer_tickets/presentation/screens/customer_ticket_detail_screen.dart';
 import '../../features/customer_tickets/presentation/screens/customer_ticket_list_screen.dart';
+import '../../features/embedded_web/application/embedded_web_access.dart';
+import '../../features/embedded_web/presentation/screens/embedded_web_screen.dart';
 import '../../features/home/presentation/screens/home_shell_screen.dart';
 import '../../features/ide_web/application/ide_web_access.dart';
 import '../../features/ide_web/presentation/screens/ide_web_screen.dart';
@@ -268,6 +270,20 @@ final appRouterProvider = Provider<GoRouter>((_) {
         path: ideWebRoutePath,
         name: 'ide-web',
         builder: (context, state) => const IdeWebScreen(),
+      ),
+      // Trang web nhúng (WebView): trang quản trị từ Cài đặt, AutoSocial từ tab
+      // Công việc. Màn tự đọc lại trang từ provider (null = tắt / không quyền).
+      GoRoute(
+        path: adminWebRoutePath,
+        name: 'admin-web',
+        builder: (context, state) =>
+            EmbeddedWebScreen(pageProvider: adminWebPageProvider),
+      ),
+      GoRoute(
+        path: autosocialWebRoutePath,
+        name: 'autosocial-web',
+        builder: (context, state) =>
+            EmbeddedWebScreen(pageProvider: autosocialWebPageProvider),
       ),
       // Tab Công việc: màn con (việc của tôi, lịch họp, tệp, lối tắt).
       GoRoute(

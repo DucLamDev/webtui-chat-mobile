@@ -46,6 +46,7 @@ void main() {
     FakeTaskRepository? tasks,
     bool workHub = true,
     bool myNotes = true,
+    bool autosocial = false,
     FakeLauncher? launcher,
     FakeMeetingCalendarRepository? calendar,
     DateTime? now,
@@ -65,6 +66,7 @@ void main() {
         tasks: tasks ?? FakeTaskRepository(threeTasks),
         workHub: workHub,
         myNotes: myNotes,
+        autosocial: autosocial,
         launcher: launcher,
         calendar: calendar,
         now: now,
@@ -285,6 +287,36 @@ void main() {
     await pumpTab(tester, myNotes: false);
     expect(find.byKey(const Key('workspace_module_my_notes')), findsNothing);
     expect(find.text('Ghi chú'), findsNothing);
+  });
+
+  testWidgets('ô AutoSocial: chỉ hiện khi máy chủ bật, bấm mở màn AutoSocial', (
+    tester,
+  ) async {
+    await pumpTab(tester);
+    expect(find.byKey(const Key('workspace_module_autosocial')), findsNothing);
+    expect(find.text('AutoSocial'), findsNothing);
+
+    await pumpTab(tester, autosocial: true);
+    final tile = find.byKey(const Key('workspace_module_autosocial'));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('work_apps_section')),
+        matching: tile,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tile, matching: find.text('AutoSocial')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tile, matching: find.byIcon(Icons.campaign_rounded)),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.text('màn AutoSocial'), findsOneWidget);
   });
 
   testWidgets(

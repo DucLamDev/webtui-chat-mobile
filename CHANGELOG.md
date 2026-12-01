@@ -3,6 +3,25 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.73.0 · 01/12/2026
+### Trang quản trị và AutoSocial mở ngay trong app
+- **Trang quản trị** (Cài đặt → Trang quản trị, chỉ chủ sở hữu / quản trị workspace thấy) nay mở ngay trong app, không
+  chuyển sang trình duyệt nữa. Lần đầu đăng nhập tài khoản như trên web; lần sau vào thẳng. Nút "Về giao diện chat" của
+  trang quản trị đóng trang, về lại app.
+- **Ô AutoSocial** mới ở tab Công việc → Ứng dụng: mở web AutoSocial ngay trong app, đăng nhập bằng tài khoản AutoSocial một
+  lần rồi app nhớ. Ô chỉ hiện khi máy chủ chat đã bật (máy chủ nội bộ VPSTTT, máy chủ bản 1.69.0 trở lên đặt địa chỉ
+  AutoSocial).
+- Hai trang dùng chung kiểu màn của VPSTTT IDE: trang phủ kín màn hình, nút tròn quay lại kéo được (mỗi trang nhớ chỗ
+  riêng), nút Back của máy lùi trang trước rồi mới đóng.
+- An toàn:
+  - đăng xuất hoặc đổi tài khoản chat thì app đóng trang và xoá phiên đăng nhập của các trang này trên máy;
+  - chỉ trang thuộc đúng địa chỉ ở lại trong app, liên kết sang trang khác (vd đăng nhập Facebook khi kết nối tài khoản
+    mạng xã hội) mở bằng trình duyệt;
+  - lời nhắn / hỏi xác nhận của trang hiện bằng hộp của app có ghi tên trang;
+  - màn khoá app đang che thì ẩn trang.
+- Chưa làm: tải tệp xuống ngay trong app (app báo, mời làm trên máy tính); đăng nhập trang quản trị bằng SSO (Google…)
+  trong app.
+
 ## 1.72.1 · 28/11/2026
 ### Sửa lỗi: bản iPhone không dựng được
 - Bản iPhone (TestFlight) dựng hỏng từ khi thêm phần VPSTTT IDE: gói cuộc gọi có một lớp tên `Data` trùng tên với kiểu

@@ -133,12 +133,15 @@ class WorkspaceToolsScreen extends ConsumerWidget {
 IconData _moduleIcon(WorkspaceModule module) => switch (module.id) {
   'my_notes' => Icons.sticky_note_2_rounded,
   'ide_web' => Icons.terminal_rounded,
+  'autosocial' => Icons.campaign_rounded,
   _ => workShortcutIcon(null),
 };
 
 Color _moduleColor(WorkspaceModule module) => switch (module.id) {
   'my_notes' => workAppViolet,
   'ide_web' => workAppBlue,
+  // Khác màu cam của Lịch họp đứng cạnh.
+  'autosocial' => workAppRed,
   _ => workAppBlue,
 };
 

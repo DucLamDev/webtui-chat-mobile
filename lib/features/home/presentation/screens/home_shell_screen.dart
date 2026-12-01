@@ -50,6 +50,7 @@ import '../../../conversations/presentation/screens/webrtc_call_screen.dart';
 import '../../../conversations/presentation/screens/workspace_tools_screen.dart';
 import '../../../conversations/presentation/widgets/conversation_home_views.dart';
 import '../../../conversations/presentation/widgets/incoming_call_view.dart';
+import '../../../embedded_web/application/embedded_web_access.dart';
 import '../../../meeting_calendar/presentation/controllers/meeting_calendar_controllers.dart';
 import '../../../meetings/application/group_call_coordinator.dart';
 import '../../../meetings/application/meeting_providers.dart';
@@ -1741,10 +1742,15 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
     unawaited(context.push(deviceApprovalReviewLocation(id)));
   }
 
-  /// Cài đặt > Trang quản trị: mở trang quản trị (web, đăng nhập riêng) bằng
-  /// trình duyệt. Nút "Về giao diện chat" của trang quản trị mở lại app nhờ
-  /// `from=app` (xem admin_panel_access.dart).
+  /// Cài đặt > Trang quản trị: mở trang quản trị (web, đăng nhập riêng một lần,
+  /// app nhớ phiên) ngay trong app; nút "Về giao diện chat" của trang gửi
+  /// `webtui://chat` (nhờ `from=app`) và màn tự đóng. Nền tảng không có WebView
+  /// hoặc địa chỉ không phải https thì mở bằng trình duyệt như trước.
   Future<void> _openAdminPanel(Uri uri) async {
+    if (ref.read(adminWebPageProvider) != null) {
+      unawaited(context.push<void>(adminWebRoutePath));
+      return;
+    }
     final opened = await ref
         .read(externalUrlLauncherProvider)
         .open(uri.toString());

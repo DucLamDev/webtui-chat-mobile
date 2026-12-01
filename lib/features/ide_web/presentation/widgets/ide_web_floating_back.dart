@@ -37,11 +37,16 @@ class IdeWebFloatingBack extends ConsumerStatefulWidget {
     required this.onPressed,
     required this.capturing,
     this.showBack = true,
+    this.dockProvider,
     super.key,
   });
 
   final VoidCallback onPressed;
   final ValueListenable<bool> capturing;
+
+  /// Nơi nhớ chỗ đậu; mặc định của màn IDE. Trang nhúng khác (trang quản trị,
+  /// AutoSocial) nhớ riêng vì nút của từng trang nằm ở chỗ khác nhau.
+  final StateProvider<IdeWebBackDock>? dockProvider;
 
   /// `false` khi bàn phím đang mở: ẩn nút, chỉ còn chỉ báo thu (nếu có).
   final bool showBack;
@@ -60,7 +65,8 @@ class _IdeWebFloatingBackState extends ConsumerState<IdeWebFloatingBack> {
 
   @override
   Widget build(BuildContext context) {
-    final dock = ref.watch(ideWebBackDockProvider);
+    final dockProvider = widget.dockProvider ?? ideWebBackDockProvider;
+    final dock = ref.watch(dockProvider);
     return LayoutBuilder(
       builder: (context, box) {
         final maxX = (box.maxWidth - _size - _margin).clamp(_margin, 1e9);
@@ -77,7 +83,7 @@ class _IdeWebFloatingBackState extends ConsumerState<IdeWebFloatingBack> {
         void drop() {
           final at = _drag;
           if (at == null) return;
-          ref.read(ideWebBackDockProvider.notifier).state = IdeWebBackDock(
+          ref.read(dockProvider.notifier).state = IdeWebBackDock(
             right: at.dx > (_margin + maxX) / 2,
             y: maxY > _margin
                 ? ((at.dy - _margin) / (maxY - _margin)).clamp(0.0, 1.0)

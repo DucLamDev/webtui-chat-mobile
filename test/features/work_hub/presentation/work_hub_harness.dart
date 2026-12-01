@@ -5,6 +5,7 @@ import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/platform/external_url_launcher.dart';
 import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
 import 'package:webtui_chat/features/conversations/presentation/screens/workspace_tools_screen.dart';
+import 'package:webtui_chat/features/embedded_web/application/embedded_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/meeting_calendar/application/meeting_calendar_providers.dart';
 import 'package:webtui_chat/features/meeting_calendar/presentation/controllers/meeting_calendar_controllers.dart';
@@ -37,6 +38,7 @@ Widget workHubApp({
   Widget home = const Scaffold(body: WorkspaceToolsScreen(workspaceId: 'ws')),
   bool workHub = true,
   bool myNotes = true,
+  bool autosocial = false,
   FakeLauncher? launcher,
   GlobalKey<NavigatorState>? navigatorKey,
   ThemeData? theme,
@@ -80,6 +82,10 @@ Widget workHubApp({
         builder: (_, _) => const Scaffold(body: Text('màn My Note')),
       ),
       GoRoute(
+        path: autosocialWebRoutePath,
+        builder: (_, _) => const Scaffold(body: Text('màn AutoSocial')),
+      ),
+      GoRoute(
         path: '/conversations/:id',
         builder: (_, state) => Scaffold(
           body: Text(
@@ -101,6 +107,7 @@ Widget workHubApp({
       workHubEnabledProvider.overrideWithValue(workHub),
       myNotesEnabledProvider.overrideWithValue(myNotes),
       ideWebEnabledProvider.overrideWithValue(false),
+      autosocialWebEnabledProvider.overrideWithValue(autosocial),
       externalUrlLauncherProvider.overrideWithValue(launcher ?? FakeLauncher()),
       meetingCalendarRepositoryProvider.overrideWithValue(
         calendar ?? FakeMeetingCalendarRepository(),

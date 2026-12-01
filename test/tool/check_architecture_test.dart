@@ -46,6 +46,26 @@ void main() {
     expect(platform.exitCode, 1);
   });
 
+  test(
+    'trang nhúng (trang quản trị, AutoSocial) có đúng một tệp WebView riêng',
+    () async {
+      final ok = await _check({
+        'lib/features/embedded_web/data/webview_flutter_embedded_view.dart':
+            webView,
+      });
+      expect(ok.exitCode, 0, reason: '${ok.stderr}');
+      for (final path in [
+        'lib/features/embedded_web/presentation/screens/a.dart',
+        'lib/features/embedded_web/data/b.dart',
+        'lib/features/embedded_web/application/c.dart',
+      ]) {
+        final bad = await _check({path: webView});
+        expect(bad.exitCode, 1, reason: path);
+        expect('${bad.stderr}', contains('webview_flutter'));
+      }
+    },
+  );
+
   test('luật cũ vẫn chặn Dio ở presentation', () async {
     final bad = await _check({
       'lib/features/x/presentation/a.dart': "import 'package:dio/dio.dart';",

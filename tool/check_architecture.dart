@@ -15,12 +15,13 @@ void main() {
     }
 
     final content = file.readAsStringSync();
-    if (!file.path.replaceAll('\\', '/').endsWith(_webViewOwner)) {
+    final normalizedPath = file.path.replaceAll('\\', '/');
+    if (!_webViewOwners.any(normalizedPath.endsWith)) {
       for (final import in _importsFrom(content)) {
         if (import.toLowerCase().startsWith('package:webview_flutter')) {
           violations.add(
-            '${file.path}: import "$import" bị chặn: chỉ $_webViewOwner '
-            'được dùng WebView',
+            '${file.path}: import "$import" bị chặn: chỉ '
+            '${_webViewOwners.join(', ')} được dùng WebView',
           );
         }
       }
@@ -46,8 +47,12 @@ void main() {
   }
 }
 
-/// Nơi duy nhất được import WebView; phần còn lại dùng cổng `IdeWebView`.
-const _webViewOwner = 'lib/features/ide_web/data/webview_flutter_ide_view.dart';
+/// Hai nơi duy nhất được import WebView, mỗi nơi tự làm cứng WebView của mình;
+/// phần còn lại dùng cổng `IdeWebView` / `EmbeddedWebView`.
+const _webViewOwners = [
+  'lib/features/ide_web/data/webview_flutter_ide_view.dart',
+  'lib/features/embedded_web/data/webview_flutter_embedded_view.dart',
+];
 
 bool _isPresentationSurface(String path, String content) {
   final normalized = path.replaceAll('\\', '/');
