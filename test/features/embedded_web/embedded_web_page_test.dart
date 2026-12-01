@@ -132,4 +132,63 @@ void main() {
     expect(adminWebPageFor(https, platform: TargetPlatform.macOS), isNull);
     expect(adminWebPageFor(null, platform: TargetPlatform.android), isNull);
   });
+
+  test(
+    'hộp thoại chỉ nhận từ chính trang (https, đúng origin, trong phạm vi)',
+    () {
+      for (final url in const [
+        'https://chat.vpsttt.com/admin/',
+        'https://chat.vpsttt.com/admin/users',
+      ]) {
+        expect(isEmbeddedWebDialogSource(_admin, url), isTrue, reason: url);
+      }
+      for (final url in const [
+        // Khung con bên thứ ba, trang lạ vừa lọt vào, ngoài phạm vi, khung trống.
+        'https://ads.example/frame',
+        'https://evil.example/admin/',
+        'https://chat.vpsttt.com/',
+        'about:blank',
+        'about:srcdoc',
+        'http://chat.vpsttt.com/admin/',
+        '',
+      ]) {
+        expect(isEmbeddedWebDialogSource(_admin, url), isFalse, reason: url);
+      }
+    },
+  );
+
+  test(
+    'cùng tài liệu: bỏ khác biệt chữ hoa, cổng mặc định, "/" gốc, fragment',
+    () {
+      expect(
+        isSameEmbeddedWebDocument(
+          'https://autosocial.vpsttt.vn',
+          'https://AutoSocial.vpsttt.vn:443/#top',
+        ),
+        isTrue,
+      );
+      expect(
+        isSameEmbeddedWebDocument(
+          'https://autosocial.vpsttt.vn/a?x=1',
+          'https://autosocial.vpsttt.vn/a?x=1',
+        ),
+        isTrue,
+      );
+      // Ảnh / khung con khác trang chính: không che cả màn.
+      expect(
+        isSameEmbeddedWebDocument(
+          'https://cdn.example/logo.png',
+          'https://autosocial.vpsttt.vn/',
+        ),
+        isFalse,
+      );
+      expect(
+        isSameEmbeddedWebDocument(
+          'https://autosocial.vpsttt.vn/a',
+          'https://autosocial.vpsttt.vn/b',
+        ),
+        isFalse,
+      );
+    },
+  );
 }

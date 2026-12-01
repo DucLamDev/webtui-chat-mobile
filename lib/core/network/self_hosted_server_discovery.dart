@@ -248,6 +248,15 @@ final class SelfHostedServerDiscovery {
       autosocialWebUri: _workAppWebUriOrNull(
         runtime['autosocial_web_url'],
         domain,
+        // Host của API / trang quản trị (cùng origin, nơi trang quản trị cất
+        // token) và trang đăng nhập IDE không được dùng làm tiện ích ngoài.
+        reservedHosts: {
+          apiBaseUri.host.toLowerCase(),
+          ?_ideWebAuthBaseUriOrNull(
+            runtime['ide_web_auth_base_url'],
+            domain,
+          )?.host,
+        },
       ),
       zoneKind: _text(zone['kind']).toLowerCase(),
       privacyPolicy: SelfHostedPrivacyPolicy.fromJson(privacyPolicy),
@@ -797,9 +806,13 @@ Uri? _ideWebAuthBaseUriOrNull(Object? value, String domain) {
 
 /// Địa chỉ web của tiện ích ngoài (AutoSocial) mở trong WebView: chỉ https, tên
 /// miền ASCII thường, không tài khoản / query / fragment / đoạn `..`, không trùng
-/// tên miền chat hay host nhúng IDE (khác origin với trang của chat). Trả về dạng
-/// chuẩn không có "/" cuối; sai thì null (trường tuỳ chọn).
-Uri? _workAppWebUriOrNull(Object? value, String domain) {
+/// tên miền chat, host nhúng IDE hay [reservedHosts] (khác origin với trang của
+/// chat). Trả về dạng chuẩn không có "/" cuối; sai thì null (trường tuỳ chọn).
+Uri? _workAppWebUriOrNull(
+  Object? value,
+  String domain, {
+  Set<String> reservedHosts = const {},
+}) {
   if (value is! String || domain.isEmpty) return null;
   // `Uri.parse` tự gộp `..` / `.`: kiểm trên chuỗi gốc (cả dạng mã hoá `%2e`)
   // để địa chỉ lạ bị bỏ hẳn như phía máy chủ, không lặng lẽ thành địa chỉ khác.
@@ -816,7 +829,8 @@ Uri? _workAppWebUriOrNull(Object? value, String domain) {
   final host = parsed.host.toLowerCase();
   if (!_plainHostPattern.hasMatch(host) ||
       host == domain ||
-      host == 'ide.$domain') {
+      host == 'ide.$domain' ||
+      reservedHosts.contains(host)) {
     return null;
   }
   final segments = parsed.pathSegments.where((s) => s.isNotEmpty).toList();

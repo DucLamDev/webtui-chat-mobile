@@ -18,11 +18,9 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
   WebViewFlutterEmbeddedView(
     this._page, {
     MethodChannel channel = const MethodChannel('webtui/embedded_web_host'),
-    EventChannel eventChannel = const EventChannel(
-      'webtui/embedded_web_host/events',
-    ),
+    Stream<Object?>? hostEvents,
   }) : _channel = channel,
-       _eventChannel = eventChannel {
+       _hostEventStream = hostEvents ?? _sharedHostEvents {
     _controller = WebViewController.fromPlatformCreationParams(
       _creationParams(),
       // Trang nhúng không cần micro / camera của máy.
@@ -30,9 +28,15 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
     );
   }
 
+  /// Một luồng cho cả app: mỗi lần `receiveBroadcastStream` thay bộ nhận của
+  /// lần trước, hai màn chồng nhau sẽ cướp sự kiện của nhau (lọc theo `webViewId`).
+  static final Stream<Object?> _sharedHostEvents = const EventChannel(
+    'webtui/embedded_web_host/events',
+  ).receiveBroadcastStream();
+
   final EmbeddedWebPage _page;
   final MethodChannel _channel;
-  final EventChannel _eventChannel;
+  final Stream<Object?> _hostEventStream;
   late final WebViewController _controller;
   final _events = StreamController<EmbeddedWebEvent>.broadcast();
   StreamSubscription<Object?>? _hostEvents;
@@ -43,6 +47,9 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
 
   /// Đang cố ý ở trang trống (vừa dừng trang ra ngoài phạm vi / đang huỷ).
   bool _blank = false;
+
+  /// Trang chính đang tải / đang hiện (để biết lỗi chứng chỉ của trang chính).
+  String? _mainUrl;
 
   static PlatformWebViewControllerCreationParams _creationParams() {
     if (WebViewPlatform.instance is WebKitWebViewPlatform) {
@@ -82,18 +89,27 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
         onProgress: (percent) => _add(EmbeddedWebProgress(percent)),
         onWebResourceError: _onResourceError,
         onSslAuthError: (error) {
-          // Lỗi chứng chỉ không bao giờ cho qua.
+          // Lỗi chứng chỉ không bao giờ cho qua. Android báo cả tài nguyên con
+          // (ảnh, khung con): chỉ trang chính hỏng mới che cả màn; iOS báo
+          // trang chính hỏng qua onWebResourceError.
           unawaited(error.cancel());
-          _add(const EmbeddedWebLoadFailed(offline: false));
+          if (error.platform case final AndroidSslAuthError android
+              when _isMainDocument(android.url)) {
+            _add(const EmbeddedWebLoadFailed(offline: false));
+          }
         },
         onHttpAuthRequest: (request) => request.onCancel(),
       ),
     );
-    await _controller.setOnJavaScriptAlertDialog(
-      (request) => dialogs.alert(request.message),
-    );
+    // Hộp thoại chỉ nhận từ chính trang (đúng origin, trong phạm vi): khung con
+    // bên thứ ba hay trang lạ vừa lọt vào (Android POST) không được mượn tên
+    // trang để hỏi người dùng.
+    await _controller.setOnJavaScriptAlertDialog((request) async {
+      if (_fromPage(request.url)) await dialogs.alert(request.message);
+    });
     await _controller.setOnJavaScriptConfirmDialog(
-      (request) => dialogs.confirm(request.message),
+      (request) async =>
+          _fromPage(request.url) && await dialogs.confirm(request.message),
     );
     // `prompt()` chưa hỗ trợ: trả chuỗi rỗng như người dùng không nhập gì.
     await _controller.setOnJavaScriptTextInputDialog((_) async => '');
@@ -103,7 +119,7 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
       await android.setGeolocationEnabled(false);
       await android.setMixedContentMode(MixedContentMode.neverAllow);
       await android.setOnShowFileSelector(_pickFiles);
-      _hostEvents = _eventChannel.receiveBroadcastStream().listen(
+      _hostEvents = _hostEventStream.listen(
         _onHostEvent,
         onError: (Object _) {},
       );
@@ -137,7 +153,16 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
   @override
   Future<void> load(Uri uri) {
     _blank = false;
+    _mainUrl = uri.toString();
     return _controller.loadRequest(uri);
+  }
+
+  bool _fromPage(String url) =>
+      !_blank && !_disposed && isEmbeddedWebDialogSource(_page, url);
+
+  bool _isMainDocument(String url) {
+    final main = _mainUrl;
+    return main != null && isSameEmbeddedWebDocument(url, main);
   }
 
   @override
@@ -193,7 +218,10 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
     }
     switch (decideEmbeddedWebNavigation(_page, uri)) {
       case EmbeddedWebNavigation.allow:
-        if (uri.scheme != 'about') _blank = false;
+        if (uri.scheme != 'about') {
+          _blank = false;
+          _mainUrl = request.url;
+        }
         return NavigationDecision.navigate;
       case EmbeddedWebNavigation.external:
         _add(EmbeddedWebOpenExternal(uri));
@@ -212,8 +240,10 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
     if (uri.scheme == 'about') return;
     // Android không hỏi trước khi điều hướng bằng POST (gửi form): kiểm lại ở
     // đây, trang ra ngoài phạm vi thì dừng ngay.
-    if (decideEmbeddedWebNavigation(_page, uri) !=
+    if (decideEmbeddedWebNavigation(_page, uri) ==
         EmbeddedWebNavigation.allow) {
+      _mainUrl = url;
+    } else {
       _blank = true;
       unawaited(
         _controller.loadRequest(Uri.parse('about:blank')).catchError((_) {}),
@@ -265,6 +295,11 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
         for (final file in result?.files ?? const <PlatformFile>[]) ?file.path,
       ];
       _picked.addAll(paths);
+      if (_disposed) {
+        // Đóng màn / đăng xuất trong lúc đang chọn: không để bản sao nằm lại.
+        await _deletePicked();
+        return const [];
+      }
       return [for (final path in paths) Uri.file(path).toString()];
     } on Object {
       return const [];

@@ -136,6 +136,49 @@ void main() {
     expect(_discovery(url: 42).autosocialWebUri, isNull);
   });
 
+  test('không trùng host của API / trang quản trị hay trang đăng nhập IDE', () {
+    // API ở host riêng (khác tên miền chat): AutoSocial trỏ vào đó bị bỏ.
+    final apiHost = SelfHostedServerDiscovery.fromApiResponse(
+      requestedServer: Uri.parse('https://chat.vpsttt.com'),
+      mobileVersion: '1.2.0',
+      payload: {
+        'data': {
+          'version': '1',
+          'instance_id': '11111111-1111-4111-8111-111111111111',
+          'domain': 'chat.vpsttt.com',
+          'zone': {
+            'status': 'active',
+            'name': 'Test',
+            'kind': 'vpsttt_internal',
+          },
+          'runtime': {
+            'api_base_url': 'https://chat.vpsttt.com',
+            'ws_base_url': 'wss://chat.vpsttt.com/ws',
+            'api_contract_version': 1,
+            'server_version': '1.0.0',
+            'app_version': '1.0.0',
+            'minimum_supported_mobile_version': '1.0.0',
+            'ide_web_auth_base_url': 'https://login.ide.example',
+            'autosocial_web_url': 'https://login.ide.example',
+          },
+          'deployment': {'status': 'ready'},
+          'capabilities': {
+            'self_hosted': true,
+            'chat': true,
+            'moderation': true,
+            'reporting': true,
+            'blocking': true,
+            'account_deletion': true,
+            'legal_acceptance': true,
+            'autosocial_web': true,
+          },
+        },
+      },
+    );
+    expect(apiHost.autosocialWebUri, isNull);
+    expect(apiHost.autosocialWebEnabled, isFalse);
+  });
+
   test('bản discovery lưu trên máy giữ cờ và địa chỉ AutoSocial', () {
     final restored = SelfHostedServerDiscovery.fromStorageSnapshot(
       encodedSnapshot: _discovery().toStorageSnapshot(),

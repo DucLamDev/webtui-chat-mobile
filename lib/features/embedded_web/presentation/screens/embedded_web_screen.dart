@@ -82,6 +82,7 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
   bool _locked = false;
   bool _popping = false;
   bool _dialogOpen = false;
+  DialogRoute<Object?>? _dialogRoute;
   final _dialogTimes = <DateTime>[];
   final _externalTimes = <DateTime>[];
   final _noCapture = ValueNotifier<bool>(false);
@@ -271,25 +272,10 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
     await _open();
   }
 
-  Future<void> _backToStart() async {
-    final view = _view;
-    final page = _page;
-    if (view == null || page == null) {
-      await _open();
-      return;
-    }
-    setState(() {
-      _problem = null;
-      _leftUri = null;
-      _loading = true;
-      _progress = 0;
-    });
-    try {
-      await view.load(page.startUri);
-    } on Object {
-      _fail(EmbeddedWebProblem.server);
-    }
-  }
+  /// Về trang đầu sau khi trang chạy ra ngoài phạm vi: tạo WebView mới để lịch
+  /// sử lùi không còn trang lạ (Android lùi về trang cũ không qua luật điều
+  /// hướng). Phiên đăng nhập nằm trong kho WebView nên không mất.
+  Future<void> _backToStart() => _open();
 
   Future<void> _onBack() async {
     final view = _view;
@@ -307,14 +293,42 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
 
   void _close() {
     if (!mounted || _popping) return;
-    _popping = true;
+    _dismissDialog();
+    final route = ModalRoute.of(context);
     final navigator = Navigator.of(context);
+    if (route != null && !route.isCurrent) {
+      // Màn khác (vd phòng chat mở từ thông báo) đang đè lên: gỡ đúng màn này,
+      // không pop nhầm màn trên.
+      if (route.isActive) {
+        _popping = true;
+        navigator.removeRoute(route);
+      }
+      return;
+    }
+    _popping = true;
     if (navigator.canPop()) {
       navigator.pop();
     } else {
       // Màn mở thẳng (không có màn trước): về trang chủ.
       context.go('/');
     }
+  }
+
+  /// Gỡ hộp thoại của trang đang mở (nếu có), không đụng màn khác.
+  void _dismissDialog() {
+    final route = _dialogRoute;
+    _dialogRoute = null;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  Future<T?> _showPageDialog<T>(WidgetBuilder builder) {
+    final route = DialogRoute<T>(context: context, builder: builder);
+    _dialogRoute = route;
+    return Navigator.of(context, rootNavigator: true).push(route).whenComplete(
+      () {
+        if (identical(_dialogRoute, route)) _dialogRoute = null;
+      },
+    );
   }
 
   bool _allowDialog() => !_dialogOpen && _allowBurst(_dialogTimes);
@@ -347,9 +361,8 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
     if (!_allowDialog()) return;
     _dialogOpen = true;
     try {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => WebTuiDialog(
+      await _showPageDialog<void>(
+        (context) => WebTuiDialog(
           title: _dialogTitle(),
           message: _trimMessage(message),
           actions: [
@@ -372,11 +385,26 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
     if (!_allowDialog()) return false;
     _dialogOpen = true;
     try {
-      return await showWebTuiConfirmDialog(
-        context,
-        title: _dialogTitle(),
-        message: _trimMessage(message),
+      final confirmed = await _showPageDialog<bool>(
+        (context) => WebTuiDialog(
+          title: _dialogTitle(),
+          message: _trimMessage(message),
+          actions: [
+            WebTuiDialogAction(
+              key: const Key('webtui_dialog_cancel'),
+              label: tr('Huỷ', 'Cancel'),
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+            WebTuiDialogAction(
+              key: const Key('webtui_dialog_confirm'),
+              label: tr('Đồng ý', 'OK'),
+              primary: true,
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+          ],
+        ),
       );
+      return confirmed ?? false;
     } finally {
       _dialogOpen = false;
     }

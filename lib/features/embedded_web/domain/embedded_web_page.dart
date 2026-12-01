@@ -35,6 +35,8 @@ final class EmbeddedWebPage {
   String get host => startUri.host;
 
   /// Tiền tố đường dẫn được ở trong WebView (vd. `/admin`); rỗng = cả trang.
+  /// Chỉ để trải nghiệm (không lạc sang web chat / API), KHÔNG phải ranh giới
+  /// bảo mật: mọi trang cùng origin dùng chung cookie / localStorage.
   String get scopePath {
     final path = startUri.path;
     return path.endsWith('/') ? path.substring(0, path.length - 1) : path;
@@ -102,6 +104,30 @@ EmbeddedWebNavigation decideEmbeddedWebNavigation(
     return EmbeddedWebNavigation.external;
   }
   return EmbeddedWebNavigation.block;
+}
+
+/// Hộp `alert` / `confirm` chỉ được hiện khi do chính trang gọi: khung https
+/// đúng origin, trong phạm vi. Khung con bên thứ ba hay trang lạ vừa lọt vào
+/// (Android gửi form POST) không được mượn tên trang để hỏi người dùng.
+bool isEmbeddedWebDialogSource(EmbeddedWebPage page, String url) {
+  final uri = Uri.tryParse(url);
+  return uri != null &&
+      uri.scheme.toLowerCase() == 'https' &&
+      decideEmbeddedWebNavigation(page, uri) == EmbeddedWebNavigation.allow;
+}
+
+/// [a] và [b] cùng một tài liệu (bỏ khác biệt chữ hoa tên máy, cổng mặc định,
+/// "/" ở gốc, fragment): lỗi chứng chỉ Android báo kèm địa chỉ, chỉ trang chính
+/// hỏng mới che cả màn.
+bool isSameEmbeddedWebDocument(String a, String b) {
+  String key(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null) return value;
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    return '${_origin(uri)}$path?${uri.query}';
+  }
+
+  return key(a) == key(b);
 }
 
 String _origin(Uri uri) {

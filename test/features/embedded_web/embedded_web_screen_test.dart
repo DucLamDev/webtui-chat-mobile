@@ -292,8 +292,12 @@ void main() {
       await tester.tap(_key('embedded_web_open_external'));
       await rig.pump(tester);
       expect(rig.launcher.opened, ['https://evil.example/login']);
+      final first = rig.view;
       await tester.tap(_key('embedded_web_back_to_start'));
       await rig.pump(tester);
+      // WebView mới: lịch sử lùi không còn trang lạ.
+      expect(first.disposed, isTrue);
+      expect(rig.views, hasLength(2));
       expect(rig.log.last, 'load:https://autosocial.vpsttt.vn');
       expect(_key('embedded_web_problem_leftScope'), findsNothing);
     },
@@ -330,6 +334,49 @@ void main() {
     expect(rig.log, ['dispose', 'clear']);
     expect(find.text('mở'), findsOneWidget);
     expect(rig.markers.value, isNull);
+  });
+
+  testWidgets(
+    'đăng xuất khi màn khác đè lên: gỡ đúng màn trang nhúng, màn trên giữ nguyên',
+    (tester) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('phòng chat')),
+          ),
+        ),
+      );
+      await rig.pump(tester);
+      final cleared = rig.cleaner.clearAll();
+      await rig.pump(tester);
+      await cleared;
+      expect(rig.view.disposed, isTrue);
+      expect(find.text('phòng chat'), findsOneWidget);
+      navigator.pop();
+      await rig.pump(tester);
+      // Màn trang nhúng đã bị gỡ: lùi một lần là về màn đầu.
+      expect(find.text('mở'), findsOneWidget);
+      expect(_key('fake_web'), findsNothing);
+    },
+  );
+
+  testWidgets('đăng xuất khi hộp thoại của trang đang mở: gỡ cả hộp lẫn màn', (
+    tester,
+  ) async {
+    final rig = _Rig();
+    await rig.open(tester);
+    final confirmed = rig.view.dialogs!.confirm('Đăng bài này?');
+    await rig.pump(tester);
+    expect(find.text('Đăng bài này?'), findsOneWidget);
+    final cleared = rig.cleaner.clearAll();
+    await rig.pump(tester);
+    await cleared;
+    expect(find.text('Đăng bài này?'), findsNothing);
+    expect(find.text('mở'), findsOneWidget);
+    expect(await confirmed, isFalse);
   });
 
   testWidgets('không có trang (tắt / không quyền): không tạo WebView', (
