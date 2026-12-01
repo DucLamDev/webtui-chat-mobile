@@ -107,13 +107,15 @@ EmbeddedWebNavigation decideEmbeddedWebNavigation(
 }
 
 /// Hộp `alert` / `confirm` chỉ được hiện khi do chính trang gọi: khung https
-/// đúng origin, trong phạm vi. Khung con bên thứ ba hay trang lạ vừa lọt vào
-/// (Android gửi form POST) không được mượn tên trang để hỏi người dùng.
+/// đúng origin. Khung con bên thứ ba hay trang lạ vừa lọt vào (Android gửi form
+/// POST) không được mượn tên trang để hỏi người dùng. Không xét tiền tố đường
+/// dẫn (không phải ranh giới bảo mật; WebView có thể báo địa chỉ khung ban đầu).
 bool isEmbeddedWebDialogSource(EmbeddedWebPage page, String url) {
   final uri = Uri.tryParse(url);
   return uri != null &&
       uri.scheme.toLowerCase() == 'https' &&
-      decideEmbeddedWebNavigation(page, uri) == EmbeddedWebNavigation.allow;
+      uri.userInfo.isEmpty &&
+      _origin(uri) == page.origin;
 }
 
 /// [a] và [b] cùng một tài liệu (bỏ khác biệt chữ hoa tên máy, cổng mặc định,

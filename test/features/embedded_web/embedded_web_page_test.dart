@@ -133,29 +133,31 @@ void main() {
     expect(adminWebPageFor(null, platform: TargetPlatform.android), isNull);
   });
 
-  test(
-    'hộp thoại chỉ nhận từ chính trang (https, đúng origin, trong phạm vi)',
-    () {
-      for (final url in const [
-        'https://chat.vpsttt.com/admin/',
-        'https://chat.vpsttt.com/admin/users',
-      ]) {
-        expect(isEmbeddedWebDialogSource(_admin, url), isTrue, reason: url);
-      }
-      for (final url in const [
-        // Khung con bên thứ ba, trang lạ vừa lọt vào, ngoài phạm vi, khung trống.
-        'https://ads.example/frame',
-        'https://evil.example/admin/',
-        'https://chat.vpsttt.com/',
-        'about:blank',
-        'about:srcdoc',
-        'http://chat.vpsttt.com/admin/',
-        '',
-      ]) {
-        expect(isEmbeddedWebDialogSource(_admin, url), isFalse, reason: url);
-      }
-    },
-  );
+  test('hộp thoại chỉ nhận từ chính trang (https, đúng origin)', () {
+    for (final url in const [
+      'https://chat.vpsttt.com/admin/',
+      'https://chat.vpsttt.com/admin/users',
+      // Không xét tiền tố đường dẫn: WebView có thể báo địa chỉ khung không
+      // kèm đường dẫn; hộp "Xoá?" thật của trang không được bị chặn nhầm.
+      'https://chat.vpsttt.com/',
+      'https://CHAT.vpsttt.com:443',
+    ]) {
+      expect(isEmbeddedWebDialogSource(_admin, url), isTrue, reason: url);
+    }
+    for (final url in const [
+      // Khung con bên thứ ba, trang lạ vừa lọt vào, khung trống, http.
+      'https://ads.example/frame',
+      'https://evil.example/admin/',
+      'https://chat.vpsttt.com.evil.example/admin/',
+      'https://a@chat.vpsttt.com/admin/',
+      'about:blank',
+      'about:srcdoc',
+      'http://chat.vpsttt.com/admin/',
+      '',
+    ]) {
+      expect(isEmbeddedWebDialogSource(_admin, url), isFalse, reason: url);
+    }
+  });
 
   test(
     'cùng tài liệu: bỏ khác biệt chữ hoa, cổng mặc định, "/" gốc, fragment',

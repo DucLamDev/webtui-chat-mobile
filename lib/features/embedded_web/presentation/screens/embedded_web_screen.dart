@@ -81,6 +81,11 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
   int _progress = 0;
   bool _locked = false;
   bool _popping = false;
+
+  /// Phải đóng nhưng màn khác (phòng chat mở từ thông báo, cuộc gọi...) đang đè
+  /// lên: đợi màn đó rời đi rồi mới pop (go_router chỉ biết trang bị bỏ qua pop;
+  /// gỡ thẳng bằng removeRoute thì nó dựng lại màn này khi người dùng lùi).
+  bool _closeWhenCurrent = false;
   bool _dialogOpen = false;
   DialogRoute<Object?>? _dialogRoute;
   final _dialogTimes = <DateTime>[];
@@ -102,6 +107,11 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _locked = AppLockScope.isObscured(context);
+    final current = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_closeWhenCurrent && current) {
+      _closeWhenCurrent = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _close());
+    }
   }
 
   @override
@@ -294,17 +304,13 @@ class _EmbeddedWebScreenState extends ConsumerState<EmbeddedWebScreen>
   void _close() {
     if (!mounted || _popping) return;
     _dismissDialog();
-    final route = ModalRoute.of(context);
-    final navigator = Navigator.of(context);
-    if (route != null && !route.isCurrent) {
-      // Màn khác (vd phòng chat mở từ thông báo) đang đè lên: gỡ đúng màn này,
-      // không pop nhầm màn trên.
-      if (route.isActive) {
-        _popping = true;
-        navigator.removeRoute(route);
-      }
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      // Màn khác đang đè lên: không pop nhầm màn trên; đóng khi màn này lại ở
+      // trên cùng (đăng xuất thì WebView đã huỷ trước, không còn gì chạy ngầm).
+      _closeWhenCurrent = true;
       return;
     }
+    final navigator = Navigator.of(context);
     _popping = true;
     if (navigator.canPop()) {
       navigator.pop();

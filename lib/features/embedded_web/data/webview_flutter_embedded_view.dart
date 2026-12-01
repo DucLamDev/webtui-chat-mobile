@@ -308,7 +308,10 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
 
   /// Bản sao tệp người dùng chọn cho trang (bộ chọn tệp để trong cache).
   Future<void> _deletePicked() async {
-    for (final path in _picked) {
+    // Chép ra trước: lần chọn tệp về muộn có thể thêm vào danh sách giữa chừng.
+    final paths = _picked.toList();
+    _picked.clear();
+    for (final path in paths) {
       // Chỉ xoá bản sao trong cache, không bao giờ xoá tệp gốc.
       if (!path.contains('/cache/file_picker/')) continue;
       try {
@@ -317,6 +320,5 @@ final class WebViewFlutterEmbeddedView implements EmbeddedWebView {
         // Hệ điều hành tự dọn cache.
       }
     }
-    _picked.clear();
   }
 }
