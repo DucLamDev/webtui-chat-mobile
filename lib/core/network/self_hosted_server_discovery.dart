@@ -22,6 +22,7 @@ final class SelfHostedServerDiscovery {
     this.adminBaseUri,
     this.ideWebBaseUri,
     this.ideWebAuthBaseUri,
+    this.autosocialWebUri,
     this.zoneKind = '',
     this.privacyPolicy = const SelfHostedPrivacyPolicy(),
     this.sessionPolicy = const SessionPolicy(),
@@ -213,6 +214,8 @@ final class SelfHostedServerDiscovery {
         // IDE trên điện thoại (cổng IDE đã cấu hình); thiếu trường = tắt.
         // VPSTTT IDE nhúng bằng WebView; thiếu trường = tắt.
         ideWeb: capabilities['ide_web'] == true,
+        // Ô AutoSocial ở tab Công việc; thiếu trường = tắt.
+        autosocialWeb: capabilities['autosocial_web'] == true,
         secretMessages: capabilities['secret_messages'] == true,
         mfa: capabilities['mfa'] == true,
         // Lõi 5: phê duyệt chung; máy chủ cũ không trả → tắt.
@@ -241,6 +244,19 @@ final class SelfHostedServerDiscovery {
       ideWebAuthBaseUri: _ideWebAuthBaseUriOrNull(
         runtime['ide_web_auth_base_url'],
         domain,
+      ),
+      autosocialWebUri: _workAppWebUriOrNull(
+        runtime['autosocial_web_url'],
+        domain,
+        // Host của API / trang quản trị (cùng origin, nơi trang quản trị cất
+        // token) và trang đăng nhập IDE không được dùng làm tiện ích ngoài.
+        reservedHosts: {
+          apiBaseUri.host.toLowerCase(),
+          ?_ideWebAuthBaseUriOrNull(
+            runtime['ide_web_auth_base_url'],
+            domain,
+          )?.host,
+        },
       ),
       zoneKind: _text(zone['kind']).toLowerCase(),
       privacyPolicy: SelfHostedPrivacyPolicy.fromJson(privacyPolicy),
@@ -299,6 +315,11 @@ final class SelfHostedServerDiscovery {
   /// khoản, host khác host nhúng và khác tên miền chat. Sai dạng thì null.
   final Uri? ideWebAuthBaseUri;
 
+  /// Web AutoSocial (`runtime.autosocial_web_url`) mở trong WebView từ tab Công
+  /// việc: `https://<host>[:cổng][/đường dẫn]`, không tài khoản / query /
+  /// fragment, host khác tên miền chat và host nhúng IDE. Sai dạng thì null.
+  final Uri? autosocialWebUri;
+
   /// Chính sách riêng tư (khoá máy, tin bí mật); máy chủ cũ không trả thì dùng mặc định.
   final SelfHostedPrivacyPolicy privacyPolicy;
 
@@ -318,6 +339,13 @@ final class SelfHostedServerDiscovery {
   /// có). Thiếu một điều kiện là tắt; máy chủ vẫn kiểm ở mọi API.
   bool get ideWebEnabled =>
       vpstttInternalModules && capabilities.ideWeb && ideWebBaseUri != null;
+
+  /// Ô AutoSocial (WebView): như IDE, chỉ máy chủ nội bộ VPSTTT có bật và địa
+  /// chỉ hợp lệ. Đăng nhập bằng tài khoản AutoSocial ngay trong trang.
+  bool get autosocialWebEnabled =>
+      vpstttInternalModules &&
+      capabilities.autosocialWeb &&
+      autosocialWebUri != null;
 
   /// Tab / kênh Automation (kênh bot nội bộ) chỉ có trên server nội bộ VPSTTT.
   bool get automationEnabled =>
@@ -351,6 +379,8 @@ final class SelfHostedServerDiscovery {
             'ide_web_base_url': ideWebBaseUri.toString(),
           if (ideWebAuthBaseUri != null)
             'ide_web_auth_base_url': ideWebAuthBaseUri.toString(),
+          if (autosocialWebUri != null)
+            'autosocial_web_url': autosocialWebUri.toString(),
           'app_name': name,
           'logo_url': logoUrl,
           'api_contract_version': apiContractVersion,
@@ -441,6 +471,7 @@ final class SelfHostedCapabilities {
     this.transcription = false,
     this.myNotes = false,
     this.ideWeb = false,
+    this.autosocialWeb = false,
     this.secretMessages = false,
     this.mfa = false,
     this.approvals = false,
@@ -484,6 +515,9 @@ final class SelfHostedCapabilities {
 
   /// VPSTTT IDE nhúng bằng WebView (`ide_web`).
   final bool ideWeb;
+
+  /// Ô AutoSocial (web AutoSocial trong WebView) ở tab Công việc (`autosocial_web`).
+  final bool autosocialWeb;
 
   /// Tin nhắn bí mật tự xoá.
   final bool secretMessages;
@@ -542,6 +576,7 @@ final class SelfHostedCapabilities {
       'transcription': transcription,
       'my_notes': myNotes,
       'ide_web': ideWeb,
+      'autosocial_web': autosocialWeb,
       'secret_messages': secretMessages,
       'mfa': mfa,
       'approvals': approvals,
@@ -768,6 +803,50 @@ Uri? _ideWebAuthBaseUriOrNull(Object? value, String domain) {
   }
   return Uri(scheme: 'https', host: host);
 }
+
+/// Địa chỉ web của tiện ích ngoài (AutoSocial) mở trong WebView: chỉ https, tên
+/// miền ASCII thường, không tài khoản / query / fragment / đoạn `..`, không trùng
+/// tên miền chat, host nhúng IDE hay [reservedHosts] (khác origin với trang của
+/// chat). Trả về dạng chuẩn không có "/" cuối; sai thì null (trường tuỳ chọn).
+Uri? _workAppWebUriOrNull(
+  Object? value,
+  String domain, {
+  Set<String> reservedHosts = const {},
+}) {
+  if (value is! String || domain.isEmpty) return null;
+  // `Uri.parse` tự gộp `..` / `.`: kiểm trên chuỗi gốc (cả dạng mã hoá `%2e`)
+  // để địa chỉ lạ bị bỏ hẳn như phía máy chủ, không lặng lẽ thành địa chỉ khác.
+  if (_dotSegmentPattern.hasMatch(value)) return null;
+  final parsed = Uri.tryParse(value.trim());
+  if (parsed == null ||
+      parsed.scheme != 'https' ||
+      parsed.host.isEmpty ||
+      parsed.userInfo.isNotEmpty ||
+      parsed.hasQuery ||
+      parsed.hasFragment) {
+    return null;
+  }
+  final host = parsed.host.toLowerCase();
+  if (!_plainHostPattern.hasMatch(host) ||
+      host == domain ||
+      host == 'ide.$domain' ||
+      reservedHosts.contains(host)) {
+    return null;
+  }
+  final segments = parsed.pathSegments.where((s) => s.isNotEmpty).toList();
+  if (segments.any((s) => s == '.' || s == '..')) return null;
+  return Uri(
+    scheme: 'https',
+    host: host,
+    port: parsed.port == 443 ? null : parsed.port,
+    pathSegments: segments.isEmpty ? null : segments,
+  );
+}
+
+final _dotSegmentPattern = RegExp(
+  r'/\.{1,2}(?:[/?#]|$)|%2e',
+  caseSensitive: false,
+);
 
 final _plainHostPattern = RegExp(
   r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$',

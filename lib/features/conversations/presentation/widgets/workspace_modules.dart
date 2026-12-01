@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../design_system/icons/webtui_icons.dart';
 import '../../../../l10n/app_strings.dart';
+import '../../../embedded_web/application/embedded_web_access.dart';
 import '../../../ide_web/application/ide_web_access.dart';
 import '../../../my_notes/presentation/controllers/my_notes_access_provider.dart';
 
@@ -28,8 +29,8 @@ final class WorkspaceModule {
   final bool enabled;
 }
 
-/// Danh sách tiện ích đã đăng ký. Hiện chỉ có My Note (bật theo máy chủ);
-/// tiện ích khác (IDE, mini app...) đăng ký thêm ở đây khi sẵn sàng.
+/// Danh sách tiện ích đã đăng ký (bật theo máy chủ): My Note, VPSTTT IDE,
+/// AutoSocial; tiện ích khác (mini app...) đăng ký thêm ở đây khi sẵn sàng.
 final workspaceModulesProvider = Provider<List<WorkspaceModule>>((ref) {
   return [
     WorkspaceModule(
@@ -56,6 +57,17 @@ final workspaceModulesProvider = Provider<List<WorkspaceModule>>((ref) {
       icon: WebTuiIcons.bot,
       routeFor: (_) => ideWebRoutePath,
       enabled: ref.watch(ideWebEnabledProvider),
+    ),
+    WorkspaceModule(
+      id: 'autosocial',
+      title: 'AutoSocial',
+      description: tr(
+        'Đăng bài mạng xã hội, ngay trong ứng dụng',
+        'Social media publishing, inside the app',
+      ),
+      icon: WebTuiIcons.announcement,
+      routeFor: (_) => autosocialWebRoutePath,
+      enabled: ref.watch(autosocialWebEnabledProvider),
     ),
   ];
 });
