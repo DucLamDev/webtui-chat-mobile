@@ -352,7 +352,8 @@ class IdeDeviceSecurity(private val activity: Activity) {
                         finish("ok")
                     }
 
-                    // Quét sai một lần: hộp vẫn mở cho thử lại, không trả kết quả.
+                    // Quét sai một lần (onAuthenticationFailed, không ghi đè) thì hộp vẫn mở cho thử
+                    // lại. Hàm dưới chỉ chạy khi hộp đóng hẳn: huỷ, hết giờ, khoá vì sai nhiều lần.
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                         if (confirmSignal === signal) confirmSignal = null
                         finish(
