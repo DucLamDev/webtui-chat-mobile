@@ -926,10 +926,63 @@ enum IdeDeviceSecurity {
         reason: arguments?["reason"] as? String ?? "Xác nhận thao tác IDE",
         result: result
       )
+    case "biometryKind":
+      result(biometryKind())
+    case "confirmDevice":
+      confirmDevice(
+        reason: arguments?["reason"] as? String ?? "Xác nhận để dùng IDE",
+        result: result
+      )
     default:
       return false
     }
     return true
+  }
+
+  /// Loại sinh trắc dùng được lúc này (chỉ để vẽ nút): `faceId`, `touchId` hoặc `none`
+  /// (chưa đăng ký / bị khoá tạm: hệ thống sẽ hỏi mật mã).
+  private static func biometryKind() -> String {
+    let context = LAContext()
+    var error: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+      return "none"
+    }
+    switch context.biometryType {
+    case .faceID:
+      return "faceId"
+    case .touchID:
+      return "touchId"
+    default:
+      return "none"
+    }
+  }
+
+  /// Hỏi Face ID / Touch ID, cho dùng mật mã máy thay thế. Trả chuỗi `ok`, `cancelled`,
+  /// `noLock` (máy chưa đặt mật mã) hoặc `unavailable`. Không gắn khoá mật mã.
+  private static func confirmDevice(reason: String, result: @escaping FlutterResult) {
+    let context = LAContext()
+    var error: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+      let code = (error as? LAError)?.code
+      result(code == .passcodeNotSet ? "noLock" : "unavailable")
+      return
+    }
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { success, error in
+      let value: String
+      if success {
+        value = "ok"
+      } else {
+        switch (error as? LAError)?.code {
+        case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
+          value = "cancelled"
+        case .passcodeNotSet?:
+          value = "noLock"
+        default:
+          value = "unavailable"
+        }
+      }
+      DispatchQueue.main.async { result(value) }
+    }
   }
 
   private static func keyError(_ code: String, _ result: FlutterResult) {

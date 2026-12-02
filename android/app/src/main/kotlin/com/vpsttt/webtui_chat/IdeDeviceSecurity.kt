@@ -3,6 +3,7 @@ package com.vpsttt.webtui_chat
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -38,14 +39,20 @@ class IdeDeviceSecurity(private val activity: Activity) {
         private const val ERROR_NEGATIVE_BUTTON = 13
         // Khoá xác nhận: chỉ sinh trắc học mức mạnh.
         private const val STEP_AUTHENTICATORS = BiometricManager.Authenticators.BIOMETRIC_STRONG
+        // Mã yêu cầu của màn mã mở máy (Android 7–9).
+        private const val CONFIRM_REQUEST = 0x1DE5
     }
 
     fun handles(method: String) =
-        method == "createStepKey" || method == "signWithStepKey" || method == "deleteStepKey"
+        method == "createStepKey" || method == "signWithStepKey" ||
+            method == "deleteStepKey" || method == "confirmDevice" ||
+            method == "biometryKind"
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         val args = call.arguments as? Map<*, *>
         when (call.method) {
+            "biometryKind" -> result.success(biometryKind())
+            "confirmDevice" -> confirmDevice(args?.get("reason") as? String, result)
             "createStepKey" -> createStepKey(args?.get("alias") as? String, result)
             "deleteStepKey" -> deleteStepKey(args?.get("alias") as? String, result)
             "signWithStepKey" -> signWithStepKey(
@@ -285,5 +292,149 @@ class IdeDeviceSecurity(private val activity: Activity) {
                 }
             }
         )
+    }
+
+    // ---- xác nhận chủ máy trước khi hiện IDE ----
+
+    /** Màn mã mở máy (đường KeyguardManager) đang chờ kết quả; lượt mới thì huỷ lượt cũ. */
+    private var pendingConfirm: ((String) -> Unit)? = null
+
+    /** Hộp BiometricPrompt đang mở; lượt mới thì đóng hộp cũ. */
+    private var confirmSignal: CancellationSignal? = null
+
+    /**
+     * Hỏi vân tay / khuôn mặt, cho dùng mã mở máy thay thế. Trả về chuỗi:
+     * `ok`, `cancelled`, `noLock` (máy chưa đặt khoá màn hình), `unavailable`.
+     * Không gắn khoá mật mã: chỉ chặn người cầm máy đã mở khoá vào thẳng IDE.
+     */
+    private fun confirmDevice(reason: String?, result: MethodChannel.Result) {
+        pendingConfirm?.invoke("cancelled")
+        pendingConfirm = null
+        confirmSignal?.cancel()
+        confirmSignal = null
+        if (!deviceSecure()) {
+            result.success("noLock")
+            return
+        }
+        val completed = AtomicBoolean(false)
+        val finish: (String) -> Unit = { value ->
+            if (completed.compareAndSet(false, true)) result.success(value)
+        }
+        if (useKeyguardForConfirm()) {
+            confirmWithKeyguard(reason, finish)
+            return
+        }
+        // Mở khoá bằng khuôn mặt thì vào luôn, không bắt bấm thêm nút "Xác nhận"
+        // (như mở khoá màn hình). Tới đây luôn là Android 10+ (máy cũ hơn đi
+        // màn mã của hệ thống ở trên).
+        val builder = BiometricPrompt.Builder(activity)
+            .setTitle(title(reason))
+            .setConfirmationRequired(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Không ký gì nên nhận cả khuôn mặt mức thường (nhiều máy chỉ có mức này).
+            builder.setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            builder.setDeviceCredentialAllowed(true)
+        }
+        val signal = CancellationSignal()
+        confirmSignal = signal
+        try {
+            builder.build().authenticate(
+                signal,
+                activity.mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                        if (confirmSignal === signal) confirmSignal = null
+                        finish("ok")
+                    }
+
+                    // Quét sai một lần (onAuthenticationFailed, không ghi đè) thì hộp vẫn mở cho thử
+                    // lại. Hàm dưới chỉ chạy khi hộp đóng hẳn: huỷ, hết giờ, khoá vì sai nhiều lần.
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        if (confirmSignal === signal) confirmSignal = null
+                        finish(
+                            when (errorCode) {
+                                BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED,
+                                BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+                                BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT,
+                                ERROR_NEGATIVE_BUTTON -> "cancelled"
+                                // Đã kiểm có khoá màn hình ở trên: lỗi khác không phải "chưa đặt khoá".
+                                else -> "unavailable"
+                            }
+                        )
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            if (confirmSignal === signal) confirmSignal = null
+            finish("unavailable")
+        }
+    }
+
+    /**
+     * Loại sinh trắc hộp [confirmDevice] sẽ hỏi (chỉ để vẽ nút): `fingerprint`, `face`
+     * (máy không có cảm biến vân tay) hoặc `none` (chưa đăng ký / đi màn mã của hệ thống).
+     */
+    private fun biometryKind(): String = try {
+        val enrolled = when {
+            !deviceSecure() || useKeyguardForConfirm() -> false
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                activity.getSystemService(BiometricManager::class.java)
+                    ?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+            // Android 10 có sinh trắc (useKeyguardForConfirm đã kiểm).
+            else -> true
+        }
+        val pm = activity.packageManager
+        when {
+            !enrolled -> "none"
+            pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) -> "fingerprint"
+            pm.hasSystemFeature(PackageManager.FEATURE_FACE) -> "face"
+            else -> "fingerprint"
+        }
+    } catch (e: Exception) {
+        "none"
+    }
+
+    /**
+     * Android 7–9: BiometricPrompt chưa nhận mã mở máy. Android 10: hộp gộp sinh trắc + mã
+     * hỏng trên máy không có / chưa đăng ký sinh trắc, nên dùng màn mã của hệ thống.
+     */
+    private fun useKeyguardForConfirm(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return false
+        @Suppress("DEPRECATION")
+        val status = activity.getSystemService(BiometricManager::class.java)?.canAuthenticate()
+        return status != BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun confirmWithKeyguard(reason: String?, finish: (String) -> Unit) {
+        @Suppress("DEPRECATION")
+        val intent = keyguard()?.createConfirmDeviceCredentialIntent(title(reason), null)
+        if (intent == null) {
+            finish("noLock")
+            return
+        }
+        pendingConfirm = finish
+        try {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, CONFIRM_REQUEST)
+        } catch (e: Exception) {
+            pendingConfirm = null
+            finish("unavailable")
+        }
+    }
+
+    /** Kết quả màn mã mở máy (đường KeyguardManager); trả true nếu là mã yêu cầu của lượt xác nhận. */
+    fun onActivityResult(requestCode: Int, resultCode: Int): Boolean {
+        if (requestCode != CONFIRM_REQUEST) return false
+        val finish = pendingConfirm ?: return true
+        pendingConfirm = null
+        finish(if (resultCode == Activity.RESULT_OK) "ok" else "cancelled")
+        return true
     }
 }

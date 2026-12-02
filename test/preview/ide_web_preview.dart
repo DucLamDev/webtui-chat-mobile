@@ -8,11 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/error/failure.dart';
+import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
 import 'package:webtui_chat/design_system/tokens/webtui_colors.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_bridge_dispatcher.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_keys.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_prompter.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_providers.dart';
@@ -66,7 +68,20 @@ final _scenes = <String, FakeIdeWebRepository Function()>{
     failResult(FailureKind.unknown, code: 'IDE_WEB_LAUNCH_EXPIRED'),
   ),
   'WebView cũ': () => _repository(Success(testDirectLaunch())),
+  'Xác nhận chủ máy': () => _repository(Success(testDirectLaunch())),
+  'Huỷ mở khoá': () => _repository(Success(testDirectLaunch())),
+  'Máy chưa đặt khoá': () => _repository(Success(testDirectLaunch())),
 };
+
+/// Hộp hỏi chủ máy giả theo cảnh: mặc định xác nhận ngay.
+Future<DeviceConfirmResult> Function(String) _owner(String scene) =>
+    switch (scene) {
+      // Hộp hệ thống "đang mở" mãi để xem màn chờ.
+      'Xác nhận chủ máy' => (_) => Completer<DeviceConfirmResult>().future,
+      'Huỷ mở khoá' => (_) async => DeviceConfirmResult.cancelled,
+      'Máy chưa đặt khoá' => (_) async => DeviceConfirmResult.noLock,
+      _ => (_) async => DeviceConfirmResult.ok,
+    };
 
 final _prompts = <String, IdeWebPrompt>{
   'Hỏi đăng ký khoá': const IdeWebCreateKeyPrompt(IdeWebKeyPurpose.biometric),
@@ -105,6 +120,7 @@ class _Menu extends StatelessWidget {
               _Scene(
                 repository: scene.value(),
                 supported: scene.key != 'WebView cũ',
+                owner: _owner(scene.key),
               ),
             ),
           ),
@@ -142,10 +158,15 @@ class _Menu extends StatelessWidget {
 }
 
 class _Scene extends StatelessWidget {
-  const _Scene({required this.repository, required this.supported});
+  const _Scene({
+    required this.repository,
+    required this.supported,
+    required this.owner,
+  });
 
   final FakeIdeWebRepository repository;
   final bool supported;
+  final IdeDeviceConfirmer owner;
 
   @override
   Widget build(BuildContext context) => ProviderScope(
@@ -182,6 +203,13 @@ class _Scene extends StatelessWidget {
       ideWebBrowserProvider.overrideWithValue(FakeBrowser()),
       ideWebViewFactoryProvider.overrideWithValue(
         (_) => FakeIdeWebView()..supported = supported,
+      ),
+      // Mỗi cảnh một bộ đếm riêng: luôn hỏi khi vào.
+      ideDeviceConfirmationProvider.overrideWithValue(IdeDeviceConfirmation()),
+      ideDeviceConfirmerProvider.overrideWithValue(owner),
+      // Bản xem trước vẽ nút như máy có Face ID.
+      ideDeviceBiometryProvider.overrideWith(
+        (ref) async => DeviceBiometry.faceId,
       ),
     ],
     child: const IdeWebScreen(),

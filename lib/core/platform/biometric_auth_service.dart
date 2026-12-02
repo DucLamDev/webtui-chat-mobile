@@ -17,8 +17,70 @@ final class StepKeyException implements Exception {
   String toString() => 'StepKeyException($code)';
 }
 
+/// Kết quả hỏi chủ máy (vân tay / khuôn mặt / mã mở máy).
+enum DeviceConfirmResult {
+  ok,
+  cancelled,
+
+  /// Máy chưa đặt khoá màn hình (mã / mật mã): không hỏi được.
+  noLock,
+  unavailable,
+}
+
+/// Cách máy mở khoá nhanh, để nút mở khoá hiện đúng hình và lời.
+enum DeviceBiometry {
+  faceId,
+  touchId,
+
+  /// Android: khuôn mặt (máy không có cảm biến vân tay).
+  face,
+  fingerprint,
+
+  /// Chưa đăng ký sinh trắc / không biết: hệ thống hỏi mã mở máy.
+  none,
+}
+
 final class BiometricAuthService {
   const BiometricAuthService();
+
+  /// Loại sinh trắc máy đang dùng được (chỉ để vẽ nút, không dùng để cho qua).
+  /// Lỗi kênh coi như [DeviceBiometry.none].
+  Future<DeviceBiometry> biometry() async {
+    try {
+      final value = await _channel.invokeMethod<String>('biometryKind');
+      return switch (value) {
+        'faceId' => DeviceBiometry.faceId,
+        'touchId' => DeviceBiometry.touchId,
+        'face' => DeviceBiometry.face,
+        'fingerprint' => DeviceBiometry.fingerprint,
+        _ => DeviceBiometry.none,
+      };
+    } on MissingPluginException {
+      return DeviceBiometry.none;
+    } on PlatformException {
+      return DeviceBiometry.none;
+    }
+  }
+
+  /// Hỏi vân tay / khuôn mặt, cho dùng mã mở máy thay thế (không đổi hộp mở
+  /// khoá app của [authenticate]). Lỗi kênh coi như `unavailable`.
+  Future<DeviceConfirmResult> confirmDevice({required String reason}) async {
+    try {
+      final value = await _channel.invokeMethod<String>('confirmDevice', {
+        'reason': reason,
+      });
+      return switch (value) {
+        'ok' => DeviceConfirmResult.ok,
+        'cancelled' => DeviceConfirmResult.cancelled,
+        'noLock' => DeviceConfirmResult.noLock,
+        _ => DeviceConfirmResult.unavailable,
+      };
+    } on MissingPluginException {
+      return DeviceConfirmResult.unavailable;
+    } on PlatformException {
+      return DeviceConfirmResult.unavailable;
+    }
+  }
 
   static const _channel = MethodChannel('webtui/biometric');
 

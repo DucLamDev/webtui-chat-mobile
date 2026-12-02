@@ -3,6 +3,21 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.74.0 · 02/12/2026
+### Hỏi vân tay / khuôn mặt trước khi mở VPSTTT IDE
+- Bấm ô VPSTTT IDE ở tab Công việc: hộp Face ID / vân tay / mã mở máy của hệ thống hiện ngay trên màn đang đứng (như app
+  ngân hàng), xác nhận xong mới chuyển sang IDE; huỷ thì ở lại chỗ cũ. Đã xác nhận (hoặc vừa dùng IDE) trong 5 phút qua
+  thì vào thẳng, không hỏi lại. Android: mở bằng khuôn mặt thì vào luôn, không phải bấm thêm nút "Xác nhận".
+- App ở nền hơn 5 phút rồi quay lại màn IDE: trang IDE bị che bằng lớp khoá kiểu iPhone (biểu tượng VPSTTT IDE có ổ
+  khoá, nền ánh xanh) và hộp của hệ thống tự hiện. Trang vẫn chạy ngầm nên xác nhận xong là dùng tiếp, không phải đăng
+  nhập lại IDE.
+- Nút mở khoá tròn ở dưới lớp khoá vẽ đúng cách máy mở khoá: hình khuôn mặt và chữ "Mở khoá bằng Face ID" trên iPhone có
+  Face ID, hình vân tay "Mở khoá bằng vân tay" trên máy có vân tay; lúc hộp của hệ thống đang mở thì nút toả sóng.
+- Huỷ hộp hỏi thì app không hỏi lặp: bấm nút mở khoá để hỏi lại, hoặc "Quay lại" về app. Máy chưa đặt khoá màn hình thì
+  app báo cần đặt khoá trong Cài đặt của máy, chưa mở được IDE.
+- Lần xác nhận chỉ nhớ trong lúc app đang chạy; tắt app, đăng xuất, đổi tài khoản, đổi máy chủ hoặc mất quyền IDE thì
+  phải xác nhận lại. Hộp mở khoá app vẫn như cũ.
+
 ## 1.73.0 · 01/12/2026
 ### Trang quản trị và AutoSocial mở ngay trong app
 - **Trang quản trị** (Cài đặt → Trang quản trị, chỉ chủ sở hữu / quản trị workspace thấy) nay mở ngay trong app, không
