@@ -16,6 +16,7 @@ import '../../application/ide_web_mic_guard.dart';
 import '../../application/ide_web_prompter.dart';
 import '../../application/ide_web_providers.dart';
 import '../controllers/ide_web_controller.dart';
+import '../widgets/ide_web_confirm_view.dart';
 import '../widgets/ide_web_floating_back.dart';
 import '../widgets/ide_web_prompt_sheet.dart';
 import '../widgets/ide_web_state_view.dart';
@@ -382,43 +383,49 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
         appBar: state is IdeWebReady || gated
             ? null
             : IdeWebTopBar(onClose: () => unawaited(_leave())),
-        body: SafeArea(
-          child: switch (state) {
-            // Chưa xác nhận chủ máy: không dựng khung native (trang vẫn sống).
-            _ when gated => IdeWebConfirmView(
-              busy: _confirming,
-              failure: _confirmFailure,
-              onConfirm: () => unawaited(_askOwner()),
-              onClose: () => unawaited(_leave()),
-            ),
-            // Lớp khoá đang che: gỡ khung native khỏi cây (trang vẫn sống).
-            IdeWebReady() when _locked => const SizedBox.expand(),
-            IdeWebReady(:final session) => Stack(
-              children: [
-                Positioned.fill(
-                  child: KeyedSubtree(
-                    key: const Key('ide_web_view'),
-                    child: session.view.build(),
+        // Chưa xác nhận chủ máy: không dựng khung native (trang vẫn sống). Lớp
+        // khoá tràn cả vùng thanh trạng thái (tự lo vùng an toàn).
+        body: gated
+            ? IdeWebConfirmView(
+                busy: _confirming,
+                failure: _confirmFailure,
+                biometry:
+                    ref.watch(ideDeviceBiometryProvider).valueOrNull ??
+                    DeviceBiometry.none,
+                onConfirm: () => unawaited(_askOwner()),
+                onClose: () => unawaited(_leave()),
+              )
+            : SafeArea(
+                child: switch (state) {
+                  // Lớp khoá đang che: gỡ khung native khỏi cây (trang vẫn sống).
+                  IdeWebReady() when _locked => const SizedBox.expand(),
+                  IdeWebReady(:final session) => Stack(
+                    children: [
+                      Positioned.fill(
+                        child: KeyedSubtree(
+                          key: const Key('ide_web_view'),
+                          child: session.view.build(),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: IdeWebFloatingBack(
+                          onPressed: () => unawaited(_leave()),
+                          capturing: session.capturing,
+                          // Bàn phím mở: nút không che ô nhập của IDE (Back vẫn
+                          // dùng được); chỉ báo thu vẫn hiện.
+                          showBack:
+                              MediaQuery.viewInsetsOf(context).bottom == 0,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Positioned.fill(
-                  child: IdeWebFloatingBack(
-                    onPressed: () => unawaited(_leave()),
-                    capturing: session.capturing,
-                    // Bàn phím mở: nút không che ô nhập của IDE (Back vẫn
-                    // dùng được); chỉ báo thu vẫn hiện.
-                    showBack: MediaQuery.viewInsetsOf(context).bottom == 0,
+                  _ => IdeWebStateView(
+                    state: state,
+                    onRetry: () => unawaited(_controller.open()),
+                    onClose: () => unawaited(_leave()),
                   ),
-                ),
-              ],
-            ),
-            _ => IdeWebStateView(
-              state: state,
-              onRetry: () => unawaited(_controller.open()),
-              onClose: () => unawaited(_leave()),
-            ),
-          },
-        ),
+                },
+              ),
       ),
     );
   }

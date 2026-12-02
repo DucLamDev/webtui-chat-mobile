@@ -926,6 +926,8 @@ enum IdeDeviceSecurity {
         reason: arguments?["reason"] as? String ?? "Xác nhận thao tác IDE",
         result: result
       )
+    case "biometryKind":
+      result(biometryKind())
     case "confirmDevice":
       confirmDevice(
         reason: arguments?["reason"] as? String ?? "Xác nhận để dùng IDE",
@@ -935,6 +937,24 @@ enum IdeDeviceSecurity {
       return false
     }
     return true
+  }
+
+  /// Loại sinh trắc dùng được lúc này (chỉ để vẽ nút): `faceId`, `touchId` hoặc `none`
+  /// (chưa đăng ký / bị khoá tạm: hệ thống sẽ hỏi mật mã).
+  private static func biometryKind() -> String {
+    let context = LAContext()
+    var error: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+      return "none"
+    }
+    switch context.biometryType {
+    case .faceID:
+      return "faceId"
+    case .touchID:
+      return "touchId"
+    default:
+      return "none"
+    }
   }
 
   /// Hỏi Face ID / Touch ID, cho dùng mật mã máy thay thế. Trả chuỗi `ok`, `cancelled`,

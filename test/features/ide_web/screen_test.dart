@@ -61,6 +61,9 @@ final class _Rig {
   /// thử huỷ, chờ.
   final ownerAnswers = <Future<DeviceConfirmResult>>[];
   int ownerAsks = 0;
+
+  /// Loại sinh trắc máy báo (chọn hình / lời trên nút mở khoá).
+  DeviceBiometry biometry = DeviceBiometry.none;
   Duration monotonic = const Duration(hours: 1);
   DateTime wall = DateTime.utc(2026, 12, 2, 9);
   late final confirmation = IdeDeviceConfirmation(
@@ -110,6 +113,7 @@ final class _Rig {
       ideWebFileSaverFactoryProvider.overrideWithValue(() => files),
       ideWebMicPermissionProvider.overrideWithValue(mic),
       ideDeviceConfirmationProvider.overrideWithValue(confirmation),
+      ideDeviceBiometryProvider.overrideWith((ref) async => biometry),
       ideDeviceConfirmerProvider.overrideWithValue((_) {
         ownerAsks++;
         return ownerAnswers.isEmpty
@@ -1504,18 +1508,14 @@ void main() {
       expect(_key('ide_web_view'), findsNothing);
       expect(rig.views, isEmpty);
       expect(rig.repository.launches, isEmpty, reason: 'chưa mở IDE');
-      // Hộp hỏi của hệ thống đang mở: lớp che trơn, không thanh trên (như khoá
-      // app của hệ thống), không bấm được Mở khoá; vẫn còn Quay lại để thoát
-      // nếu hộp của hệ thống không trả lời.
-      final unlock = tester.widget<Visibility>(
-        find
-            .ancestor(
-              of: _key('ide_web_confirm_button'),
-              matching: find.byType(Visibility),
-            )
-            .first,
+      // Hộp hỏi của hệ thống đang mở: lớp che không thanh trên (như khoá app
+      // của hệ thống), nút mở khoá báo đang chờ và không bấm được; vẫn còn
+      // Quay lại để thoát nếu hộp của hệ thống không trả lời.
+      expect(
+        tester.widget<InkWell>(_key('ide_web_confirm_button')).onTap,
+        isNull,
       );
-      expect(unlock.visible, isFalse);
+      expect(find.text('Đang chờ xác nhận…'), findsOneWidget);
       await tester.tap(_key('ide_web_confirm_button'), warnIfMissed: false);
       await tester.pump();
       expect(rig.ownerAsks, 1, reason: 'không bấm được Mở khoá khi đang hỏi');
@@ -1550,13 +1550,40 @@ void main() {
       expect(_key('ide_web_view'), findsOneWidget);
     });
 
+    testWidgets('nút mở khoá theo loại sinh trắc của máy', (tester) async {
+      const labels = {
+        DeviceBiometry.faceId: 'Mở khoá bằng Face ID',
+        DeviceBiometry.touchId: 'Mở khoá bằng Touch ID',
+        DeviceBiometry.face: 'Mở khoá bằng khuôn mặt',
+        DeviceBiometry.fingerprint: 'Mở khoá bằng vân tay',
+        DeviceBiometry.none: 'Mở khoá',
+      };
+      for (final MapEntry(key: kind, value: label) in labels.entries) {
+        final rig = _Rig()..biometry = kind;
+        rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+        await rig.open(tester);
+        await rig.pump(tester);
+        expect(find.text(label), findsOneWidget, reason: '$kind');
+        expect(
+          find.bySemanticsLabel(label),
+          findsOneWidget,
+          reason: 'đọc màn hình đọc đúng lời nút',
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('máy chưa đặt khoá màn hình: báo cách đặt, không mở', (
       tester,
     ) async {
       final rig = _Rig();
       rig.ownerAnswers.add(Future.value(DeviceConfirmResult.noLock));
       await rig.open(tester);
-      expect(find.text('Máy chưa đặt khoá màn hình'), findsOneWidget);
+      expect(find.text('Chưa đặt khoá màn hình'), findsOneWidget);
+      expect(
+        find.textContaining('Đặt khoá màn hình trong Cài đặt'),
+        findsOneWidget,
+      );
       expect(find.text('Thử lại'), findsOneWidget);
       expect(rig.repository.launches, isEmpty);
       expect(tester.takeException(), isNull);
@@ -1571,7 +1598,7 @@ void main() {
         await rig.pump(tester);
         expect(rig.ownerAsks, 0, reason: 'vừa hỏi lúc bấm ô rồi');
         expect(
-          find.text('Chưa hỏi được vân tay hoặc mã mở máy.'),
+          find.text('Chưa hỏi được vân tay hoặc mã mở máy. Thử lại nhé.'),
           findsOneWidget,
         );
         expect(rig.repository.launches, isEmpty);

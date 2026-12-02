@@ -3,6 +3,7 @@ package com.vpsttt.webtui_chat
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -44,11 +45,13 @@ class IdeDeviceSecurity(private val activity: Activity) {
 
     fun handles(method: String) =
         method == "createStepKey" || method == "signWithStepKey" ||
-            method == "deleteStepKey" || method == "confirmDevice"
+            method == "deleteStepKey" || method == "confirmDevice" ||
+            method == "biometryKind"
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         val args = call.arguments as? Map<*, *>
         when (call.method) {
+            "biometryKind" -> result.success(biometryKind())
             "confirmDevice" -> confirmDevice(args?.get("reason") as? String, result)
             "createStepKey" -> createStepKey(args?.get("alias") as? String, result)
             "deleteStepKey" -> deleteStepKey(args?.get("alias") as? String, result)
@@ -369,6 +372,31 @@ class IdeDeviceSecurity(private val activity: Activity) {
             if (confirmSignal === signal) confirmSignal = null
             finish("unavailable")
         }
+    }
+
+    /**
+     * Loại sinh trắc hộp [confirmDevice] sẽ hỏi (chỉ để vẽ nút): `fingerprint`, `face`
+     * (máy không có cảm biến vân tay) hoặc `none` (chưa đăng ký / đi màn mã của hệ thống).
+     */
+    private fun biometryKind(): String = try {
+        val enrolled = when {
+            !deviceSecure() || useKeyguardForConfirm() -> false
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                activity.getSystemService(BiometricManager::class.java)
+                    ?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+            // Android 10 có sinh trắc (useKeyguardForConfirm đã kiểm).
+            else -> true
+        }
+        val pm = activity.packageManager
+        when {
+            !enrolled -> "none"
+            pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) -> "fingerprint"
+            pm.hasSystemFeature(PackageManager.FEATURE_FACE) -> "face"
+            else -> "fingerprint"
+        }
+    } catch (e: Exception) {
+        "none"
     }
 
     /**

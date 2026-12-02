@@ -207,6 +207,10 @@ class _Scene extends StatelessWidget {
       // Mỗi cảnh một bộ đếm riêng: luôn hỏi khi vào.
       ideDeviceConfirmationProvider.overrideWithValue(IdeDeviceConfirmation()),
       ideDeviceConfirmerProvider.overrideWithValue(owner),
+      // Bản xem trước vẽ nút như máy có Face ID.
+      ideDeviceBiometryProvider.overrideWith(
+        (ref) async => DeviceBiometry.faceId,
+      ),
     ],
     child: const IdeWebScreen(),
   );

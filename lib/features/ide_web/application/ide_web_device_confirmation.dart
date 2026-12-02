@@ -18,6 +18,11 @@ final ideDeviceConfirmerProvider = Provider<IdeDeviceConfirmer>((ref) {
   return (reason) => service.confirmDevice(reason: reason);
 });
 
+/// Loại sinh trắc của máy, để nút trên lớp khoá hiện Face ID / vân tay.
+final ideDeviceBiometryProvider = FutureProvider<DeviceBiometry>(
+  (ref) => ref.watch(biometricAuthServiceProvider).biometry(),
+);
+
 /// Lần cuối chủ máy được xác nhận trong VPSTTT IDE. Chỉ giữ trong bộ nhớ
 /// (tắt app là phải xác nhận lại).
 ///

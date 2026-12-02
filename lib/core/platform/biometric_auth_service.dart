@@ -27,8 +27,40 @@ enum DeviceConfirmResult {
   unavailable,
 }
 
+/// Cách máy mở khoá nhanh, để nút mở khoá hiện đúng hình và lời.
+enum DeviceBiometry {
+  faceId,
+  touchId,
+
+  /// Android: khuôn mặt (máy không có cảm biến vân tay).
+  face,
+  fingerprint,
+
+  /// Chưa đăng ký sinh trắc / không biết: hệ thống hỏi mã mở máy.
+  none,
+}
+
 final class BiometricAuthService {
   const BiometricAuthService();
+
+  /// Loại sinh trắc máy đang dùng được (chỉ để vẽ nút, không dùng để cho qua).
+  /// Lỗi kênh coi như [DeviceBiometry.none].
+  Future<DeviceBiometry> biometry() async {
+    try {
+      final value = await _channel.invokeMethod<String>('biometryKind');
+      return switch (value) {
+        'faceId' => DeviceBiometry.faceId,
+        'touchId' => DeviceBiometry.touchId,
+        'face' => DeviceBiometry.face,
+        'fingerprint' => DeviceBiometry.fingerprint,
+        _ => DeviceBiometry.none,
+      };
+    } on MissingPluginException {
+      return DeviceBiometry.none;
+    } on PlatformException {
+      return DeviceBiometry.none;
+    }
+  }
 
   /// Hỏi vân tay / khuôn mặt, cho dùng mã mở máy thay thế (không đổi hộp mở
   /// khoá app của [authenticate]). Lỗi kênh coi như `unavailable`.
