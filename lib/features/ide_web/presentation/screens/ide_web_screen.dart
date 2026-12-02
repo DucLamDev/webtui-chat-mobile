@@ -8,7 +8,6 @@ import '../../../../core/platform/biometric_auth_service.dart';
 import '../../../../core/privacy/background_privacy.dart';
 import '../../../../core/security/active_call_tracker.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
-import '../../../../l10n/app_strings.dart';
 import '../../../auth/presentation/widgets/app_lock_gate.dart';
 import '../../application/ide_web_access.dart';
 import '../../application/ide_web_callback_inbox.dart';
@@ -187,9 +186,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     });
     DeviceConfirmResult result;
     try {
-      result = await ref.read(ideDeviceConfirmerProvider)(
-        tr('Xác nhận để mở VPSTTT IDE', 'Confirm to open VPSTTT IDE'),
-      );
+      result = await ref.read(ideDeviceConfirmerProvider)(ideConfirmReason());
     } on Object {
       result = DeviceConfirmResult.unavailable;
     }
@@ -373,8 +370,9 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
       child: Scaffold(
         backgroundColor: WebTuiColors.of(context).background,
         // Trang IDE hiện thì bỏ thanh trên cho trang tràn màn; nút quay lại nổi
-        // ở góc dưới trái.
-        appBar: state is IdeWebReady && !gated
+        // ở góc dưới trái. Lớp khoá chờ chủ máy cũng không có thanh trên (như
+        // khoá app của hệ thống): "Quay lại" nằm dưới nút Mở khoá.
+        appBar: state is IdeWebReady || gated
             ? null
             : IdeWebTopBar(onClose: () => unawaited(_leave())),
         body: SafeArea(

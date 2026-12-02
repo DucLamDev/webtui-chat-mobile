@@ -321,7 +321,12 @@ class IdeDeviceSecurity(private val activity: Activity) {
             confirmWithKeyguard(reason, finish)
             return
         }
-        val builder = BiometricPrompt.Builder(activity).setTitle(title(reason))
+        // Mở khoá bằng khuôn mặt thì vào luôn, không bắt bấm thêm nút "Xác nhận"
+        // (như mở khoá màn hình). Tới đây luôn là Android 10+ (máy cũ hơn đi
+        // màn mã của hệ thống ở trên).
+        val builder = BiometricPrompt.Builder(activity)
+            .setTitle(title(reason))
+            .setConfirmationRequired(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Không ký gì nên nhận cả khuôn mặt mức thường (nhiều máy chỉ có mức này).
             builder.setAllowedAuthenticators(

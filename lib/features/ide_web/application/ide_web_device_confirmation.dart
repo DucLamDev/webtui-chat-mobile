@@ -2,11 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers/foundation_providers.dart';
 import '../../../core/platform/biometric_auth_service.dart';
+import '../../../l10n/app_strings.dart';
 import 'ide_web_access.dart';
 
 /// Hỏi chủ máy (vân tay / khuôn mặt / mã mở máy) với lời [reason].
 typedef IdeDeviceConfirmer =
     Future<DeviceConfirmResult> Function(String reason);
+
+/// Lời hiện trong hộp hỏi của hệ thống (Face ID, vân tay, mã mở máy).
+String ideConfirmReason() =>
+    tr('Xác nhận để mở VPSTTT IDE', 'Confirm to open VPSTTT IDE');
 
 final ideDeviceConfirmerProvider = Provider<IdeDeviceConfirmer>((ref) {
   final service = ref.watch(biometricAuthServiceProvider);
@@ -88,4 +93,41 @@ final ideDeviceConfirmationProvider = Provider<IdeDeviceConfirmation>((ref) {
     if (!enabled) confirmation.clear();
   });
   return confirmation;
+});
+
+/// Hỏi chủ máy ngay lúc bấm mở VPSTTT IDE: hộp hỏi của hệ thống (Face ID, vân
+/// tay, mã mở máy) hiện đè lên màn đang đứng, xong mới chuyển sang IDE, như
+/// app ngân hàng hay khoá app của iOS.
+///
+/// Trả `true` khi nên mở màn IDE: còn hạn 5 phút, vừa xác nhận, hoặc máy không
+/// hỏi được (chưa đặt khoá màn hình, lỗi): màn IDE vẫn che và tự báo lý do.
+/// Trả `false` khi người dùng huỷ (ở lại chỗ cũ), đang có một lượt hỏi khác
+/// (bấm hai lần), hoặc trong lúc hỏi thì đăng xuất / đổi tài khoản.
+final ideEntryConfirmProvider = Provider<Future<bool> Function()>((ref) {
+  var asking = false;
+  return () async {
+    final confirmation = ref.read(ideDeviceConfirmationProvider);
+    if (confirmation.isFresh) return true;
+    if (asking) return false;
+    asking = true;
+    final generation = confirmation.generation;
+    DeviceConfirmResult result;
+    try {
+      result = await ref.read(ideDeviceConfirmerProvider)(ideConfirmReason());
+    } on Object {
+      result = DeviceConfirmResult.unavailable;
+    } finally {
+      asking = false;
+    }
+    if (confirmation.generation != generation) return false;
+    switch (result) {
+      case DeviceConfirmResult.ok:
+        confirmation.markConfirmed();
+        return true;
+      case DeviceConfirmResult.cancelled:
+        return false;
+      case DeviceConfirmResult.noLock || DeviceConfirmResult.unavailable:
+        return true;
+    }
+  };
 });

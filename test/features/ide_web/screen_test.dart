@@ -1504,7 +1504,12 @@ void main() {
       expect(_key('ide_web_view'), findsNothing);
       expect(rig.views, isEmpty);
       expect(rig.repository.launches, isEmpty, reason: 'chưa mở IDE');
-      expect(find.text('Đang chờ xác nhận…'), findsOneWidget);
+      // Hộp hỏi của hệ thống đang mở: lớp che trơn, không nút nào, không thanh
+      // trên (như khoá app của hệ thống).
+      expect(_key('ide_web_confirm_button'), findsNothing);
+      expect(_key('ide_web_confirm_close'), findsNothing);
+      expect(find.byType(IdeWebTopBar), findsNothing);
+      expect(find.text('VPSTTT IDE'), findsOneWidget);
 
       answer.complete(DeviceConfirmResult.ok);
       await rig.pump(tester);
@@ -1514,14 +1519,15 @@ void main() {
       expect(rig.confirmation.isFresh, isTrue);
     });
 
-    testWidgets('huỷ: không hỏi lặp; bấm Xác nhận thì hỏi lại', (tester) async {
+    testWidgets('huỷ: không hỏi lặp; bấm Mở khoá thì hỏi lại', (tester) async {
       final rig = _Rig();
       rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
       await rig.open(tester);
       await rig.pump(tester);
       expect(rig.ownerAsks, 1);
       expect(_key('ide_web_confirm'), findsOneWidget);
-      expect(find.text('Xác nhận'), findsOneWidget);
+      expect(find.text('Mở khoá'), findsOneWidget);
+      expect(_key('ide_web_confirm_close'), findsOneWidget);
       expect(rig.repository.launches, isEmpty);
 
       final button = tester.getRect(_key('ide_web_confirm_button'));

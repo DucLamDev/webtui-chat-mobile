@@ -167,6 +167,10 @@ class IdeWebStateView extends StatelessWidget {
 
 /// Che VPSTTT IDE tới khi chủ máy xác nhận (vân tay / khuôn mặt / mã mở máy):
 /// ai cầm được máy đã mở khoá cũng không vào thẳng được terminal.
+///
+/// Gọn như lớp khoá của app ngân hàng / khoá app của iOS: nền trơn, ổ khoá nhỏ
+/// và tên ứng dụng; hộp hỏi của hệ thống hiện đè lên. Lúc đang hỏi không có nút
+/// nào; huỷ rồi mới hiện "Mở khoá" và "Quay lại".
 class IdeWebConfirmView extends StatelessWidget {
   const IdeWebConfirmView({
     required this.busy,
@@ -188,40 +192,109 @@ class IdeWebConfirmView extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = WebTuiColors.of(context);
     final noLock = failure == DeviceConfirmResult.noLock;
-    return _Frame(
-      key: const Key('ide_web_confirm'),
-      badge: noLock ? Icons.phonelink_lock_rounded : Icons.fingerprint_rounded,
-      badgeColor: noLock ? IdeWebInk.alertAmber : c.primaryFill,
-      title: noLock
-          ? tr('Máy chưa đặt khoá màn hình', 'This phone has no screen lock')
-          : tr('Xác nhận để mở VPSTTT IDE', 'Confirm to open VPSTTT IDE'),
-      message: switch (failure) {
-        DeviceConfirmResult.noLock => tr(
-          'VPSTTT IDE có terminal và mã nguồn nên cần vân tay, khuôn mặt hoặc mã mở máy. Đặt khoá màn hình trong Cài đặt của máy rồi thử lại.',
-          'VPSTTT IDE has a terminal and source code, so it needs a fingerprint, face or device passcode. Set a screen lock in your phone settings, then try again.',
-        ),
-        DeviceConfirmResult.unavailable => tr(
-          'Chưa hỏi được vân tay hoặc mã mở máy. Thử lại.',
-          'Could not ask for your fingerprint or passcode. Try again.',
-        ),
-        _ => tr(
-          'Dùng vân tay, khuôn mặt hoặc mã mở máy. Trong 5 phút sau đó không phải xác nhận lại.',
-          'Use your fingerprint, face or device passcode. You will not be asked again for 5 minutes.',
-        ),
-      },
-      primary: IdeWebAction(
-        key: const Key('ide_web_confirm_button'),
-        label: busy
-            ? tr('Đang chờ xác nhận…', 'Waiting for confirmation…')
-            : (failure == null
-                  ? tr('Xác nhận', 'Confirm')
-                  : tr('Thử lại', 'Try again')),
-        onPressed: onConfirm,
+    final message = switch (failure) {
+      DeviceConfirmResult.noLock => tr(
+        'VPSTTT IDE cần vân tay, khuôn mặt hoặc mã mở máy. Đặt khoá màn hình trong Cài đặt của máy rồi thử lại.',
+        'VPSTTT IDE needs a fingerprint, face or device passcode. Set a screen lock in your phone settings, then try again.',
       ),
-      secondary: IdeWebAction(
-        key: const Key('ide_web_confirm_close'),
-        label: tr('Quay lại', 'Back'),
-        onPressed: onClose,
+      DeviceConfirmResult.unavailable => tr(
+        'Chưa hỏi được vân tay hoặc mã mở máy.',
+        'Could not ask for your fingerprint or passcode.',
+      ),
+      _ => null,
+    };
+    return ColoredBox(
+      key: const Key('ide_web_confirm'),
+      color: c.background,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: (noLock ? IdeWebInk.alertAmber : c.primaryFill)
+                        .withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    noLock ? Icons.phonelink_lock_rounded : Icons.lock_rounded,
+                    size: 30,
+                    color: noLock ? IdeWebInk.alertAmber : c.primaryFill,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Column(
+                    children: [
+                      Text(
+                        noLock
+                            ? tr(
+                                'Máy chưa đặt khoá màn hình',
+                                'This phone has no screen lock',
+                              )
+                            : 'VPSTTT IDE',
+                        textAlign: TextAlign.center,
+                        style: WebTuiTypography.titleLarge.copyWith(
+                          fontSize: 20,
+                          height: 1.3,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      if (message != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: WebTuiTypography.bodyMedium.copyWith(
+                            fontSize: 15,
+                            height: 1.45,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                // Hộp hỏi của hệ thống đang mở: không nút nào, tránh bấm trùng.
+                if (!busy) ...[
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    width: double.infinity,
+                    child: IdeWebButton.primary(
+                      IdeWebAction(
+                        key: const Key('ide_web_confirm_button'),
+                        label: failure == null
+                            ? tr('Mở khoá', 'Unlock')
+                            : tr('Thử lại', 'Try again'),
+                        onPressed: onConfirm,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: WebTuiSpacing.xs),
+                  SizedBox(
+                    width: double.infinity,
+                    child: IdeWebButton.secondary(
+                      IdeWebAction(
+                        key: const Key('ide_web_confirm_close'),
+                        label: tr('Quay lại', 'Back'),
+                        onPressed: onClose,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

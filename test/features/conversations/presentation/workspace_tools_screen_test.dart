@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/core/error/failure.dart';
+import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/design_system/components/webtui_components.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/collaboration_room.dart';
 import 'package:webtui_chat/features/conversations/presentation/screens/workspace_tools_screen.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
 import 'package:webtui_chat/features/work_hub/domain/entities/work_hub.dart';
 import 'package:webtui_chat/features/work_hub/presentation/widgets/my_tasks_card.dart';
 
@@ -47,6 +51,9 @@ void main() {
     bool workHub = true,
     bool myNotes = true,
     bool autosocial = false,
+    bool ideWeb = false,
+    IdeDeviceConfirmer? ideConfirmer,
+    IdeDeviceConfirmation? ideConfirmation,
     FakeLauncher? launcher,
     FakeMeetingCalendarRepository? calendar,
     DateTime? now,
@@ -67,6 +74,9 @@ void main() {
         workHub: workHub,
         myNotes: myNotes,
         autosocial: autosocial,
+        ideWeb: ideWeb,
+        ideConfirmer: ideConfirmer,
+        ideConfirmation: ideConfirmation,
         launcher: launcher,
         calendar: calendar,
         now: now,
@@ -317,6 +327,67 @@ void main() {
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(find.text('màn AutoSocial'), findsOneWidget);
+  });
+
+  testWidgets(
+    'ô VPSTTT IDE: hỏi Face ID / vân tay ngay lúc bấm, xong mới chuyển màn',
+    (tester) async {
+      final asks = <String>[];
+      var answer = Completer<DeviceConfirmResult>();
+      final confirmation = IdeDeviceConfirmation();
+      await pumpTab(
+        tester,
+        ideWeb: true,
+        ideConfirmation: confirmation,
+        ideConfirmer: (reason) {
+          asks.add(reason);
+          return answer.future;
+        },
+      );
+      final tile = find.byKey(const Key('workspace_module_ide_web'));
+      await tester.ensureVisible(tile);
+
+      // Huỷ hộp hỏi: ở lại tab Công việc.
+      await tester.tap(tile);
+      await tester.pump();
+      expect(asks, ['Xác nhận để mở VPSTTT IDE']);
+      expect(find.text('màn IDE'), findsNothing, reason: 'chờ hộp hỏi');
+      answer.complete(DeviceConfirmResult.cancelled);
+      await tester.pumpAndSettle();
+      expect(find.text('màn IDE'), findsNothing);
+      expect(tile, findsOneWidget);
+
+      // Xác nhận xong: mở màn IDE, đã tính hạn 5 phút (màn IDE khỏi hỏi lại).
+      answer = Completer<DeviceConfirmResult>();
+      await tester.tap(tile);
+      await tester.pump();
+      expect(asks, hasLength(2));
+      answer.complete(DeviceConfirmResult.ok);
+      await tester.pumpAndSettle();
+      expect(find.text('màn IDE'), findsOneWidget);
+      expect(confirmation.isFresh, isTrue);
+    },
+  );
+
+  testWidgets('ô VPSTTT IDE: còn hạn 5 phút thì mở luôn, không hỏi', (
+    tester,
+  ) async {
+    final asks = <String>[];
+    await pumpTab(
+      tester,
+      ideWeb: true,
+      ideConfirmation: IdeDeviceConfirmation()..markConfirmed(),
+      ideConfirmer: (reason) async {
+        asks.add(reason);
+        return DeviceConfirmResult.ok;
+      },
+    );
+    final tile = find.byKey(const Key('workspace_module_ide_web'));
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(find.text('màn IDE'), findsOneWidget);
+    expect(asks, isEmpty);
   });
 
   testWidgets(

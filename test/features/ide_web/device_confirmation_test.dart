@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/app/providers/foundation_providers.dart';
+import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
 
@@ -102,7 +105,7 @@ void main() {
     late StateProvider<Uri> server;
     late StateProvider<bool> enabled;
 
-    ProviderContainer container() {
+    ProviderContainer container({IdeDeviceConfirmer? confirmer}) {
       token = StateProvider<String?>((_) => 'tok-a');
       server = StateProvider<Uri>((_) => Uri.parse('https://chat.example'));
       enabled = StateProvider<bool>((_) => true);
@@ -111,6 +114,8 @@ void main() {
           authAccessTokenProvider.overrideWith((ref) => ref.watch(token)),
           activeServerUriProvider.overrideWith((ref) => ref.watch(server)),
           ideWebEnabledProvider.overrideWith((ref) => ref.watch(enabled)),
+          if (confirmer != null)
+            ideDeviceConfirmerProvider.overrideWithValue(confirmer),
         ],
       );
       addTearDown(c.dispose);
@@ -162,6 +167,93 @@ void main() {
       c.read(enabled.notifier).state = false;
       await c.pump();
       expect(t.isFresh, isFalse);
+    });
+
+    group('hỏi ngay lúc bấm mở IDE (ideEntryConfirmProvider)', () {
+      late List<String> asks;
+      late List<Completer<DeviceConfirmResult>> answers;
+
+      ProviderContainer entry() {
+        asks = [];
+        answers = [];
+        return container(
+          confirmer: (reason) {
+            asks.add(reason);
+            final answer = Completer<DeviceConfirmResult>();
+            answers.add(answer);
+            return answer.future;
+          },
+        );
+      }
+
+      test('còn hạn: mở luôn, không hỏi', () async {
+        final c = entry();
+        confirmed(c);
+        expect(await c.read(ideEntryConfirmProvider)(), isTrue);
+        expect(asks, isEmpty);
+      });
+
+      test('xác nhận xong: mở và tính hạn 5 phút', () async {
+        final c = entry();
+        final open = c.read(ideEntryConfirmProvider)();
+        expect(asks, ['Xác nhận để mở VPSTTT IDE']);
+        answers.single.complete(DeviceConfirmResult.ok);
+        expect(await open, isTrue);
+        expect(c.read(ideDeviceConfirmationProvider).isFresh, isTrue);
+      });
+
+      test('huỷ: ở lại chỗ cũ, không tính hạn', () async {
+        final c = entry();
+        final open = c.read(ideEntryConfirmProvider)();
+        answers.single.complete(DeviceConfirmResult.cancelled);
+        expect(await open, isFalse);
+        expect(c.read(ideDeviceConfirmationProvider).isFresh, isFalse);
+      });
+
+      test(
+        'máy chưa đặt khoá / lỗi: vẫn mở để màn IDE che và báo lý do',
+        () async {
+          for (final result in [
+            DeviceConfirmResult.noLock,
+            DeviceConfirmResult.unavailable,
+          ]) {
+            final c = entry();
+            final open = c.read(ideEntryConfirmProvider)();
+            answers.single.complete(result);
+            expect(await open, isTrue, reason: '$result');
+            expect(
+              c.read(ideDeviceConfirmationProvider).isFresh,
+              isFalse,
+              reason: '$result: không được tính là đã xác nhận',
+            );
+          }
+        },
+      );
+
+      test('hộp hỏi ném lỗi: coi như không hỏi được, không tính hạn', () async {
+        final c = container(confirmer: (_) => Future.error(StateError('hỏng')));
+        expect(await c.read(ideEntryConfirmProvider)(), isTrue);
+        expect(c.read(ideDeviceConfirmationProvider).isFresh, isFalse);
+      });
+
+      test('bấm hai lần khi hộp hỏi đang mở: chỉ hỏi một lần', () async {
+        final c = entry();
+        final first = c.read(ideEntryConfirmProvider)();
+        expect(await c.read(ideEntryConfirmProvider)(), isFalse);
+        expect(asks, hasLength(1));
+        answers.single.complete(DeviceConfirmResult.ok);
+        expect(await first, isTrue);
+      });
+
+      test('đăng xuất trong lúc hỏi: không mở, không tính hạn', () async {
+        final c = entry();
+        final open = c.read(ideEntryConfirmProvider)();
+        c.read(token.notifier).state = null;
+        await c.pump();
+        answers.single.complete(DeviceConfirmResult.ok);
+        expect(await open, isFalse);
+        expect(c.read(ideDeviceConfirmationProvider).isFresh, isFalse);
+      });
     });
   });
 }

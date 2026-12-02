@@ -5,11 +5,12 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
 
 ## 1.74.0 · 02/12/2026
 ### Hỏi vân tay / khuôn mặt trước khi mở VPSTTT IDE
-- Mỗi lần vào VPSTTT IDE trong app, máy hỏi vân tay, khuôn mặt hoặc mã mở máy rồi mới hiện trang IDE. Đã xác nhận (hoặc
-  vừa dùng IDE) trong 5 phút qua thì vào thẳng, không hỏi lại.
-- App ở nền hơn 5 phút rồi quay lại màn IDE: trang IDE bị che và hỏi lại. Trang vẫn chạy ngầm nên xác nhận xong là dùng
-  tiếp, không phải đăng nhập lại IDE.
-- Huỷ hộp hỏi thì app không hỏi lặp: bấm "Xác nhận" để hỏi lại, hoặc "Quay lại" về app. Máy chưa đặt khoá màn hình thì
+- Bấm ô VPSTTT IDE ở tab Công việc: hộp Face ID / vân tay / mã mở máy của hệ thống hiện ngay trên màn đang đứng (như app
+  ngân hàng), xác nhận xong mới chuyển sang IDE; huỷ thì ở lại chỗ cũ. Đã xác nhận (hoặc vừa dùng IDE) trong 5 phút qua
+  thì vào thẳng, không hỏi lại. Android: mở bằng khuôn mặt thì vào luôn, không phải bấm thêm nút "Xác nhận".
+- App ở nền hơn 5 phút rồi quay lại màn IDE: trang IDE bị che bằng lớp khoá gọn (ổ khoá nhỏ + tên VPSTTT IDE, không thanh
+  trên) và hộp của hệ thống tự hiện. Trang vẫn chạy ngầm nên xác nhận xong là dùng tiếp, không phải đăng nhập lại IDE.
+- Huỷ hộp hỏi thì app không hỏi lặp: bấm "Mở khoá" để hỏi lại, hoặc "Quay lại" về app. Máy chưa đặt khoá màn hình thì
   app báo cần đặt khoá trong Cài đặt của máy, chưa mở được IDE.
 - Lần xác nhận chỉ nhớ trong lúc app đang chạy; tắt app, đăng xuất, đổi tài khoản, đổi máy chủ hoặc mất quyền IDE thì
   phải xác nhận lại. Hộp mở khoá app vẫn như cũ.

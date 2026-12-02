@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -116,7 +118,7 @@ class WorkspaceToolsScreen extends ConsumerWidget {
                   icon: _moduleIcon(module),
                   color: _moduleColor(module),
                   label: _moduleLabel(module),
-                  onTap: () => context.push(module.routeFor(id)),
+                  onTap: () => unawaited(_openModule(context, module, id)),
                 ),
             ],
           ),
@@ -128,6 +130,19 @@ class WorkspaceToolsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Mở tiện ích; có bước [WorkspaceModule.beforeOpen] (hỏi Face ID / vân tay)
+/// thì chờ bước đó đồng ý rồi mới chuyển màn.
+Future<void> _openModule(
+  BuildContext context,
+  WorkspaceModule module,
+  String workspaceId,
+) async {
+  final beforeOpen = module.beforeOpen;
+  if (beforeOpen != null && !await beforeOpen()) return;
+  if (!context.mounted) return;
+  unawaited(context.push<void>(module.routeFor(workspaceId)));
 }
 
 IconData _moduleIcon(WorkspaceModule module) => switch (module.id) {

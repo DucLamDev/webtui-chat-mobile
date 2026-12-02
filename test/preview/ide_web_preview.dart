@@ -69,6 +69,7 @@ final _scenes = <String, FakeIdeWebRepository Function()>{
   ),
   'WebView cũ': () => _repository(Success(testDirectLaunch())),
   'Xác nhận chủ máy': () => _repository(Success(testDirectLaunch())),
+  'Huỷ mở khoá': () => _repository(Success(testDirectLaunch())),
   'Máy chưa đặt khoá': () => _repository(Success(testDirectLaunch())),
 };
 
@@ -77,6 +78,7 @@ Future<DeviceConfirmResult> Function(String) _owner(String scene) =>
     switch (scene) {
       // Hộp hệ thống "đang mở" mãi để xem màn chờ.
       'Xác nhận chủ máy' => (_) => Completer<DeviceConfirmResult>().future,
+      'Huỷ mở khoá' => (_) async => DeviceConfirmResult.cancelled,
       'Máy chưa đặt khoá' => (_) async => DeviceConfirmResult.noLock,
       _ => (_) async => DeviceConfirmResult.ok,
     };
