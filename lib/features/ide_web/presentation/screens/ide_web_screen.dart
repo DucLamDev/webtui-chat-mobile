@@ -81,7 +81,14 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     _resumed = !_isBackground(lifecycle);
     _confirmation = ref.read(ideDeviceConfirmationProvider);
     _inbox = ref.read(ideWebCallbackInboxProvider);
-    if (_confirmation.isFresh) _confirmedGeneration = _confirmation.generation;
+    if (_confirmation.isFresh) {
+      _confirmedGeneration = _confirmation.generation;
+    } else if (_confirmation.takeEntryFailure() case final failure?) {
+      // Vừa hỏi lúc bấm mở mà máy không hỏi được: báo lý do, chờ người dùng
+      // bấm Thử lại thay vì hỏi lần hai liền.
+      _confirmFailure = failure;
+      _autoAsked = true;
+    }
     _controller = ref.read(ideWebControllerProvider.notifier)
       ..attachPrompter(this);
     // Vào lại trang đang giữ thì khung đầu đã có nội dung IDE: chặn chụp ngay.

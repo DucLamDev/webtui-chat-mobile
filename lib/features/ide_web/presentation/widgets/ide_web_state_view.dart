@@ -169,8 +169,9 @@ class IdeWebStateView extends StatelessWidget {
 /// ai cầm được máy đã mở khoá cũng không vào thẳng được terminal.
 ///
 /// Gọn như lớp khoá của app ngân hàng / khoá app của iOS: nền trơn, ổ khoá nhỏ
-/// và tên ứng dụng; hộp hỏi của hệ thống hiện đè lên. Lúc đang hỏi không có nút
-/// nào; huỷ rồi mới hiện "Mở khoá" và "Quay lại".
+/// và tên ứng dụng; hộp hỏi của hệ thống hiện đè lên. Lúc đang hỏi chỉ còn
+/// "Quay lại" (lối thoát nếu hộp của hệ thống không trả lời); huỷ rồi mới hiện
+/// thêm "Mở khoá".
 class IdeWebConfirmView extends StatelessWidget {
   const IdeWebConfirmView({
     required this.busy,
@@ -264,10 +265,12 @@ class IdeWebConfirmView extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Hộp hỏi của hệ thống đang mở: không nút nào, tránh bấm trùng.
-                if (!busy) ...[
-                  const SizedBox(height: 28),
-                  SizedBox(
+                const SizedBox(height: 28),
+                // Hộp hỏi của hệ thống đang mở: không nút Mở khoá (tránh bấm
+                // trùng), giữ chỗ để "Quay lại" không nhảy.
+                Visibility.maintain(
+                  visible: !busy,
+                  child: SizedBox(
                     width: double.infinity,
                     child: IdeWebButton.primary(
                       IdeWebAction(
@@ -279,18 +282,18 @@ class IdeWebConfirmView extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: WebTuiSpacing.xs),
-                  SizedBox(
-                    width: double.infinity,
-                    child: IdeWebButton.secondary(
-                      IdeWebAction(
-                        key: const Key('ide_web_confirm_close'),
-                        label: tr('Quay lại', 'Back'),
-                        onPressed: onClose,
-                      ),
+                ),
+                const SizedBox(height: WebTuiSpacing.xs),
+                SizedBox(
+                  width: double.infinity,
+                  child: IdeWebButton.secondary(
+                    IdeWebAction(
+                      key: const Key('ide_web_confirm_close'),
+                      label: tr('Quay lại', 'Back'),
+                      onPressed: onClose,
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),

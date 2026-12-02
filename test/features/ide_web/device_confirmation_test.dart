@@ -93,6 +93,16 @@ void main() {
       expect(t.isFresh, isFalse);
     });
 
+    test('lý do không hỏi được lúc bấm mở: xác nhận xong / clear thì xoá', () {
+      final t = tracker()..noteEntryFailure(DeviceConfirmResult.noLock);
+      t.markConfirmed();
+      expect(t.takeEntryFailure(), isNull);
+      t
+        ..noteEntryFailure(DeviceConfirmResult.unavailable)
+        ..clear();
+      expect(t.takeEntryFailure(), isNull);
+    });
+
     test('clear xoá lần xác nhận', () {
       final t = tracker()..markConfirmed();
       t.clear();
@@ -221,6 +231,17 @@ void main() {
             final open = c.read(ideEntryConfirmProvider)();
             answers.single.complete(result);
             expect(await open, isTrue, reason: '$result');
+            final tracker = c.read(ideDeviceConfirmationProvider);
+            expect(
+              tracker.takeEntryFailure(),
+              result,
+              reason: 'màn IDE báo luôn lý do, không hỏi lần hai',
+            );
+            expect(
+              tracker.takeEntryFailure(),
+              isNull,
+              reason: 'chỉ dùng một lần',
+            );
             expect(
               c.read(ideDeviceConfirmationProvider).isFresh,
               isFalse,

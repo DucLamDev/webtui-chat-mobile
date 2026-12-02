@@ -63,6 +63,20 @@ final class IdeDeviceConfirmation {
   void markConfirmed() {
     _seenMonotonic = _monotonic();
     _seenWall = _wall();
+    _entryFailure = null;
+  }
+
+  DeviceConfirmResult? _entryFailure;
+
+  /// Lúc bấm mở IDE đã hỏi mà máy không hỏi được (chưa đặt khoá màn hình,
+  /// lỗi): màn IDE báo luôn lý do, không hỏi lần hai liền sau đó.
+  void noteEntryFailure(DeviceConfirmResult result) => _entryFailure = result;
+
+  /// Lấy (và xoá) lý do ở [noteEntryFailure].
+  DeviceConfirmResult? takeEntryFailure() {
+    final result = _entryFailure;
+    _entryFailure = null;
+    return result;
   }
 
   /// Màn đã xác nhận ở lượt [generation] vừa thôi được dùng (rời màn, xuống
@@ -75,6 +89,7 @@ final class IdeDeviceConfirmation {
 
   void clear() {
     _generation++;
+    _entryFailure = null;
     _seenMonotonic = null;
     _seenWall = null;
   }
@@ -127,6 +142,7 @@ final ideEntryConfirmProvider = Provider<Future<bool> Function()>((ref) {
       case DeviceConfirmResult.cancelled:
         return false;
       case DeviceConfirmResult.noLock || DeviceConfirmResult.unavailable:
+        confirmation.noteEntryFailure(result);
         return true;
     }
   };

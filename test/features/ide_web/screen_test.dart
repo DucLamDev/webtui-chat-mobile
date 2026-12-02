@@ -1504,10 +1504,22 @@ void main() {
       expect(_key('ide_web_view'), findsNothing);
       expect(rig.views, isEmpty);
       expect(rig.repository.launches, isEmpty, reason: 'chưa mở IDE');
-      // Hộp hỏi của hệ thống đang mở: lớp che trơn, không nút nào, không thanh
-      // trên (như khoá app của hệ thống).
-      expect(_key('ide_web_confirm_button'), findsNothing);
-      expect(_key('ide_web_confirm_close'), findsNothing);
+      // Hộp hỏi của hệ thống đang mở: lớp che trơn, không thanh trên (như khoá
+      // app của hệ thống), không bấm được Mở khoá; vẫn còn Quay lại để thoát
+      // nếu hộp của hệ thống không trả lời.
+      final unlock = tester.widget<Visibility>(
+        find
+            .ancestor(
+              of: _key('ide_web_confirm_button'),
+              matching: find.byType(Visibility),
+            )
+            .first,
+      );
+      expect(unlock.visible, isFalse);
+      await tester.tap(_key('ide_web_confirm_button'), warnIfMissed: false);
+      await tester.pump();
+      expect(rig.ownerAsks, 1, reason: 'không bấm được Mở khoá khi đang hỏi');
+      expect(_key('ide_web_confirm_close').hitTestable(), findsOneWidget);
       expect(find.byType(IdeWebTopBar), findsNothing);
       expect(find.text('VPSTTT IDE'), findsOneWidget);
 
@@ -1548,6 +1560,40 @@ void main() {
       expect(find.text('Thử lại'), findsOneWidget);
       expect(rig.repository.launches, isEmpty);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'lúc bấm mở máy đã báo không hỏi được: báo luôn, không hỏi lần hai',
+      (tester) async {
+        final rig = _Rig();
+        rig.confirmation.noteEntryFailure(DeviceConfirmResult.unavailable);
+        await rig.open(tester);
+        await rig.pump(tester);
+        expect(rig.ownerAsks, 0, reason: 'vừa hỏi lúc bấm ô rồi');
+        expect(
+          find.text('Chưa hỏi được vân tay hoặc mã mở máy.'),
+          findsOneWidget,
+        );
+        expect(rig.repository.launches, isEmpty);
+
+        await tester.tap(find.text('Thử lại'));
+        await rig.pump(tester);
+        expect(rig.ownerAsks, 1);
+        expect(_key('ide_web_view'), findsOneWidget);
+      },
+    );
+
+    testWidgets('đang hỏi mà bấm Quay lại: đóng màn, không mở IDE', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Completer<DeviceConfirmResult>().future);
+      await rig.open(tester);
+      expect(rig.ownerAsks, 1);
+      await tester.tap(_key('ide_web_confirm_close'));
+      await rig.pump(tester);
+      expect(find.text('mở'), findsOneWidget);
+      expect(rig.repository.launches, isEmpty);
     });
 
     testWidgets('quay lại khi chưa xác nhận: đóng màn, không mở IDE', (
