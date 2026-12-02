@@ -17,8 +17,38 @@ final class StepKeyException implements Exception {
   String toString() => 'StepKeyException($code)';
 }
 
+/// Kết quả hỏi chủ máy (vân tay / khuôn mặt / mã mở máy).
+enum DeviceConfirmResult {
+  ok,
+  cancelled,
+
+  /// Máy chưa đặt khoá màn hình (mã / mật mã): không hỏi được.
+  noLock,
+  unavailable,
+}
+
 final class BiometricAuthService {
   const BiometricAuthService();
+
+  /// Hỏi vân tay / khuôn mặt, cho dùng mã mở máy thay thế (không đổi hộp mở
+  /// khoá app của [authenticate]). Lỗi kênh coi như `unavailable`.
+  Future<DeviceConfirmResult> confirmDevice({required String reason}) async {
+    try {
+      final value = await _channel.invokeMethod<String>('confirmDevice', {
+        'reason': reason,
+      });
+      return switch (value) {
+        'ok' => DeviceConfirmResult.ok,
+        'cancelled' => DeviceConfirmResult.cancelled,
+        'noLock' => DeviceConfirmResult.noLock,
+        _ => DeviceConfirmResult.unavailable,
+      };
+    } on MissingPluginException {
+      return DeviceConfirmResult.unavailable;
+    } on PlatformException {
+      return DeviceConfirmResult.unavailable;
+    }
+  }
 
   static const _channel = MethodChannel('webtui/biometric');
 

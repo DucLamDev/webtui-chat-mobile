@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/platform/biometric_auth_service.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_spacing.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
@@ -161,6 +162,68 @@ class IdeWebStateView extends StatelessWidget {
         secondary: close,
       ),
     };
+  }
+}
+
+/// Che VPSTTT IDE tới khi chủ máy xác nhận (vân tay / khuôn mặt / mã mở máy):
+/// ai cầm được máy đã mở khoá cũng không vào thẳng được terminal.
+class IdeWebConfirmView extends StatelessWidget {
+  const IdeWebConfirmView({
+    required this.busy,
+    required this.failure,
+    required this.onConfirm,
+    required this.onClose,
+    super.key,
+  });
+
+  /// Hộp hỏi của hệ thống đang mở.
+  final bool busy;
+
+  /// Lần hỏi trước không xong (`null`: chưa hỏi / người dùng tự huỷ).
+  final DeviceConfirmResult? failure;
+  final VoidCallback onConfirm;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = WebTuiColors.of(context);
+    final noLock = failure == DeviceConfirmResult.noLock;
+    return _Frame(
+      key: const Key('ide_web_confirm'),
+      badge: noLock ? Icons.phonelink_lock_rounded : Icons.fingerprint_rounded,
+      badgeColor: noLock ? IdeWebInk.alertAmber : c.primaryFill,
+      title: noLock
+          ? tr('Máy chưa đặt khoá màn hình', 'This phone has no screen lock')
+          : tr('Xác nhận để mở VPSTTT IDE', 'Confirm to open VPSTTT IDE'),
+      message: switch (failure) {
+        DeviceConfirmResult.noLock => tr(
+          'VPSTTT IDE có terminal và mã nguồn nên cần vân tay, khuôn mặt hoặc mã mở máy. Đặt khoá màn hình trong Cài đặt của máy rồi thử lại.',
+          'VPSTTT IDE has a terminal and source code, so it needs a fingerprint, face or device passcode. Set a screen lock in your phone settings, then try again.',
+        ),
+        DeviceConfirmResult.unavailable => tr(
+          'Chưa hỏi được vân tay hoặc mã mở máy. Thử lại.',
+          'Could not ask for your fingerprint or passcode. Try again.',
+        ),
+        _ => tr(
+          'Dùng vân tay, khuôn mặt hoặc mã mở máy. Trong 5 phút sau đó không phải xác nhận lại.',
+          'Use your fingerprint, face or device passcode. You will not be asked again for 5 minutes.',
+        ),
+      },
+      primary: IdeWebAction(
+        key: const Key('ide_web_confirm_button'),
+        label: busy
+            ? tr('Đang chờ xác nhận…', 'Waiting for confirmation…')
+            : (failure == null
+                  ? tr('Xác nhận', 'Confirm')
+                  : tr('Thử lại', 'Try again')),
+        onPressed: onConfirm,
+      ),
+      secondary: IdeWebAction(
+        key: const Key('ide_web_confirm_close'),
+        label: tr('Quay lại', 'Back'),
+        onPressed: onClose,
+      ),
+    );
   }
 }
 

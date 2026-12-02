@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/error/failure.dart';
+import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/core/privacy/background_privacy.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/core/security/active_call_tracker.dart';
@@ -15,6 +16,7 @@ import 'package:webtui_chat/features/auth/presentation/widgets/app_lock_gate.dar
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_bridge_dispatcher.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_callback_inbox.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_keys.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_prompter.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_providers.dart';
@@ -54,6 +56,22 @@ final class _Rig {
   final views = <FakeIdeWebView>[];
   final chip = FakeKeyChip();
   final locked = ValueNotifier<bool>(false);
+
+  /// Hộp hỏi chủ máy: mặc định xác nhận ngay; xếp sẵn kết quả / Completer để
+  /// thử huỷ, chờ.
+  final ownerAnswers = <Future<DeviceConfirmResult>>[];
+  int ownerAsks = 0;
+  Duration monotonic = const Duration(hours: 1);
+  DateTime wall = DateTime.utc(2026, 12, 2, 9);
+  late final confirmation = IdeDeviceConfirmation(
+    monotonic: () => monotonic,
+    wall: () => wall,
+  );
+  void elapse(Duration by) {
+    monotonic += by;
+    wall = wall.add(by);
+  }
+
   bool supported = true;
   bool viewThrows = false;
   late final markers = MemoryMarkerStore();
@@ -91,6 +109,13 @@ final class _Rig {
       ideWebRateLimiterProvider.overrideWithValue(IdeWebRateLimiter()),
       ideWebFileSaverFactoryProvider.overrideWithValue(() => files),
       ideWebMicPermissionProvider.overrideWithValue(mic),
+      ideDeviceConfirmationProvider.overrideWithValue(confirmation),
+      ideDeviceConfirmerProvider.overrideWithValue((_) {
+        ownerAsks++;
+        return ownerAnswers.isEmpty
+            ? Future.value(DeviceConfirmResult.ok)
+            : ownerAnswers.removeAt(0);
+      }),
       externalUrlLauncherProvider.overrideWithValue(launcher),
       ideWebViewFactoryProvider.overrideWithValue((_) {
         if (viewThrows) throw UnsupportedError('WebView');
@@ -1464,6 +1489,353 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('xác nhận chủ máy trước khi hiện IDE', () {
+    testWidgets('chưa xác nhận: che trang, chưa mở IDE; xác nhận xong mới mở', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      final answer = Completer<DeviceConfirmResult>();
+      rig.ownerAnswers.add(answer.future);
+      await rig.open(tester);
+      expect(rig.ownerAsks, 1, reason: 'tự hỏi khi vào');
+      expect(_key('ide_web_confirm'), findsOneWidget);
+      expect(_key('ide_web_view'), findsNothing);
+      expect(rig.views, isEmpty);
+      expect(rig.repository.launches, isEmpty, reason: 'chưa mở IDE');
+      expect(find.text('Đang chờ xác nhận…'), findsOneWidget);
+
+      answer.complete(DeviceConfirmResult.ok);
+      await rig.pump(tester);
+      expect(_key('ide_web_confirm'), findsNothing);
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(rig.repository.launches, hasLength(1));
+      expect(rig.confirmation.isFresh, isTrue);
+    });
+
+    testWidgets('huỷ: không hỏi lặp; bấm Xác nhận thì hỏi lại', (tester) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+      await rig.open(tester);
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1);
+      expect(_key('ide_web_confirm'), findsOneWidget);
+      expect(find.text('Xác nhận'), findsOneWidget);
+      expect(rig.repository.launches, isEmpty);
+
+      final button = tester.getRect(_key('ide_web_confirm_button'));
+      expect(button.height, greaterThanOrEqualTo(44));
+      await tester.tap(_key('ide_web_confirm_button'));
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 2);
+      expect(_key('ide_web_view'), findsOneWidget);
+    });
+
+    testWidgets('máy chưa đặt khoá màn hình: báo cách đặt, không mở', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.noLock));
+      await rig.open(tester);
+      expect(find.text('Máy chưa đặt khoá màn hình'), findsOneWidget);
+      expect(find.text('Thử lại'), findsOneWidget);
+      expect(rig.repository.launches, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('quay lại khi chưa xác nhận: đóng màn, không mở IDE', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+      await rig.open(tester);
+      await tester.tap(_key('ide_web_confirm_close'));
+      await rig.pump(tester);
+      expect(find.text('mở'), findsOneWidget);
+      expect(rig.repository.launches, isEmpty);
+      expect(rig.confirmation.isFresh, isFalse);
+    });
+
+    testWidgets('vào lại trong 5 phút thì khỏi hỏi; quá 5 phút thì hỏi', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      expect(rig.ownerAsks, 1);
+      await tester.tap(_key('ide_web_back'));
+      await rig.pump(tester);
+
+      rig.elapse(const Duration(minutes: 4));
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1, reason: 'mới rời 4 phút');
+      expect(_key('ide_web_view'), findsOneWidget);
+      await tester.tap(_key('ide_web_back'));
+      await rig.pump(tester);
+
+      rig.elapse(const Duration(minutes: 6));
+      rig.ownerAnswers.add(Completer<DeviceConfirmResult>().future);
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 2);
+      expect(_key('ide_web_confirm'), findsOneWidget);
+      expect(_key('ide_web_view'), findsNothing, reason: 'trang giữ bị che');
+    });
+
+    testWidgets('ở nền quá 5 phút: che lại, dừng micro, hỏi lại', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      expect(_key('ide_web_view'), findsOneWidget);
+
+      // Dưới 5 phút: không hỏi.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      rig.elapse(const Duration(minutes: 3));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1);
+      expect(_key('ide_web_view'), findsOneWidget);
+
+      // Quá 5 phút: che và hỏi lại.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      rig.elapse(const Duration(minutes: 6));
+      final answer = Completer<DeviceConfirmResult>();
+      rig.ownerAnswers.add(answer.future);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 2);
+      expect(_key('ide_web_confirm'), findsOneWidget);
+      expect(_key('ide_web_view'), findsNothing);
+      expect(rig.views, hasLength(1), reason: 'trang vẫn sống, chỉ bị che');
+
+      answer.complete(DeviceConfirmResult.ok);
+      await rig.pump(tester);
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(rig.views, hasLength(1), reason: 'không mở lại trang');
+    });
+
+    testWidgets('dùng IDE liền hơn 5 phút rồi xuống nền chốc lát: khỏi hỏi', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      rig.elapse(const Duration(minutes: 20));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      rig.elapse(const Duration(minutes: 1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1, reason: 'vừa dùng IDE 1 phút trước');
+      expect(_key('ide_web_view'), findsOneWidget);
+
+      // Dùng tiếp 10 phút rồi quay lại app, vào lại ngay: vẫn khỏi hỏi.
+      rig.elapse(const Duration(minutes: 10));
+      await tester.tap(_key('ide_web_back'));
+      await rig.pump(tester);
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1);
+      expect(_key('ide_web_view'), findsOneWidget);
+    });
+
+    testWidgets('rời màn khi chưa xác nhận: bỏ kết quả đăng nhập đang chờ', (
+      tester,
+    ) async {
+      final rig = _Rig()..inbox.deliver(callbackUri());
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+      await rig.open(tester);
+      expect(rig.repository.completes, isEmpty);
+      await tester.tap(_key('ide_web_confirm_close'));
+      await rig.pump(tester);
+      expect(find.text('mở'), findsOneWidget);
+      // Không giữ mã đăng nhập cũ: kết quả mới vẫn mở được màn IDE, lần sau
+      // vào không nhận nhầm kết quả cũ.
+      expect(rig.inbox.take(), isNull);
+    });
+
+    testWidgets(
+      'vào lại trang đang giữ khi chưa xác nhận: trang vẫn giữ ngầm',
+      (tester) async {
+        final rig = _Rig();
+        await rig.open(tester);
+        final first = rig.view;
+        await tester.tap(_key('ide_web_back'));
+        await rig.pump(tester);
+
+        rig.elapse(const Duration(minutes: 6));
+        rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+        await tester.tap(find.text('mở'));
+        await rig.pump(tester);
+        expect(_key('ide_web_confirm'), findsOneWidget);
+        expect(_key('ide_web_view'), findsNothing);
+        // Còn giữ ngầm: kết quả đăng nhập không bị trang nhận thay.
+        expect(rig.inbox.deliver(callbackUri()), isTrue);
+        expect(rig.repository.completes, isEmpty);
+        expect(first.log, isNot(contains('dispose')));
+        expect(
+          rig.repository.launches,
+          hasLength(1),
+          reason: 'không mở lượt mới',
+        );
+      },
+    );
+
+    testWidgets(
+      'lần xác nhận bị xoá khi màn đang mở: quay lại app là hỏi lại',
+      (tester) async {
+        final rig = _Rig();
+        await rig.open(tester);
+        expect(rig.ownerAsks, 1);
+        rig.confirmation.clear();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        expect(
+          rig.confirmation.isFresh,
+          isFalse,
+          reason: 'màn cũ không gia hạn',
+        );
+        rig.ownerAnswers.add(Completer<DeviceConfirmResult>().future);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await rig.pump(tester);
+        expect(rig.ownerAsks, 2);
+        expect(_key('ide_web_confirm'), findsOneWidget);
+        expect(_key('ide_web_view'), findsNothing);
+      },
+    );
+
+    Future<void> cover(WidgetTester tester, _Rig rig) async {
+      unawaited(
+        Navigator.of(
+          tester.element(find.byType(IdeWebScreen)),
+        ).push(MaterialPageRoute<void>(builder: (_) => const Text('màn đè'))),
+      );
+      await rig.pump(tester);
+      expect(find.text('màn đè'), findsOneWidget);
+    }
+
+    Future<void> uncover(WidgetTester tester, _Rig rig) async {
+      Navigator.of(tester.element(find.text('màn đè'))).pop();
+      await rig.pump(tester);
+    }
+
+    testWidgets(
+      'màn khác (cuộc gọi) đè lên IDE quá 5 phút: gỡ ra thì hỏi lại',
+      (tester) async {
+        final rig = _Rig();
+        await rig.open(tester);
+        rig.elapse(const Duration(minutes: 20));
+        await cover(tester, rig);
+        rig.elapse(const Duration(minutes: 3));
+        await uncover(tester, rig);
+        expect(rig.ownerAsks, 1, reason: 'mới rời IDE 3 phút');
+
+        await cover(tester, rig);
+        rig.elapse(const Duration(minutes: 6));
+        rig.ownerAnswers.add(Completer<DeviceConfirmResult>().future);
+        await uncover(tester, rig);
+        expect(rig.ownerAsks, 2);
+        expect(_key('ide_web_confirm'), findsOneWidget);
+        expect(_key('ide_web_view'), findsNothing);
+      },
+    );
+
+    testWidgets('xuống nền lúc màn khác đang đè: không tự gia hạn', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      await cover(tester, rig);
+      rig.elapse(const Duration(minutes: 4));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      rig.elapse(const Duration(minutes: 2));
+      expect(rig.confirmation.isFresh, isFalse);
+    });
+
+    testWidgets('lần xác nhận bị xoá trong lúc đang hỏi: kết quả không tính', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      final answer = Completer<DeviceConfirmResult>();
+      rig.ownerAnswers.add(answer.future);
+      await rig.open(tester);
+      rig.confirmation.clear();
+      answer.complete(DeviceConfirmResult.ok);
+      await rig.pump(tester);
+      expect(_key('ide_web_confirm'), findsOneWidget);
+      expect(_key('ide_web_view'), findsNothing);
+      expect(rig.confirmation.isFresh, isFalse);
+      expect(rig.repository.launches, isEmpty);
+    });
+
+    testWidgets('màn khác vừa xác nhận còn hạn: hiện lại thì nhận luôn', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+      await rig.open(tester);
+      expect(_key('ide_web_confirm'), findsOneWidget);
+      await cover(tester, rig);
+      rig.confirmation.markConfirmed();
+      await uncover(tester, rig);
+      expect(rig.ownerAsks, 1);
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(rig.repository.launches, hasLength(1));
+    });
+
+    testWidgets('lớp khoá app đang che: chờ gỡ khoá rồi mới hỏi', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      rig.locked.value = true;
+      await rig.open(tester);
+      expect(rig.ownerAsks, 0);
+      rig.locked.value = false;
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1);
+      expect(_key('ide_web_view'), findsOneWidget);
+    });
+
+    testWidgets('màn xác nhận: nền tối, chữ to không tràn', (tester) async {
+      for (final dark in [false, true]) {
+        for (final textScale in [1.0, 2.0]) {
+          final rig = _Rig();
+          rig.ownerAnswers.add(Future.value(DeviceConfirmResult.noLock));
+          await rig.open(tester, dark: dark, textScale: textScale);
+          expect(_key('ide_web_confirm'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    });
   });
 }
 
