@@ -66,9 +66,11 @@ final class _Rig {
   DeviceBiometry biometry = DeviceBiometry.none;
   Duration monotonic = const Duration(hours: 1);
   DateTime wall = DateTime.utc(2026, 12, 2, 9);
+  // Hạn ngắn để thử cơ chế; hạn thật là [ideConfirmWindow].
   late final confirmation = IdeDeviceConfirmation(
     monotonic: () => monotonic,
     wall: () => wall,
+    window: const Duration(minutes: 5),
   );
   void elapse(Duration by) {
     monotonic += by;

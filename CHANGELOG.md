@@ -3,6 +3,14 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.76.0 · 03/12/2026
+### VPSTTT IDE: đã xác nhận Face ID / vân tay thì 7 ngày không hỏi lại
+- Trước đây rời VPSTTT IDE (về app, xuống nền) quá 5 phút là lần sau vào phải xác nhận Face ID / vân tay lại. Nay hạn
+  này là **7 ngày**, tính từ lần cuối còn dùng IDE.
+- Vẫn hỏi lại ngay khi: tắt hẳn app rồi mở lại, đăng xuất / đổi tài khoản chat, mất quyền IDE.
+- Lưu ý: trong 7 ngày đó, ai cầm điện thoại đang mở khoá cũng vào được IDE trong app mà không phải quét. Muốn chặn thì
+  bật "Khóa ứng dụng" trong phần cài đặt của app.
+
 ## 1.75.0 · 03/12/2026
 ### VPSTTT IDE: một lần Face ID / vân tay cho cả mở IDE lẫn đăng nhập nhanh
 - Ai đã bật đăng nhập nhanh của VPSTTT IDE trên máy: bấm ô VPSTTT IDE chỉ hỏi Face ID / vân tay **một lần**. Lần quét đó
