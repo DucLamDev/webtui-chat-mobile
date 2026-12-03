@@ -30,6 +30,7 @@ import 'package:webtui_chat/features/ide_web/domain/ide_web_host_policy.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_launch.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_ports.dart';
 import 'package:webtui_chat/features/ide_web/presentation/screens/ide_web_screen.dart';
+import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_buttons.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_floating_back.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_mic_chip.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_prompt_sheet.dart';
@@ -1324,7 +1325,6 @@ void main() {
       for (final prompt in [
         const IdeWebCreateKeyPrompt(IdeWebKeyPurpose.biometric),
         const IdeWebCreateKeyPrompt(IdeWebKeyPurpose.possession),
-        const IdeWebDeleteKeyPrompt(),
         IdeWebSaveFilePrompt(name: 'a' * 120, bytes: 2 * 1024 * 1024),
         IdeWebOpenSavedFilePrompt('b' * 120),
         const IdeWebMicrophonePrompt(),
@@ -1376,7 +1376,7 @@ void main() {
         MaterialApp(
           theme: WebTuiTheme.light(),
           home: IdeWebPromptSheet(
-            prompt: const IdeWebDeleteKeyPrompt(),
+            prompt: const IdeWebMicrophonePrompt(),
             host: testBase.host,
           ),
         ),
@@ -1439,15 +1439,21 @@ void main() {
         capturing.value = false;
         await tester.pump();
 
-        // Nút chính, kể cả nút nguy hiểm.
-        for (final prompt in const <IdeWebPrompt>[
-          IdeWebMicrophonePrompt(),
-          IdeWebDeleteKeyPrompt(),
-        ]) {
+        // Nút chính, kể cả nút nguy hiểm (chưa hộp nào dùng, kiểm thẳng nút).
+        for (final destructive in [false, true]) {
           await tester.pumpWidget(
             MaterialApp(
               theme: theme,
-              home: IdeWebPromptSheet(prompt: prompt, host: testBase.host),
+              home: Scaffold(
+                body: IdeWebButton.primary(
+                  IdeWebAction(
+                    key: const Key('ide_web_prompt_ok'),
+                    label: 'OK',
+                    destructive: destructive,
+                    onPressed: () {},
+                  ),
+                ),
+              ),
             ),
           );
           final button = _key('ide_web_prompt_ok');
@@ -1458,7 +1464,7 @@ void main() {
               style.backgroundColor!.resolve(const {})!,
             ),
             greaterThanOrEqualTo(4.5),
-            reason: '$prompt',
+            reason: 'destructive=$destructive',
           );
         }
       });

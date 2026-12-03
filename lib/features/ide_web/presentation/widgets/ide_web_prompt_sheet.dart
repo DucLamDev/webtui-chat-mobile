@@ -358,29 +358,6 @@ _PromptView _view(IdeWebPrompt prompt) {
       decline: later,
       destructive: false,
     ),
-    IdeWebDeleteKeyPrompt() => (
-      title: tr('Xoá khoá của điện thoại này?', 'Delete this phone’s key?'),
-      subject: null,
-      facts: [
-        (
-          icon: Icons.link_off_rounded,
-          text: tr(
-            'VPSTTT IDE không còn nhận ra điện thoại này.',
-            'VPSTTT IDE will no longer recognize this phone.',
-          ),
-        ),
-        (
-          icon: Icons.replay_rounded,
-          text: tr(
-            'Muốn dùng lại thì phải đăng ký từ đầu.',
-            'You will have to register again to use it.',
-          ),
-        ),
-      ],
-      confirm: tr('Xoá khoá', 'Delete key'),
-      decline: cancel,
-      destructive: true,
-    ),
     IdeWebSaveFilePrompt(:final name, :final bytes) => (
       title: tr('Lưu tệp về điện thoại?', 'Save this file to your phone?'),
       subject: _file(name, _size(bytes)),

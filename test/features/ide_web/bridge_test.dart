@@ -141,14 +141,26 @@ void main() {
       'usable': true,
     });
     expect((await rig.sign(id))['result'], {'signature': isA<String>()});
-    // Không hỏi hộp xác nhận khi ký; có hỏi khi tạo, xoá.
+    // Chỉ hỏi hộp xác nhận khi tạo; ký và xoá không hỏi.
     expect(rig.prompter.prompts, [isA<IdeWebCreateKeyPrompt>()]);
     expect(
       (await rig.call('device.delete', {'key_id': id}))['result'],
       isEmpty,
     );
-    expect(rig.prompter.prompts.last, isA<IdeWebDeleteKeyPrompt>());
+    expect(rig.prompter.prompts, [isA<IdeWebCreateKeyPrompt>()]);
     expect(code(await rig.sign(id)), 'key_missing');
+    expect(
+      code(await rig.call('device.delete', {'key_id': id})),
+      'key_missing',
+    );
+  });
+
+  test('xoá khoá không chạy khi màn bị che / khoá', () async {
+    final id = await rig.createKey();
+    rig.active = false;
+    expect(code(await rig.call('device.delete', {'key_id': id})), 'cancelled');
+    rig.active = true;
+    expect((await rig.sign(id))['result'], {'signature': isA<String>()});
   });
 
   test('app.close chỉ chạy khi màn đang hiện', () async {

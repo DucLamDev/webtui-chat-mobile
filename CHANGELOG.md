@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.76.1 · 03/12/2026
+### VPSTTT IDE: không còn hỏi "Xoá khoá của điện thoại này?" khi trang IDE tự dọn khoá
+- Trang IDE tự xoá khoá đăng nhập nhanh trong 3 trường hợp: bật đăng nhập nhanh không thành (vd. gõ sai mã 2FA), bật
+  lại trên máy đã có khoá, máy IDE báo khoá không còn dùng được. Trước đây mỗi lần như vậy app hiện hộp hỏi xoá khoá,
+  dễ làm người dùng hiểu nhầm. Nay app xoá luôn, không hỏi (theo đề nghị B1 của đội IDE).
+- Xoá khoá chỉ làm mất đăng nhập nhanh (đăng nhập lại bằng mật khẩu + 2FA rồi bật lại), không lộ dữ liệu. Trang chỉ
+  xoá được khoá của chính người đang đăng nhập App Chat, trên đúng trang IDE; màn IDE đang bị che / khoá app thì không
+  xoá.
+
 ## 1.76.0 · 03/12/2026
 ### VPSTTT IDE: đã xác nhận Face ID / vân tay thì 7 ngày không hỏi lại
 - Trước đây rời VPSTTT IDE (về app, xuống nền) quá 5 phút là lần sau vào phải xác nhận Face ID / vân tay lại. Nay hạn
