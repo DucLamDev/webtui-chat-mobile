@@ -11,10 +11,6 @@ final class IdeWebCreateKeyPrompt extends IdeWebPrompt {
   final IdeWebKeyPurpose purpose;
 }
 
-final class IdeWebDeleteKeyPrompt extends IdeWebPrompt {
-  const IdeWebDeleteKeyPrompt();
-}
-
 final class IdeWebSaveFilePrompt extends IdeWebPrompt {
   const IdeWebSaveFilePrompt({required this.name, required this.bytes});
 

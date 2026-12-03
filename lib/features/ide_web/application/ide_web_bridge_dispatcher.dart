@@ -291,7 +291,14 @@ final class IdeWebBridgeDispatcher {
     if (await _keys.find(owner, keyId) == null) {
       throw const BridgeException(BridgeErrorCode.keyMissing);
     }
-    await _confirm(const IdeWebDeleteKeyPrompt(), current);
+    // Không hỏi người dùng: trang chỉ xoá khi tự dọn khoá (bật hỏng, bật lại,
+    // máy IDE báo khoá hết giá trị); xoá chỉ mất đăng nhập nhanh, không lộ gì.
+    // Chỉ xoá được khoá của chính người này trên đúng nguồn IDE ([_keys.find]
+    // theo [owner], cầu nối chỉ nhận khung chính cùng nguồn). Vẫn chặn khi trang
+    // đã đổi hoặc màn đang bị che / khoá.
+    if (!current() || !_isActive()) {
+      throw const BridgeException(BridgeErrorCode.cancelled);
+    }
     await _requireSession();
     await _keys.delete(owner, keyId);
     return const {};
