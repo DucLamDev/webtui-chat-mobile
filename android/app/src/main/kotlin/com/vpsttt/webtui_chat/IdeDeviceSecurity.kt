@@ -8,6 +8,7 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  - createStepKey / signWithStepKey / deleteStepKey: khoá xác nhận P-256 trong phần cứng an toàn (StrongBox,
  *    không có thì TEE), mỗi lần ký phải xác nhận bằng sinh trắc học mức mạnh (không nhận mật
  *    mã máy); thêm / xoá sinh trắc học thì khoá mất hiệu lực (`key_invalid`).
+ *  - armStepKey: cổng mở IDE khi đã có khoá; một lần quét dùng cho cả cổng lẫn lần ký ngay sau.
  * Dùng BiometricPrompt của framework (không cần androidx), nên giữ nguyên FlutterActivity.
  */
 class IdeDeviceSecurity(private val activity: Activity) {
@@ -41,18 +43,48 @@ class IdeDeviceSecurity(private val activity: Activity) {
         private const val STEP_AUTHENTICATORS = BiometricManager.Authenticators.BIOMETRIC_STRONG
         // Mã yêu cầu của màn mã mở máy (Android 7–9).
         private const val CONFIRM_REQUEST = 0x1DE5
+        // Lần quét ở cổng mở IDE chỉ dùng được cho một lần ký trong thời gian này.
+        private const val ARMED_TTL_MS = 60_000L
+    }
+
+    /** Phép ký đã được xác thực ở cổng mở IDE ([armStepKey]), chờ lần ký đầu của trang. */
+    private class Armed(val alias: String, val signature: Signature, val at: Long)
+
+    private var armed: Armed? = null
+
+    /** Đổi mỗi lần bỏ phép ký đang giữ: lượt quét cũ về muộn không được giữ phép ký. */
+    private var armRun = 0
+
+    /** Bỏ phép ký đang giữ và mọi lượt quét đang chờ (tạo / xoá khoá, hỏi lượt khác). */
+    private fun disarm() {
+        armed = null
+        armRun++
+    }
+
+    /** Lấy (và bỏ) phép ký đã xác thực của [alias] nếu còn hạn; một lần dùng. */
+    private fun takeArmed(alias: String): Signature? {
+        val current = armed ?: return null
+        armed = null
+        val age = SystemClock.elapsedRealtime() - current.at
+        if (current.alias != alias || age < 0 || age > ARMED_TTL_MS) return null
+        return current.signature
     }
 
     fun handles(method: String) =
         method == "createStepKey" || method == "signWithStepKey" ||
             method == "deleteStepKey" || method == "confirmDevice" ||
-            method == "biometryKind"
+            method == "biometryKind" || method == "armStepKey"
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         val args = call.arguments as? Map<*, *>
         when (call.method) {
             "biometryKind" -> result.success(biometryKind())
             "confirmDevice" -> confirmDevice(args?.get("reason") as? String, result)
+            "armStepKey" -> armStepKey(
+                args?.get("alias") as? String,
+                args?.get("reason") as? String,
+                result
+            )
             "createStepKey" -> createStepKey(args?.get("alias") as? String, result)
             "deleteStepKey" -> deleteStepKey(args?.get("alias") as? String, result)
             "signWithStepKey" -> signWithStepKey(
@@ -88,6 +120,7 @@ class IdeDeviceSecurity(private val activity: Activity) {
             result.error("unavailable", "alias required", null)
             return
         }
+        disarm()
         try {
             val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
             if (store.containsAlias(alias)) store.deleteEntry(alias)
@@ -107,6 +140,8 @@ class IdeDeviceSecurity(private val activity: Activity) {
             result.error("unsupported", "android < 9", null)
             return
         }
+        // Gắn lại cùng tên: phép ký đang giữ thuộc khoá cũ.
+        disarm()
         if (!deviceSecure()) {
             result.error("notEnrolled", "no secure lock screen", null)
             return
@@ -228,6 +263,18 @@ class IdeDeviceSecurity(private val activity: Activity) {
             result.error("unavailable", "bad data", null)
             return
         }
+        // Vừa quét ở cổng mở IDE bằng chính khoá này: ký luôn, không hỏi lần hai.
+        // Phép ký hỏng (Keystore đã bỏ) thì hỏi như thường ở dưới.
+        takeArmed(alias)?.let { ready ->
+            try {
+                ready.update(data)
+                val der = ready.sign()
+                result.success(Base64.encodeToString(der, Base64.NO_WRAP))
+                return
+            } catch (e: Exception) {
+                // Hỏi lại bên dưới.
+            }
+        }
         val signature = try {
             val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
             val key = store.getKey(alias, null) as? PrivateKey
@@ -308,6 +355,7 @@ class IdeDeviceSecurity(private val activity: Activity) {
      * Không gắn khoá mật mã: chỉ chặn người cầm máy đã mở khoá vào thẳng IDE.
      */
     private fun confirmDevice(reason: String?, result: MethodChannel.Result) {
+        disarm()
         pendingConfirm?.invoke("cancelled")
         pendingConfirm = null
         confirmSignal?.cancel()
@@ -371,6 +419,106 @@ class IdeDeviceSecurity(private val activity: Activity) {
             )
         } catch (e: Exception) {
             if (confirmSignal === signal) confirmSignal = null
+            finish("unavailable")
+        }
+    }
+
+    /**
+     * Cổng mở IDE khi máy đã có khoá xác nhận [alias]: hỏi sinh trắc mức mạnh qua chính khoá này
+     * (không nhận mã mở máy). Quét xong thì giữ phép ký đã xác thực cho đúng một lần ký trong
+     * [ARMED_TTL_MS] (lần ký đầu của trang IDE không hỏi lại). Trả về chuỗi: `ok`, `cancelled`,
+     * `key_missing`, `key_invalid` (đã thêm / xoá sinh trắc học), `unavailable` (khoá tạm vì sai
+     * nhiều lần, máy lỗi...).
+     */
+    private fun armStepKey(alias: String?, reason: String?, result: MethodChannel.Result) {
+        disarm()
+        val run = armRun
+        pendingConfirm?.invoke("cancelled")
+        pendingConfirm = null
+        confirmSignal?.cancel()
+        confirmSignal = null
+        if (alias.isNullOrBlank() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            result.success("unavailable")
+            return
+        }
+        val signature = try {
+            val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+            val key = store.getKey(alias, null) as? PrivateKey
+            if (key == null) {
+                result.success("key_missing")
+                return
+            }
+            if (!keyMeetsPolicy(key)) {
+                result.success("key_invalid")
+                return
+            }
+            Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            result.success("key_invalid")
+            return
+        } catch (e: Exception) {
+            result.success("unavailable")
+            return
+        }
+        val completed = AtomicBoolean(false)
+        val signal = CancellationSignal()
+        confirmSignal = signal
+        val finish: (String) -> Unit = { value ->
+            if (confirmSignal === signal) confirmSignal = null
+            if (completed.compareAndSet(false, true)) result.success(value)
+        }
+        try {
+            val builder = BiometricPrompt.Builder(activity).setTitle(title(reason))
+            // Android 9 chưa có hàm này.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setConfirmationRequired(false)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(STEP_AUTHENTICATORS)
+            }
+            // Không nhận mật mã máy nên hộp cần nút Huỷ riêng.
+            builder.setNegativeButton("Huỷ", activity.mainExecutor) { _, _ ->
+                signal.cancel()
+                finish("cancelled")
+            }
+            builder.build().authenticate(
+                BiometricPrompt.CryptoObject(signature),
+                signal,
+                activity.mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
+                        if (confirmSignal === signal) confirmSignal = null
+                        val sig = r.cryptoObject?.signature
+                        if (sig == null) {
+                            finish("unavailable")
+                            return
+                        }
+                        // Chỉ giữ phép ký khi lượt này còn hiệu lực (chưa bị huỷ / thay).
+                        if (completed.compareAndSet(false, true)) {
+                            if (run == armRun) {
+                                armed = Armed(alias, sig, SystemClock.elapsedRealtime())
+                                result.success("ok")
+                            } else {
+                                result.success("cancelled")
+                            }
+                        }
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        finish(
+                            when (errorCode) {
+                                BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED,
+                                BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+                                BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT,
+                                ERROR_NEGATIVE_BUTTON -> "cancelled"
+                                // Khoá vì sai nhiều lần, chưa đăng ký sinh trắc, lỗi máy.
+                                else -> "unavailable"
+                            }
+                        )
+                    }
+                }
+            )
+        } catch (e: Exception) {
             finish("unavailable")
         }
     }

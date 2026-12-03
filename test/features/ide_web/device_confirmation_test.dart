@@ -6,6 +6,8 @@ import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
+import 'package:webtui_chat/features/ide_web/domain/ide_web_owner.dart';
+import 'package:webtui_chat/features/ide_web/domain/ide_web_ports.dart';
 
 void main() {
   late Duration monotonic;
@@ -275,6 +277,89 @@ void main() {
         expect(await open, isFalse);
         expect(c.read(ideDeviceConfirmationProvider).isFresh, isFalse);
       });
+    });
+  });
+
+  group('IdeOwnerGate: một lần quét cho cả cổng lẫn chữ ký', () {
+    const owner = IdeWebOwner(scopeId: 's', userId: 'u');
+    late List<String> log;
+    late IdeWebArmResult armResult;
+    late DeviceConfirmResult plainResult;
+    late bool resetOk;
+    late bool ownerFails;
+    late IdeWebOwner? currentOwner;
+
+    setUp(() {
+      log = [];
+      armResult = IdeWebArmResult.ok;
+      plainResult = DeviceConfirmResult.ok;
+      resetOk = true;
+      ownerFails = false;
+      currentOwner = owner;
+    });
+
+    IdeOwnerGate gate() => IdeOwnerGate(
+      plain: (reason) async {
+        log.add('plain:$reason');
+        return plainResult;
+      },
+      owner: () async {
+        if (ownerFails) throw StateError('x');
+        return currentOwner;
+      },
+      arm: (who, reason) async {
+        log.add('arm:${who.userId}:$reason');
+        return armResult;
+      },
+      resetWebSession: () async {
+        log.add('reset');
+        return resetOk;
+      },
+    );
+
+    test('có khoá, quét xong: vào luôn, không hỏi mã mở máy', () async {
+      expect(await gate().confirm('r'), DeviceConfirmResult.ok);
+      expect(log, ['arm:u:r']);
+    });
+
+    test('có khoá, huỷ: ở ngoài, không hỏi tiếp, không xoá phiên', () async {
+      armResult = IdeWebArmResult.cancelled;
+      expect(await gate().confirm('r'), DeviceConfirmResult.cancelled);
+      expect(log, ['arm:u:r']);
+    });
+
+    test('chưa có khoá: hỏi như cũ, không xoá phiên', () async {
+      armResult = IdeWebArmResult.noKey;
+      plainResult = DeviceConfirmResult.noLock;
+      expect(await gate().confirm('r'), DeviceConfirmResult.noLock);
+      expect(log, ['arm:u:r', 'plain:r']);
+    });
+
+    for (final result in [IdeWebArmResult.keyInvalid, IdeWebArmResult.failed]) {
+      test('có khoá mà không quét được ($result): xoá phiên rồi mới cho '
+          'dùng mã mở máy', () async {
+        armResult = result;
+        expect(await gate().confirm('r'), DeviceConfirmResult.ok);
+        expect(log, ['arm:u:r', 'reset', 'plain:r']);
+      });
+    }
+
+    test('xoá phiên không xong: không cho qua bằng mã mở máy', () async {
+      armResult = IdeWebArmResult.failed;
+      resetOk = false;
+      expect(await gate().confirm('r'), DeviceConfirmResult.unavailable);
+      expect(log, ['arm:u:r', 'reset']);
+    });
+
+    test('không đọc được người đăng nhập: xoá phiên rồi hỏi như cũ', () async {
+      ownerFails = true;
+      expect(await gate().confirm('r'), DeviceConfirmResult.ok);
+      expect(log, ['reset', 'plain:r']);
+      log.clear();
+      ownerFails = false;
+      currentOwner = null;
+      expect(await gate().confirm('r'), DeviceConfirmResult.ok);
+      expect(log, ['reset', 'plain:r']);
     });
   });
 }

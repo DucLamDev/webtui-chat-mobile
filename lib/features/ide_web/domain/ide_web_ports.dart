@@ -107,6 +107,25 @@ abstract interface class IdeWebKeyChip {
   Future<void> delete(IdeWebKeyPurpose purpose, String alias);
 
   Future<IdeWebBiometricState> biometricState();
+
+  /// Cổng mở IDE bằng khoá `biometric` [alias]: hỏi sinh trắc mức mạnh (không
+  /// nhận mã mở máy); quét xong thì lần ký đầu của khoá này trong 60 giây không
+  /// hỏi lại. Không ném lỗi.
+  Future<IdeWebArmResult> arm(String alias, String reason);
+}
+
+/// Kết quả cổng mở IDE bằng khoá sinh trắc.
+enum IdeWebArmResult {
+  /// Người này chưa có khoá sinh trắc dùng được trên máy.
+  noKey,
+  ok,
+  cancelled,
+
+  /// Khoá mất / hỏng (đã thêm / xoá sinh trắc học).
+  keyInvalid,
+
+  /// Không quét được: khoá tạm vì sai nhiều lần, máy lỗi...
+  failed,
 }
 
 /// Trình duyệt hệ thống.

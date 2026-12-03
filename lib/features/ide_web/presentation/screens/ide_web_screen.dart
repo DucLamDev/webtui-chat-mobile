@@ -188,6 +188,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
   Future<void> _askOwner() async {
     if (_confirmed || _confirming || _left) return;
     final generation = _confirmation.generation;
+    final wasClosed = ref.read(ideWebControllerProvider) is IdeWebClosed;
     setState(() {
       _confirming = true;
       _confirmFailure = null;
@@ -200,12 +201,24 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     }
     if (!mounted) return;
     setState(() => _confirming = false);
-    if (_left) return;
+    if (_left) {
+      if (ref.read(ideWebControllerProvider) is IdeWebClosed) _pop();
+      return;
+    }
     // Trong lúc hỏi thì đăng xuất / đổi tài khoản / mất quyền: lần xác nhận
     // này thuộc phiên cũ, không tính.
     if (_confirmation.generation != generation) {
       result = DeviceConfirmResult.cancelled;
     }
+    // Trang bị đóng trong lúc hỏi (cổng xoá phiên IDE, đăng xuất...): xác nhận
+    // xong thì mở lượt mới (trang đăng nhập), không thì đóng màn.
+    final closed =
+        !wasClosed && ref.read(ideWebControllerProvider) is IdeWebClosed;
+    if (closed && result != DeviceConfirmResult.ok) {
+      _pop();
+      return;
+    }
+    if (closed) _begun = false;
     if (result != DeviceConfirmResult.ok) {
       setState(
         () => _confirmFailure = result == DeviceConfirmResult.cancelled
@@ -353,13 +366,18 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     // Rời màn khi chưa xác nhận: kết quả đăng nhập đang chờ chưa ai nhận, bỏ
     // đi, không để nó chặn lần đăng nhập sau hay đóng nhầm trang đang giữ.
     if (!_begun) _inbox.clear();
-    if (await _controller.leave()) _pop();
+    final pop = await _controller.leave();
+    // Trang đã đóng sẵn (cổng xoá phiên lúc đang hỏi): huỷ lượt không đổi trạng
+    // thái nên không có sự kiện `IdeWebClosed` mới, tự đóng màn.
+    if (pop || ref.read(ideWebControllerProvider) is IdeWebClosed) _pop();
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen<IdeWebState>(ideWebControllerProvider, (_, next) {
-      if (next is! IdeWebClosed) return;
+      // Đang hỏi chủ máy: cổng có thể vừa xoá phiên IDE (không quét được
+      // vân tay) và đóng trang; hỏi xong [_askOwner] tự mở lại hoặc đóng màn.
+      if (next is! IdeWebClosed || (_confirming && !_left)) return;
       WidgetsBinding.instance.addPostFrameCallback((_) => _pop());
     });
     ref.listen<Set<String>>(activeCallTrackerProvider, (_, _) => _pushStatus());

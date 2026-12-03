@@ -319,6 +319,20 @@ final class FakeKeyChip implements IdeWebKeyChip {
 
   @override
   Future<IdeWebBiometricState> biometricState() async => biometric;
+
+  /// Kết quả cổng mở IDE; `null` = ok khi khoá còn trong chip, không thì
+  /// keyInvalid.
+  IdeWebArmResult? armResult;
+  final armed = <String>[];
+
+  @override
+  Future<IdeWebArmResult> arm(String alias, String reason) async {
+    armed.add(alias);
+    return armResult ??
+        (keys.containsKey(alias)
+            ? IdeWebArmResult.ok
+            : IdeWebArmResult.keyInvalid);
+  }
 }
 
 Uint8List derSignature(BigInt r, BigInt s) {

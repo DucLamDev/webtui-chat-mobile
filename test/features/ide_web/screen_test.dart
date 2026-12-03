@@ -1705,6 +1705,73 @@ void main() {
       expect(rig.views, hasLength(1), reason: 'không mở lại trang');
     });
 
+    /// Quay lại sau hơn 5 phút; lúc đang hỏi, cổng không quét được vân tay
+    /// nên xoá phiên IDE (đóng trang, xoá dữ liệu) rồi mới hỏi mã mở máy.
+    Future<Completer<DeviceConfirmResult>> regateWithReset(
+      WidgetTester tester,
+      _Rig rig,
+    ) async {
+      await rig.open(tester);
+      expect(rig.views, hasLength(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      rig.elapse(const Duration(minutes: 6));
+      final answer = Completer<DeviceConfirmResult>();
+      rig.ownerAnswers.add(answer.future);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 2);
+      bool? cleared;
+      unawaited(rig.cleaner.clearAll().then((value) => cleared = value));
+      await rig.pump(tester);
+      expect(cleared, isTrue, reason: 'màn đang hỏi không làm treo lượt đóng');
+      expect(rig.views.single.log, contains('dispose'));
+      expect(rig.data.calls, _Rig.firstOpenClears + 1);
+      expect(
+        _key('ide_web_confirm'),
+        findsOneWidget,
+        reason: 'trang bị đóng lúc đang hỏi: màn chờ kết quả, không tự đóng',
+      );
+      return answer;
+    }
+
+    testWidgets('cổng xoá phiên lúc hỏi, xác nhận xong: mở lượt mới', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      final answer = await regateWithReset(tester, rig);
+      answer.complete(DeviceConfirmResult.ok);
+      await rig.pump(tester);
+      expect(rig.views, hasLength(2), reason: 'trang mới (đăng nhập lại)');
+      expect(_key('ide_web_view'), findsOneWidget);
+    });
+
+    testWidgets('cổng xoá phiên lúc hỏi, huỷ: đóng màn IDE', (tester) async {
+      final rig = _Rig();
+      final answer = await regateWithReset(tester, rig);
+      answer.complete(DeviceConfirmResult.cancelled);
+      await rig.pump(tester);
+      expect(find.text('mở'), findsOneWidget);
+      expect(rig.views, hasLength(1));
+    });
+
+    testWidgets('cổng xoá phiên lúc hỏi rồi bấm Quay lại: đóng màn ngay', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      final answer = await regateWithReset(tester, rig);
+      await tester.tap(_key('ide_web_confirm_close'));
+      await rig.pump(tester);
+      expect(find.text('mở'), findsOneWidget, reason: 'không treo ở màn hỏi');
+      answer.complete(DeviceConfirmResult.ok);
+      await rig.pump(tester);
+      expect(rig.views, hasLength(1), reason: 'rời rồi thì không mở lại');
+    });
+
     testWidgets('dùng IDE liền hơn 5 phút rồi xuống nền chốc lát: khỏi hỏi', (
       tester,
     ) async {
