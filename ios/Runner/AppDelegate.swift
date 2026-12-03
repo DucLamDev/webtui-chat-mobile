@@ -933,10 +933,206 @@ enum IdeDeviceSecurity {
         reason: arguments?["reason"] as? String ?? "Xác nhận để dùng IDE",
         result: result
       )
+    case "armStepKey":
+      armStepKey(
+        alias: arguments?["alias"] as? String,
+        reason: arguments?["reason"] as? String ?? "Xác nhận để mở VPSTTT IDE",
+        result: result
+      )
     default:
       return false
     }
     return true
+  }
+
+  // MARK: Một lần quét cho cả cổng mở IDE lẫn lần ký ngay sau
+
+  /// Lần quét ở cổng mở IDE chỉ dùng được cho một lần ký trong thời gian này (giây).
+  private static let armedTtl: TimeInterval = 60
+
+  /// Ngữ cảnh đã quét Face ID / Touch ID ở cổng mở IDE ([armStepKey]), chờ lần ký đầu của trang.
+  private struct Armed {
+    let alias: String
+    let context: LAContext
+    let uptime: TimeInterval
+    let wall: Date
+  }
+
+  private static var armed: Armed?
+  /// Ngữ cảnh của lượt quét đang hỏi (để lượt sau huỷ được hộp cũ).
+  private static var arming: LAContext?
+  /// Đổi mỗi lần [disarm]: lượt quét cũ về muộn không được giữ ngữ cảnh.
+  private static var armRun = 0
+  private static let armedLock = NSLock()
+
+  /// Bỏ ngữ cảnh đang giữ và huỷ lượt quét đang hỏi (lượt quét mới, tạo / xoá khoá, hỏi kiểu
+  /// khác). Trả số lượt mới.
+  @discardableResult
+  private static func disarm() -> Int {
+    armedLock.lock()
+    let old = armed
+    let pending = arming
+    armed = nil
+    arming = nil
+    armRun += 1
+    let run = armRun
+    armedLock.unlock()
+    old?.context.invalidate()
+    pending?.invalidate()
+    return run
+  }
+
+  /// Ghi nhận lượt quét [run] đang hỏi bằng [context]; `false` khi lượt đã bị thay.
+  private static func startArming(_ context: LAContext, run: Int) -> Bool {
+    armedLock.lock()
+    defer { armedLock.unlock() }
+    guard run == armRun else { return false }
+    arming = context
+    return true
+  }
+
+  /// Giữ ngữ cảnh vừa quét xong nếu lượt [run] vẫn là lượt hiện hành.
+  private static func keepArmed(_ value: Armed, run: Int) -> Bool {
+    armedLock.lock()
+    guard run == armRun else {
+      armedLock.unlock()
+      return false
+    }
+    let old = armed
+    armed = value
+    arming = nil
+    armedLock.unlock()
+    if let old = old, old.context !== value.context { old.context.invalidate() }
+    return true
+  }
+
+  /// Lấy (và bỏ) ngữ cảnh đã quét của [alias] nếu còn hạn; một lần dùng. Đo bằng cả đồng hồ
+  /// đơn điệu lẫn giờ thật (đổi giờ máy không kéo dài được hạn).
+  private static func takeArmed(_ alias: String) -> LAContext? {
+    armedLock.lock()
+    let current = armed
+    armed = nil
+    armedLock.unlock()
+    guard let current = current else { return nil }
+    let byUptime = ProcessInfo.processInfo.systemUptime - current.uptime
+    let byWall = Date().timeIntervalSince(current.wall)
+    guard current.alias == alias, byUptime >= 0, byUptime <= armedTtl, byWall >= 0,
+      byWall <= armedTtl
+    else {
+      current.context.invalidate()
+      return nil
+    }
+    return current.context
+  }
+
+  /// Cổng mở IDE khi máy đã có khoá xác nhận [alias]: hỏi Face ID / Touch ID theo đúng điều kiện
+  /// của khoá (không nhận mật mã máy). Quét xong thì giữ ngữ cảnh cho đúng một lần ký trong
+  /// [armedTtl] (lần ký đầu của trang IDE không hỏi lại). Trả chuỗi `ok`, `cancelled`,
+  /// `key_missing`, `key_invalid` (đã thêm / xoá sinh trắc học) hoặc `unavailable`.
+  private static func armStepKey(alias: String?, reason: String, result: @escaping FlutterResult) {
+    let run = disarm()
+    guard let alias = alias, !alias.isEmpty, let tag = alias.data(using: .utf8) else {
+      result("unavailable")
+      return
+    }
+    let finish: (String) -> Void = { value in DispatchQueue.main.async { result(value) } }
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard let saved = UserDefaults.standard.data(forKey: domainStateKey(alias)) else {
+        finish("key_invalid")
+        return
+      }
+      switch biometryState() {
+      case .current(let now?) where now == saved:
+        break
+      case .current(.none), .unavailable:
+        // Khoá tạm vì sai nhiều lần, hệ thống không trả dấu...
+        finish("unavailable")
+        return
+      default:
+        finish("key_invalid")
+        return
+      }
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(
+        [
+          kSecClass as String: kSecClassKey,
+          kSecAttrApplicationTag as String: tag,
+          kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+          kSecReturnAttributes as String: true,
+        ] as CFDictionary, &item)
+      guard status == errSecSuccess, let attributes = item as? [String: Any] else {
+        finish(status == errSecItemNotFound ? "key_missing" : "unavailable")
+        return
+      }
+      // Điều kiện mở khoá của chính khoá; hệ thống không trả thì dựng lại đúng điều kiện lúc tạo.
+      var access: SecAccessControl?
+      if let value = attributes[kSecAttrAccessControl as String],
+        CFGetTypeID(value as CFTypeRef) == SecAccessControlGetTypeID()
+      {
+        access = (value as! SecAccessControl)
+      } else {
+        access = SecAccessControlCreateWithFlags(
+          kCFAllocatorDefault,
+          kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+          [.privateKeyUsage, .biometryCurrentSet],
+          nil
+        )
+      }
+      guard let access = access else {
+        finish("unavailable")
+        return
+      }
+      let context = LAContext()
+      context.localizedReason = reason
+      // Không hiện nút "Nhập mật mã": cổng này chỉ nhận sinh trắc học.
+      context.localizedFallbackTitle = ""
+      guard startArming(context, run: run) else {
+        finish("cancelled")
+        return
+      }
+      context.evaluateAccessControl(access, operation: .useKeySign, localizedReason: reason) {
+        success, error in
+        if success {
+          let value = Armed(
+            alias: alias, context: context, uptime: ProcessInfo.processInfo.systemUptime,
+            wall: Date())
+          if keepArmed(value, run: run) {
+            finish("ok")
+          } else {
+            context.invalidate()
+            finish("cancelled")
+          }
+          return
+        }
+        switch (error as? LAError)?.code {
+        case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
+          finish("cancelled")
+        default:
+          var changed = false
+          if case .current(let now?) = biometryState() { changed = now != saved }
+          finish(changed ? "key_invalid" : "unavailable")
+        }
+      }
+    }
+  }
+
+  /// Ký bằng ngữ cảnh đã quét ở cổng; không được thì trả nil (hỏi như thường).
+  private static func signWithArmedContext(tag: Data, data: Data, context: LAContext) -> Data? {
+    context.interactionNotAllowed = true
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(
+      [
+        kSecClass as String: kSecClassKey,
+        kSecAttrApplicationTag as String: tag,
+        kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+        kSecReturnRef as String: true,
+        kSecUseAuthenticationContext as String: context,
+      ] as CFDictionary, &item)
+    defer { context.invalidate() }
+    guard status == errSecSuccess, let item = item else { return nil }
+    let privateKey = item as! SecKey
+    return SecKeyCreateSignature(
+      privateKey, .ecdsaSignatureMessageX962SHA256, data as CFData, nil) as Data?
   }
 
   /// Loại sinh trắc dùng được lúc này (chỉ để vẽ nút): `faceId`, `touchId` hoặc `none`
@@ -960,6 +1156,7 @@ enum IdeDeviceSecurity {
   /// Hỏi Face ID / Touch ID, cho dùng mật mã máy thay thế. Trả chuỗi `ok`, `cancelled`,
   /// `noLock` (máy chưa đặt mật mã) hoặc `unavailable`. Không gắn khoá mật mã.
   private static func confirmDevice(reason: String, result: @escaping FlutterResult) {
+    disarm()
     let context = LAContext()
     var error: NSError?
     guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
@@ -1031,6 +1228,7 @@ enum IdeDeviceSecurity {
       keyError("unavailable", result)
       return
     }
+    disarm()
     DispatchQueue.global(qos: .utility).async {
       SecItemDelete(
         [
@@ -1048,6 +1246,8 @@ enum IdeDeviceSecurity {
       keyError("unavailable", result)
       return
     }
+    // Gắn lại cùng tên: ngữ cảnh đang giữ không được mở khoá mới.
+    disarm()
     // Khoá chỉ mở bằng sinh trắc học đang đăng ký (không nhận mật mã máy): máy
     // phải có mật mã và đã đăng ký Face ID / Touch ID.
     let biometryAtCreation: Data
@@ -1140,6 +1340,13 @@ enum IdeDeviceSecurity {
       default:
         // Đã thêm / xoá sinh trắc học (hoặc xoá hết): khoá mất hiệu lực.
         DispatchQueue.main.async { keyError("key_invalid", result) }
+        return
+      }
+      // Vừa quét ở cổng mở IDE bằng chính khoá này: ký luôn, không hỏi lần hai.
+      if let ready = takeArmed(alias),
+        let signature = signWithArmedContext(tag: tag, data: data, context: ready)
+      {
+        DispatchQueue.main.async { result(signature.base64EncodedString()) }
         return
       }
       let context = LAContext()

@@ -27,20 +27,25 @@ final class IdeWebSessionCleaner {
   }
 
   /// Đóng màn đang mở rồi xoá dữ liệu WebView. Chưa từng mở IDE thì không chạm
-  /// WebView. Không ném lỗi.
-  Future<void> clearAll() async {
+  /// WebView. Không ném lỗi; `false` = chưa chắc đã xoá xong (kể cả khi một màn
+  /// không đóng kịp: trang còn sống có thể ghi lại cookie sau khi xoá).
+  Future<bool> clearAll() async {
+    var allClosed = true;
     try {
       // Đóng trước: trang còn sống sẽ ghi lại cookie sau khi xoá.
       for (final close in _open.toList()) {
         try {
           await close().timeout(timeout);
         } on Object {
-          // Vẫn xoá dữ liệu.
+          // Vẫn xoá dữ liệu, nhưng không báo là đã xong.
+          allClosed = false;
         }
       }
       await _serial.run(_clear).timeout(timeout);
+      return allClosed;
     } on Object {
       // Cờ needsClear đã ghi: lần mở sau xoá tiếp.
+      return false;
     }
   }
 

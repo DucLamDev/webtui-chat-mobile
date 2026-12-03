@@ -3,6 +3,17 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.75.0 · 03/12/2026
+### VPSTTT IDE: một lần Face ID / vân tay cho cả mở IDE lẫn đăng nhập nhanh
+- Ai đã bật đăng nhập nhanh của VPSTTT IDE trên máy: bấm ô VPSTTT IDE chỉ hỏi Face ID / vân tay **một lần**. Lần quét đó
+  vừa mở IDE vừa dùng cho lần ký đăng nhập nhanh ngay sau (trong 60 giây), không còn hỏi lần thứ hai. Hộp hỏi lúc này
+  chỉ nhận Face ID / vân tay, không có nút nhập mã mở máy.
+- Không quét được (vừa thêm / xoá vân tay hay khuôn mặt, máy tạm khoá sinh trắc vì sai nhiều lần...): app đăng xuất VPSTTT
+  IDE trên máy (xoá phiên của trang) rồi mới cho nhập mã mở máy, nên mã mở máy chỉ đưa tới trang đăng nhập mật khẩu +
+  2FA, không vào thẳng IDE được. Việc xoá này xoá cả dữ liệu đăng nhập của các trang web mở trong app (Trang quản trị,
+  AutoSocial): lần sau mở các trang đó phải đăng nhập lại.
+- Ai chưa bật đăng nhập nhanh: hỏi như bản trước (Face ID / vân tay hoặc mã mở máy).
+
 ## 1.74.0 · 02/12/2026
 ### Hỏi vân tay / khuôn mặt trước khi mở VPSTTT IDE
 - Bấm ô VPSTTT IDE ở tab Công việc: hộp Face ID / vân tay / mã mở máy của hệ thống hiện ngay trên màn đang đứng (như app

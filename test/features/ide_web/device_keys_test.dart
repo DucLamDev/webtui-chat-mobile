@@ -254,6 +254,98 @@ void main() {
       await expectLater(create(), keyError('failed'));
       expect(chip.keys, hasLength(IdeWebDeviceKeys.maxKeys));
     });
+
+    group('cổng mở IDE (armForEntry)', () {
+      const b = IdeWebKeyPurpose.biometric;
+      String aliasOf(String keyId) =>
+          chip.keys.keys.singleWhere((alias) => alias.endsWith(keyId));
+
+      test('chưa có khoá sinh trắc: noKey, không hỏi chip', () async {
+        await create();
+        expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.noKey);
+        expect(chip.armed, isEmpty);
+      });
+
+      test('dùng khoá sinh trắc mới nhất của đúng người', () async {
+        final old = await create(b);
+        final newest = await create(b);
+        await create();
+        expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
+        expect(chip.armed, [aliasOf(newest.keyId)]);
+        expect(chip.armed.single, isNot(aliasOf(old.keyId)));
+        expect(await keys.armForEntry(otherOwner, 'r'), IdeWebArmResult.noKey);
+      });
+
+      test('khoá hỏng: đánh dấu hỏng, lần sau dùng khoá khác', () async {
+        final old = await create(b);
+        final newest = await create(b);
+        chip.armResult = IdeWebArmResult.keyInvalid;
+        expect(
+          await keys.armForEntry(testOwner, 'r'),
+          IdeWebArmResult.keyInvalid,
+        );
+        await expectLater(
+          keys.sign(
+            owner: testOwner,
+            keyId: newest.keyId,
+            origin: testOrigin,
+            challenge: testChallenge,
+          ),
+          keyError('key_invalid'),
+        );
+        chip.armResult = null;
+        expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
+        expect(chip.armed.last, aliasOf(old.keyId));
+        chip.armResult = IdeWebArmResult.keyInvalid;
+        await keys.armForEntry(testOwner, 'r');
+        // Chỉ còn khoá hỏng: không lùi về mã mở máy, không hỏi chip.
+        chip.armResult = null;
+        final asked = chip.armed.length;
+        expect(
+          await keys.armForEntry(testOwner, 'r'),
+          IdeWebArmResult.keyInvalid,
+        );
+        expect(chip.armed, hasLength(asked));
+        // Trang đăng ký khoá mới: cổng dùng khoá đó.
+        final fresh = await create(b);
+        expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
+        expect(chip.armed.last, aliasOf(fresh.keyId));
+      });
+
+      test(
+        'ký báo key_invalid: lần mở sau cổng không nhận mã mở máy',
+        () async {
+          final key = await create(b);
+          chip.signError = 'key_invalid';
+          await expectLater(
+            keys.sign(
+              owner: testOwner,
+              keyId: key.keyId,
+              origin: testOrigin,
+              challenge: testChallenge,
+            ),
+            keyError('key_invalid'),
+          );
+          expect(
+            await keys.armForEntry(testOwner, 'r'),
+            IdeWebArmResult.keyInvalid,
+          );
+          expect(chip.armed, isEmpty);
+        },
+      );
+
+      test('huỷ / không quét được: không đánh dấu hỏng', () async {
+        await create(b);
+        for (final result in [
+          IdeWebArmResult.cancelled,
+          IdeWebArmResult.failed,
+        ]) {
+          chip.armResult = result;
+          expect(await keys.armForEntry(testOwner, 'r'), result);
+        }
+        expect((await keys.status(testOwner)).single.key.invalid, isFalse);
+      });
+    });
   });
 
   test('kho bền: đi về đúng, dữ liệu hỏng coi như chưa có', () async {
@@ -379,6 +471,39 @@ void main() {
         'deleteStepKey',
       ]);
     });
+
+    test(
+      'arm: đúng tên hàm, đối số; đổi kết quả, lỗi kênh không ném',
+      () async {
+        Object? answer;
+        messenger.setMockMethodCallHandler(biometric, (call) async {
+          calls.add(call);
+          return answer;
+        });
+        for (final entry in {
+          'ok': IdeWebArmResult.ok,
+          'cancelled': IdeWebArmResult.cancelled,
+          'key_missing': IdeWebArmResult.keyInvalid,
+          'key_invalid': IdeWebArmResult.keyInvalid,
+          'unavailable': IdeWebArmResult.failed,
+          'la': IdeWebArmResult.failed,
+        }.entries) {
+          answer = entry.key;
+          expect(await chip.arm('a', 'lời'), entry.value, reason: entry.key);
+        }
+        answer = null;
+        expect(await chip.arm('a', 'lời'), IdeWebArmResult.failed);
+        expect(calls.first.method, 'armStepKey');
+        expect(calls.first.arguments, {'alias': 'a', 'reason': 'lời'});
+        messenger.setMockMethodCallHandler(
+          biometric,
+          (_) => throw PlatformException(code: 'x'),
+        );
+        expect(await chip.arm('a', 'lời'), IdeWebArmResult.failed);
+        messenger.setMockMethodCallHandler(biometric, null);
+        expect(await chip.arm('a', 'lời'), IdeWebArmResult.failed);
+      },
+    );
 
     test('đổi mã lỗi', () async {
       for (final entry in {

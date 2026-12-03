@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers/foundation_providers.dart';
 import '../../../core/platform/biometric_auth_service.dart';
 import '../../../l10n/app_strings.dart';
+import '../domain/ide_web_owner.dart';
+import '../domain/ide_web_ports.dart';
 import 'ide_web_access.dart';
+import 'ide_web_providers.dart';
 
 /// Hỏi chủ máy (vân tay / khuôn mặt / mã mở máy) với lời [reason].
 typedef IdeDeviceConfirmer =
@@ -13,9 +16,73 @@ typedef IdeDeviceConfirmer =
 String ideConfirmReason() =>
     tr('Xác nhận để mở VPSTTT IDE', 'Confirm to open VPSTTT IDE');
 
+/// Cổng mở VPSTTT IDE, một lần quét dùng cho cả cổng lẫn chữ ký:
+///  - người đang đăng nhập có khoá sinh trắc IDE trên máy: hỏi sinh trắc mạnh
+///    qua chính khoá đó (không nhận mã mở máy); lần ký đầu của trang ngay sau
+///    đó không hỏi lại;
+///  - chưa có khoá: hỏi như cũ (sinh trắc hoặc mã mở máy);
+///  - có khoá mà không quét được (khoá hỏng vì đổi vân tay, khoá tạm vì sai
+///    nhiều lần...): xoá phiên IDE trên máy rồi mới cho dùng mã mở máy, để mã
+///    mở máy chỉ dẫn tới trang đăng nhập mật khẩu + 2FA, không vào thẳng phiên
+///    cũ. Xoá không xong thì không cho qua.
+final class IdeOwnerGate {
+  IdeOwnerGate({
+    required IdeDeviceConfirmer plain,
+    required Future<IdeWebOwner?> Function() owner,
+    required Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason)
+    arm,
+    required Future<bool> Function() resetWebSession,
+  }) : _plain = plain,
+       _owner = owner,
+       _arm = arm,
+       _reset = resetWebSession;
+
+  final IdeDeviceConfirmer _plain;
+  final Future<IdeWebOwner?> Function() _owner;
+  final Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason) _arm;
+  final Future<bool> Function() _reset;
+
+  Future<DeviceConfirmResult> confirm(String reason) async {
+    IdeWebArmResult armed;
+    try {
+      final owner = await _owner();
+      // Không đọc được người đang đăng nhập: không biết có khoá hay không.
+      armed = owner == null
+          ? IdeWebArmResult.failed
+          : await _arm(owner, reason);
+    } on Object {
+      armed = IdeWebArmResult.failed;
+    }
+    switch (armed) {
+      case IdeWebArmResult.ok:
+        return DeviceConfirmResult.ok;
+      case IdeWebArmResult.cancelled:
+        return DeviceConfirmResult.cancelled;
+      case IdeWebArmResult.noKey:
+        return _plain(reason);
+      case IdeWebArmResult.keyInvalid || IdeWebArmResult.failed:
+        bool cleared;
+        try {
+          cleared = await _reset();
+        } on Object {
+          cleared = false;
+        }
+        if (!cleared) return DeviceConfirmResult.unavailable;
+        return _plain(reason);
+    }
+  }
+}
+
 final ideDeviceConfirmerProvider = Provider<IdeDeviceConfirmer>((ref) {
   final service = ref.watch(biometricAuthServiceProvider);
-  return (reason) => service.confirmDevice(reason: reason);
+  return IdeOwnerGate(
+    plain: (reason) => service.confirmDevice(reason: reason),
+    owner: () async =>
+        (await ref.read(ideWebSessionReaderProvider).capture())?.owner,
+    arm: (owner, reason) =>
+        ref.read(ideWebDeviceKeysProvider).armForEntry(owner, reason),
+    resetWebSession: () => ref.read(ideWebSessionCleanerProvider).clearAll(),
+  ).confirm;
 });
 
 /// Loại sinh trắc của máy, để nút trên lớp khoá hiện Face ID / vân tay.

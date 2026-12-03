@@ -165,6 +165,29 @@ final class BiometricAuthService {
     }
   }
 
+  /// Cổng mở IDE khi đã có khoá xác nhận [alias]: hỏi sinh trắc mức mạnh qua
+  /// chính khoá (không nhận mã mở máy). Trả `ok`, `cancelled`, `key_missing`,
+  /// `key_invalid` hoặc `unavailable`; lỗi kênh coi như `unavailable`.
+  Future<String> armStepKey({
+    required String alias,
+    required String reason,
+  }) async {
+    try {
+      final value = await _channel.invokeMethod<String>('armStepKey', {
+        'alias': alias,
+        'reason': reason,
+      });
+      return switch (value) {
+        'ok' || 'cancelled' || 'key_missing' || 'key_invalid' => value!,
+        _ => 'unavailable',
+      };
+    } on MissingPluginException {
+      return 'unavailable';
+    } on PlatformException {
+      return 'unavailable';
+    }
+  }
+
   static String _stepCode(PlatformException error) => switch (error.code) {
     'cancelled' ||
     'notEnrolled' ||

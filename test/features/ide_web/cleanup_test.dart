@@ -45,7 +45,7 @@ void main() {
     await cleaner.prepareFor(testOwner);
     final order = <String>[];
     cleaner.registerOpenView(() async => order.add('đóng ${data.calls}'));
-    await cleaner.clearAll();
+    expect(await cleaner.clearAll(), isTrue);
     expect(order, ['đóng 1']);
     expect(data.calls, 2);
     expect(markers.value, isNull);
@@ -65,7 +65,7 @@ void main() {
   test('xoá hỏng: ghi cờ, lần mở sau phải xoá xong mới mở', () async {
     await cleaner.prepareFor(testOwner);
     data.error = StateError('native');
-    await cleaner.clearAll();
+    expect(await cleaner.clearAll(), isFalse);
     expect(markers.value!.needsClear, isTrue);
     expect(await cleaner.prepareFor(testOwner), isFalse);
     data.error = null;
@@ -81,12 +81,23 @@ void main() {
     expect(data.calls, 2);
   });
 
-  test('màn treo / lỗi khi đóng vẫn xoá dữ liệu', () async {
+  test('màn treo / lỗi khi đóng vẫn xoá dữ liệu nhưng báo chưa xong', () async {
     await cleaner.prepareFor(testOwner);
     cleaner
       ..registerOpenView(() => Completer<void>().future)
       ..registerOpenView(() async => throw StateError('x'));
-    await cleaner.clearAll();
+    expect(await cleaner.clearAll(), isFalse);
+    expect(data.calls, 2);
+  });
+
+  test('chỉ một màn đóng hỏng cũng báo chưa xong', () async {
+    await cleaner.prepareFor(testOwner);
+    final closed = <int>[];
+    cleaner
+      ..registerOpenView(() async => closed.add(1))
+      ..registerOpenView(() => Completer<void>().future);
+    expect(await cleaner.clearAll(), isFalse);
+    expect(closed, [1]);
     expect(data.calls, 2);
   });
 

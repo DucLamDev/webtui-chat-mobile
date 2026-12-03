@@ -77,6 +77,45 @@ final class IdeWebDeviceKeys {
     return null;
   }
 
+  /// Cổng mở IDE: [owner] có khoá sinh trắc dùng được (mới nhất) thì hỏi sinh
+  /// trắc mạnh qua chính khoá đó, không nhận mã mở máy; lần ký đầu của khoá này
+  /// ngay sau đó không hỏi lại. Khoá mất / hỏng thì đánh dấu hỏng (trang thấy
+  /// `key_invalid`, lần sau cổng không dùng khoá này nữa). Chỉ còn khoá sinh
+  /// trắc đã hỏng thì trả [IdeWebArmResult.keyInvalid] (không hỏi), để cổng xoá
+  /// phiên thay vì nhận mã mở máy vào phiên đang sống; trang đăng ký khoá mới
+  /// thì cổng dùng lại khoá đó. Không ném lỗi.
+  Future<IdeWebArmResult> armForEntry(IdeWebOwner owner, String reason) async {
+    IdeWebDeviceKey? key;
+    var hadBroken = false;
+    try {
+      final keys = await _serial.run(() => _keysOf(owner));
+      for (final item in keys.reversed) {
+        if (item.purpose != IdeWebKeyPurpose.biometric || !item.ready) continue;
+        if (item.invalid) {
+          hadBroken = true;
+          continue;
+        }
+        key = item;
+        break;
+      }
+    } on Object {
+      // Không đọc được kho: không biết có khoá hay không, coi như quét hỏng.
+      return IdeWebArmResult.failed;
+    }
+    if (key == null) {
+      return hadBroken ? IdeWebArmResult.keyInvalid : IdeWebArmResult.noKey;
+    }
+    final result = await _chip.arm(_alias(owner, key), reason);
+    if (result == IdeWebArmResult.keyInvalid) {
+      try {
+        await _update(owner, key.keyId, (k) => k.copyWith(invalid: true));
+      } on Object {
+        // Lần ký sau chip vẫn báo key_invalid.
+      }
+    }
+    return result;
+  }
+
   /// Tạo khoá và ký chuỗi đăng ký. Ký hỏng hoặc [stillWanted] sai thì xoá khoá
   /// vừa tạo (không để lại khoá mồ côi trong chip).
   Future<IdeWebRegisteredKey> create({

@@ -122,6 +122,21 @@ final class MethodChannelIdeWebKeyChip implements IdeWebKeyChip {
     }
   });
 
+  @override
+  Future<IdeWebArmResult> arm(String alias, String reason) async {
+    try {
+      final value = await _biometric.armStepKey(alias: alias, reason: reason);
+      return switch (value) {
+        'ok' => IdeWebArmResult.ok,
+        'cancelled' => IdeWebArmResult.cancelled,
+        'key_missing' || 'key_invalid' => IdeWebArmResult.keyInvalid,
+        _ => IdeWebArmResult.failed,
+      };
+    } on Object {
+      return IdeWebArmResult.failed;
+    }
+  }
+
   // Kênh `webtui/biometric` tính cả sinh trắc yếu nên không dùng ở đây.
   @override
   Future<IdeWebBiometricState> biometricState() async {
