@@ -13,8 +13,12 @@ void main() {
   late Duration monotonic;
   late DateTime wall;
 
-  IdeDeviceConfirmation tracker() =>
-      IdeDeviceConfirmation(monotonic: () => monotonic, wall: () => wall);
+  // Hạn ngắn để thử cơ chế; hạn thật là [ideConfirmWindow].
+  IdeDeviceConfirmation tracker() => IdeDeviceConfirmation(
+    monotonic: () => monotonic,
+    wall: () => wall,
+    window: const Duration(minutes: 5),
+  );
 
   void advance(Duration by, {bool sleeping = false}) {
     // Máy ngủ: đồng hồ đơn điệu đứng, giờ thật vẫn chạy.
@@ -30,6 +34,22 @@ void main() {
   group('IdeDeviceConfirmation', () {
     test('chưa xác nhận thì phải hỏi', () {
       expect(tracker().isFresh, isFalse);
+    });
+
+    test('hạn mặc định 7 ngày: trong 7 ngày khỏi hỏi, quá thì hỏi lại', () {
+      expect(ideConfirmWindow, const Duration(days: 7));
+      final confirmation = IdeDeviceConfirmation(
+        monotonic: () => monotonic,
+        wall: () => wall,
+      )..markConfirmed();
+      advance(const Duration(days: 6, hours: 23));
+      expect(confirmation.isFresh, isTrue);
+      advance(const Duration(hours: 2));
+      expect(confirmation.isFresh, isFalse);
+      // Tắt hẳn app / đăng xuất: hỏi lại ngay dù còn hạn.
+      confirmation.markConfirmed();
+      confirmation.clear();
+      expect(confirmation.isFresh, isFalse);
     });
 
     test('trong 5 phút thì khỏi hỏi, quá 5 phút thì hỏi lại', () {

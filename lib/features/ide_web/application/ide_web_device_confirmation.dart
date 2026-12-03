@@ -90,6 +90,11 @@ final ideDeviceBiometryProvider = FutureProvider<DeviceBiometry>(
   (ref) => ref.watch(biometricAuthServiceProvider).biometry(),
 );
 
+/// Hạn "khỏi hỏi lại" sau lần xác nhận chủ máy (hoặc lần cuối còn dùng IDE).
+/// Chỉ giữ trong bộ nhớ nên tắt hẳn app, đăng xuất, đổi tài khoản, mất quyền
+/// IDE vẫn phải xác nhận lại ngay.
+const ideConfirmWindow = Duration(days: 7);
+
 /// Lần cuối chủ máy được xác nhận trong VPSTTT IDE. Chỉ giữ trong bộ nhớ
 /// (tắt app là phải xác nhận lại).
 ///
@@ -101,7 +106,7 @@ final class IdeDeviceConfirmation {
   IdeDeviceConfirmation({
     Duration Function()? monotonic,
     DateTime Function()? wall,
-    this.window = const Duration(minutes: 5),
+    this.window = ideConfirmWindow,
   }) : _monotonic = monotonic ?? _defaultMonotonic,
        _wall = wall ?? DateTime.now;
 
@@ -152,7 +157,7 @@ final class IdeDeviceConfirmation {
   }
 
   /// Màn đã xác nhận ở lượt [generation] vừa thôi được dùng (rời màn, xuống
-  /// nền): hạn 5 phút tính lại từ lúc này, dù lần xác nhận đã quá 5 phút (người
+  /// nền): hạn [window] tính lại từ lúc này, dù lần xác nhận đã quá hạn (người
   /// dùng vẫn cầm máy dùng IDE suốt). Lần xác nhận đã bị xoá thì bỏ qua.
   void markUsed(int generation) {
     if (generation != _generation || _seenMonotonic == null) return;
@@ -186,7 +191,7 @@ final ideDeviceConfirmationProvider = Provider<IdeDeviceConfirmation>((ref) {
 /// tay, mã mở máy) hiện đè lên màn đang đứng, xong mới chuyển sang IDE, như
 /// app ngân hàng hay khoá app của iOS.
 ///
-/// Trả `true` khi nên mở màn IDE: còn hạn 5 phút, vừa xác nhận, hoặc máy không
+/// Trả `true` khi nên mở màn IDE: còn hạn [ideConfirmWindow], vừa xác nhận, hoặc máy không
 /// hỏi được (chưa đặt khoá màn hình, lỗi): màn IDE vẫn che và tự báo lý do.
 /// Trả `false` khi người dùng huỷ (ở lại chỗ cũ), đang có một lượt hỏi khác
 /// (bấm hai lần), hoặc trong lúc hỏi thì đăng xuất / đổi tài khoản.

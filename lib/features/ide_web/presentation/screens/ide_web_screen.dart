@@ -55,7 +55,8 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
   static const _privacy = BackgroundPrivacyController();
   bool _secureHeld = false;
 
-  /// Chủ máy đã xác nhận (vân tay / khuôn mặt / mã mở máy) trong 5 phút qua.
+  /// Chủ máy đã xác nhận (vân tay / khuôn mặt / mã mở máy), còn hạn
+  /// [ideConfirmWindow].
   /// Chưa xác nhận thì che trang như lớp khoá và chưa mở IDE.
   late final IdeDeviceConfirmation _confirmation;
   late final IdeWebCallbackInbox _inbox;
@@ -155,7 +156,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     _inUse = _confirmed;
   }
 
-  /// Màn vừa thôi được dùng (xuống nền, màn khác đè, rời màn): hạn 5 phút tính
+  /// Màn vừa thôi được dùng (xuống nền, màn khác đè, rời màn): hạn xác nhận tính
   /// từ lúc này.
   void _stopUsing() {
     final generation = _confirmedGeneration;
@@ -233,7 +234,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     _begin();
   }
 
-  /// Quay lại sau hơn 5 phút ở nền, hoặc lần xác nhận đã bị xoá (mất quyền
+  /// Quay lại khi đã quá hạn [ideConfirmWindow], hoặc lần xác nhận đã bị xoá (mất quyền
   /// IDE...): che lại và hỏi lại.
   void _recheckOwner() {
     if (_confirmedGeneration == null) return;
@@ -263,7 +264,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Hạn 5 phút tính từ lúc xuống nền; quay lại thì kiểm hạn ([_trackUse]).
+    // Hạn xác nhận tính từ lúc xuống nền; quay lại thì kiểm hạn ([_trackUse]).
     if (_isBackground(state)) {
       _resumed = false;
     } else if (state == AppLifecycleState.resumed) {
