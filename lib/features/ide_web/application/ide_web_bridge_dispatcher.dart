@@ -241,7 +241,17 @@ final class IdeWebBridgeDispatcher {
     String challenge,
     bool Function() current,
   ) async {
-    await _confirm(IdeWebCreateKeyPrompt(purpose), current);
+    if (purpose == IdeWebKeyPurpose.biometric) {
+      // Khoá sinh trắc: không hiện hộp của app, hộp Face ID / vân tay của hệ
+      // điều hành khi ký đăng ký chính là lời đồng ý (người dùng huỷ thì không
+      // có khoá). Vẫn chặn khi trang đã đổi hoặc màn đang bị che / khoá.
+      if (!current() || !_isActive()) {
+        throw const BridgeException(BridgeErrorCode.cancelled);
+      }
+    } else {
+      // Khoá giữ máy tạo không cần quét: vẫn hỏi để trang không tạo lặng lẽ.
+      await _confirm(IdeWebCreateKeyPrompt(purpose), current);
+    }
     await _requireSession();
     final key = await _keys.create(
       owner: owner,
