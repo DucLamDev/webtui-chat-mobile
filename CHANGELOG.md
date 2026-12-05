@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.77.2 · 05/12/2026
+### VPSTTT IDE: app nằm nền lâu rồi mở lại không còn bắt đăng nhập lại
+- Trước đây, khi điện thoại tự tắt trang IDE để lấy bộ nhớ (hay gặp khi app nằm nền qua đêm) hoặc trang không tải lại
+  được, app coi như phiên đã hết hạn và xoá sạch phiên IDE trên máy, nên người dùng phải đăng nhập lại mật khẩu + mã 2
+  lớp.
+- Nay app giữ nguyên phiên IDE và tự mở lại trang: đang xem thì mở lại ngay, app đang ở nền thì mở lại khi quay vào. Nếu
+  trang lại bị tắt ngay trong vòng 1 phút, app thôi tự mở và hiện nút "Thử lại". Phiên hết hạn thật vẫn đăng nhập lại như
+  trước.
+
 ## 1.77.1 · 05/12/2026
 ### VPSTTT IDE: quét Face ID / vân tay trục trặc một lần không còn làm mất phiên IDE
 - Trước đây, khi mở VPSTTT IDE mà lần quét không được vì trục trặc thoáng qua (nhận mặt hỏng, Face ID tạm khoá, máy

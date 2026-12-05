@@ -108,6 +108,14 @@ final class IdeWebControllerDeps {
   final RedactingLogger logger;
 }
 
+/// Trang chết lại trong khoảng này sau lần tự mở lại: thôi tự mở, chờ người
+/// dùng bấm Thử lại (tránh vòng mở / chết liên tục).
+const ideWebPageGoneRetryWindow = Duration(minutes: 1);
+
+/// Quay lại app thì đợi chừng này rồi mới tự mở lại trang: lớp khoá app chỉ vào
+/// trạng thái màn ở khung vẽ sau lượt báo "đã quay lại".
+const ideWebReopenDelay = Duration(milliseconds: 300);
+
 final ideWebControllerDepsProvider = Provider.autoDispose<IdeWebControllerDeps>(
   (ref) => IdeWebControllerDeps(
     start: ref.watch(startIdeWebUseCaseProvider),
@@ -186,6 +194,14 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   bool _parked = false;
   void Function(bool parked)? _onParkedChanged;
   Timer? _authTimer;
+
+  /// Lần gần nhất tiến trình trang chết (xem [_onPageGone]).
+  DateTime? _lastPageGone;
+
+  /// Trang chết lúc màn không được xem (app nền, khoá app): tự mở lại khi màn
+  /// được xem trở lại.
+  bool _reopenWhenActive = false;
+  Timer? _reopenTimer;
   IdeWebScreenStatus _status = const IdeWebScreenStatus(
     visible: false,
     resumed: true,
@@ -228,6 +244,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   /// Mở (lại) bằng một lượt mới; lượt đang chờ trình duyệt bị bỏ.
   Future<void> open() async {
     final run = ++_run;
+    _reopenWhenActive = false;
     _waitingTimer?.cancel();
     if (_deps.policy() == null) {
       await _failWith(IdeWebFailureKind.disabled);
@@ -439,8 +456,32 @@ final class IdeWebController extends StateNotifier<IdeWebState>
       onFailed: (kind) {
         if (_isCurrent(run)) unawaited(_failWith(kind));
       },
+      onPageGone: () {
+        if (_isCurrent(run)) unawaited(_onPageGone());
+      },
       status: () => _status,
     );
+  }
+
+  /// Hệ điều hành tắt tiến trình trang (hay gặp khi app nằm nền qua đêm) hoặc
+  /// WebView hỏng. Đây không phải phiên hết hạn: KHÔNG xoá cookie / bộ nhớ
+  /// trang, nên phiên IDE và khoá Face ID còn nguyên, mở lại là vào tiếp.
+  /// - Màn đang được xem: tự mở lại ngay một lần.
+  /// - Màn không được xem (app nền, khoá app): mở lại khi được xem trở lại.
+  /// - Trang đang giữ ngầm: đóng; lần sau mở màn tự mở lượt mới ([begin]).
+  /// - Chết lại trong [ideWebPageGoneRetryWindow]: thôi tự mở, hiện Thử lại.
+  Future<void> _onPageGone() async {
+    final now = DateTime.now();
+    final last = _lastPageGone;
+    _lastPageGone = now;
+    final again =
+        last != null && now.difference(last) < ideWebPageGoneRetryWindow;
+    if (!again && !_parked && _status.active) {
+      await open();
+      return;
+    }
+    _reopenWhenActive = !again && !_parked;
+    await _failWith(IdeWebFailureKind.unavailable);
   }
 
   /// Màn / app / lớp khoá / cuộc gọi đổi trạng thái.
@@ -451,6 +492,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     // Màn hiện lại (kể cả màn IDE khác nằm dưới): trang không còn giữ ngầm.
     final unparked = status.visible && _parked;
     if (unparked) _setParked(false);
+    if (_reopenWhenActive && status.active && !_parked) _scheduleReopen();
     if (session == null) return;
     if (unparked && status.resumed) unawaited(session.onAppForeground());
     if (before.resumed && !status.resumed) unawaited(session.onAppBackground());
@@ -460,6 +502,21 @@ final class IdeWebController extends StateNotifier<IdeWebState>
       unawaited(session.onAppForeground());
     }
     unawaited(session.onStatusChanged());
+  }
+
+  /// Mở lại trang đã chết lúc màn không được xem ([_onPageGone]), sau
+  /// [ideWebReopenDelay] và chỉ khi lúc đó màn vẫn được xem (không bị khoá).
+  /// Chưa được thì giữ cờ, lần trạng thái sau hẹn lại.
+  void _scheduleReopen() {
+    if (_reopenTimer?.isActive ?? false) return;
+    final run = _run;
+    _reopenTimer = Timer(ideWebReopenDelay, () {
+      if (!_isCurrent(run) || !_reopenWhenActive) return;
+      if (_parked || !_status.active) return;
+      _reopenWhenActive = false;
+      // Người dùng chưa tự bấm Thử lại / chưa rời màn.
+      if (_session == null && state is IdeWebUnavailable) unawaited(open());
+    });
   }
 
   /// Máy chủ / discovery vừa tắt tính năng khi màn đang mở.
@@ -538,6 +595,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   /// Người dùng huỷ hoặc đóng màn.
   Future<void> cancel() async {
     _run++;
+    _reopenWhenActive = false;
     _releaseAuth();
     _deps.start.abandon();
     _waitingTimer?.cancel();
@@ -548,6 +606,8 @@ final class IdeWebController extends StateNotifier<IdeWebState>
 
   Future<void> _failWith(IdeWebFailureKind kind) async {
     final run = ++_run;
+    // Tắt tính năng / hết phiên: không tự mở lại trang ([_onPageGone]).
+    if (kind != IdeWebFailureKind.unavailable) _reopenWhenActive = false;
     _releaseAuth();
     _deps.start.abandon();
     _waitingTimer?.cancel();
@@ -582,6 +642,8 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   /// Phiên chat kết thúc: đóng ngay trước khi dữ liệu WebView bị xoá. Gọi lúc
   /// không còn WebView (màn lỗi) thì chỉ bỏ lượt đang chờ.
   Future<void> _closeForCleanup() async {
+    // Đăng xuất / đổi tài khoản: không tự mở lại trang ([_onPageGone]).
+    _reopenWhenActive = false;
     final pendingWork =
         mounted &&
         (_session != null ||
@@ -636,6 +698,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     _run++;
     _deps.start.abandon();
     _waitingTimer?.cancel();
+    _reopenTimer?.cancel();
     _releaseAuth();
     _prompter = null;
     _onParkedChanged = null;
