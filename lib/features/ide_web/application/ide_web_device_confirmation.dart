@@ -21,10 +21,14 @@ String ideConfirmReason() =>
 ///    qua chính khoá đó (không nhận mã mở máy); lần ký đầu của trang ngay sau
 ///    đó không hỏi lại;
 ///  - chưa có khoá: hỏi như cũ (sinh trắc hoặc mã mở máy);
-///  - có khoá mà không quét được (khoá hỏng vì đổi vân tay, khoá tạm vì sai
-///    nhiều lần...): xoá phiên IDE trên máy rồi mới cho dùng mã mở máy, để mã
-///    mở máy chỉ dẫn tới trang đăng nhập mật khẩu + 2FA, không vào thẳng phiên
-///    cũ. Xoá không xong thì không cho qua.
+///  - khoá hỏng thật (đã thêm / xoá vân tay, khuôn mặt): xoá phiên IDE trên
+///    máy rồi mới cho dùng mã mở máy, để mã mở máy chỉ dẫn tới trang đăng nhập
+///    mật khẩu + 2FA, không vào thẳng phiên cũ. Xoá không xong thì không cho qua;
+///  - quét không được vì trục trặc (nhận mặt hỏng, Face ID khoá tạm, máy lỗi,
+///    đọc kho khoá lỗi): lần đầu giữ nguyên phiên, báo thử lại; hỏng lần nữa
+///    trong [failureWindow] thì mới xử như khoá hỏng (lối thoát khi sinh trắc
+///    bị khoá lâu). Trước đây hỏng một lần là mất phiên, người dùng phải đăng
+///    nhập lại bằng mật khẩu + 2FA.
 final class IdeOwnerGate {
   IdeOwnerGate({
     required IdeDeviceConfirmer plain,
@@ -32,15 +36,25 @@ final class IdeOwnerGate {
     required Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason)
     arm,
     required Future<bool> Function() resetWebSession,
+    DateTime Function()? clock,
+    this.failureWindow = const Duration(minutes: 10),
   }) : _plain = plain,
        _owner = owner,
        _arm = arm,
-       _reset = resetWebSession;
+       _reset = resetWebSession,
+       _clock = clock ?? DateTime.now;
 
   final IdeDeviceConfirmer _plain;
   final Future<IdeWebOwner?> Function() _owner;
   final Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason) _arm;
   final Future<bool> Function() _reset;
+  final DateTime Function() _clock;
+
+  /// Hai lần quét trục trặc cách nhau không quá khoảng này mới tính là liền nhau.
+  final Duration failureWindow;
+
+  /// Lúc quét trục trặc gần nhất mà chưa có lần nào thành sau đó.
+  DateTime? _lastFailure;
 
   Future<DeviceConfirmResult> confirm(String reason) async {
     IdeWebArmResult armed;
@@ -53,6 +67,20 @@ final class IdeOwnerGate {
     } on Object {
       armed = IdeWebArmResult.failed;
     }
+    final now = _clock();
+    if (armed == IdeWebArmResult.failed) {
+      final last = _lastFailure;
+      final inARow =
+          last != null &&
+          !now.isBefore(last) &&
+          now.difference(last) <= failureWindow;
+      if (!inARow) {
+        // Giữ phiên: màn IDE hiện "Thử lại", không mời mã mở máy.
+        _lastFailure = now;
+        return DeviceConfirmResult.unavailable;
+      }
+    }
+    _lastFailure = null;
     switch (armed) {
       case IdeWebArmResult.ok:
         return DeviceConfirmResult.ok;
