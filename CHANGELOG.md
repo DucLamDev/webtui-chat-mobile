@@ -3,6 +3,26 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.78.0 · 05/12/2026
+### Tin nhắn kiểu Zalo / Telegram: vạch tin chưa đọc, nhắc tên có @All, xem trước liên kết, chọn nhiều tin, xoá ở phía mình
+- **Tin chưa đọc**: mở phòng chat tại vạch "Tin nhắn chưa đọc" đặt trước tin chưa đọc đầu tiên. Nút nổi "↓" về tin mới
+  nhất (kèm số tin mới), nút "@" nhảy lần lượt tới các tin nhắc tên mình chưa xem. Đang đọc tin cũ thì tin mới tới không
+  kéo màn hình xuống, chỉ cộng số ở nút "↓"; tự gửi tin thì về cuối như cũ.
+- **Nhắc tên**: gõ "@" trong ô soạn hiện danh sách thành viên để chọn (trước đây app chưa có). Mục "Nhắc cả nhóm" (@All)
+  chỉ hiện khi máy chủ cho phép: không phải chat 1-1 và là người tạo nhóm, người có quyền quản lý kênh, hoặc nhóm có tối đa
+  10 người. Tên được nhắc ("@Tên", "@All") được tô màu trong tin.
+- **Xem trước liên kết**: tin có link hiện thẻ tiêu đề, mô tả, ảnh nhỏ (ảnh do máy chủ chat lấy và lưu đệm). Ô soạn hiện
+  thẻ trước khi gửi, bấm × để gửi không kèm.
+- **Chọn nhiều tin** (ấn giữ tin → "Chọn nhiều"): chọn tối đa 50 tin để chuyển tiếp (tới 1–10 cuộc trò chuyện một lần,
+  giữ thứ tự gốc), sao chép chữ, xoá ở phía mình, hoặc thu hồi (khi mọi tin đã chọn là của mình, có hỏi xác nhận).
+- **Xoá ở phía tôi** (ấn giữ một tin hoặc khi chọn nhiều): tin chỉ biến mất với chính mình trên mọi thiết bị, người khác
+  vẫn thấy; có nút "Hoàn tác" trong 5 giây. Tin đã xoá cũng bị bỏ khỏi dữ liệu lưu trên máy.
+- **Cần máy chủ chat bản 1.74.0** (PR "Tin nhắn kiểu Zalo / Telegram" của kho chat). Với máy chủ cũ hơn: không có mục
+  "Nhắc cả nhóm" và thẻ xem trước; "Xoá ở phía tôi" và chuyển tiếp nhiều tin báo lỗi. Cập nhật máy chủ trước khi phát
+  hành bản app này.
+- Thêm test: vạch chưa đọc và nút nhảy, ghép trang tin khi đang ở giữa hội thoại, realtime không chèn lại tin đã ẩn, gợi
+  ý @All, tô tên được nhắc, thẻ xem trước và nút ×, chọn nhiều, xoá ở phía mình + Hoàn tác, bộ nhớ đệm khi đổi tài khoản.
+
 ## 1.77.1 · 05/12/2026
 ### VPSTTT IDE: quét Face ID / vân tay trục trặc một lần không còn làm mất phiên IDE
 - Trước đây, khi mở VPSTTT IDE mà lần quét không được vì trục trặc thoáng qua (nhận mặt hỏng, Face ID tạm khoá, máy

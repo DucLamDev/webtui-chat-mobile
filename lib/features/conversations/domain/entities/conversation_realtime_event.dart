@@ -15,6 +15,12 @@ enum ConversationRealtimeEventType {
   /// [ConversationRealtimeEvent.delta].
   messageDelta,
 
+  /// Người dùng vừa xoá tin ở phía mình (`MessagesHidden`) / hoàn tác
+  /// (`MessagesUnhidden`) trên một thiết bị của chính họ: `payload` có
+  /// `channel_id`, `message_ids` (xem [payloadMessageIds]).
+  messagesHidden,
+  messagesUnhidden,
+
   /// Chép lời tin thoại đổi trạng thái (`payload` gốc có `file_id`, `status`).
   transcriptUpdated,
   typingStarted,
@@ -196,6 +202,16 @@ final class ConversationRealtimeEvent {
     ConversationRealtimeEventType.contactRequestCancelled => true,
     _ => false,
   };
+
+  /// `payload.message_ids` (sự kiện ẩn / hiện lại tin).
+  List<String> get payloadMessageIds {
+    final raw = payload['message_ids'] ?? payload['messageIds'];
+    if (raw is! List) return const [];
+    return [
+      for (final value in raw)
+        if (value is String && value.trim().isNotEmpty) value.trim(),
+    ];
+  }
 
   bool belongsTo({required String workspaceId, required String channelId}) {
     return this.workspaceId == workspaceId && this.channelId == channelId;

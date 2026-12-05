@@ -27,17 +27,21 @@ import '../../../moderation/presentation/widgets/moderation_actions.dart';
 import '../../../my_notes/presentation/widgets/save_message_to_my_note.dart';
 import '../../../work_hub/presentation/widgets/work_apps_grid.dart';
 import '../../../workspace/presentation/controllers/workspace_controller.dart';
+import '../../application/chat_message_extras.dart';
 import '../../application/use_cases/collaboration_task_use_cases.dart';
+import '../../application/use_cases/message_extras_use_cases.dart';
 import '../../domain/entities/call_busy_policy.dart';
 import '../../domain/entities/call_session.dart';
 import '../../domain/entities/channel_exit.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/link_preview.dart';
 import '../../domain/entities/message_voice.dart';
 import '../../domain/repositories/collaboration_task_repository.dart';
 import '../controllers/channel_membership_events.dart';
 import '../controllers/chat_room_controller.dart';
 import '../controllers/collaboration_task_controller.dart';
+import '../controllers/composer_link_preview_controller.dart';
 import '../controllers/conversation_home_controller.dart';
 import '../controllers/message_sender_directory.dart';
 import '../controllers/notice_bot_identity.dart';
@@ -53,6 +57,7 @@ import '../widgets/colleague_profile_sheet.dart';
 import '../widgets/message_action_overlay.dart';
 import '../widgets/message_cards/message_card_view.dart';
 import '../widgets/message_cards/streaming_message_bubble.dart';
+import '../widgets/message_extras_widgets.dart';
 import '../widgets/message_media_widgets.dart';
 import '../widgets/message_parts/secret_message_widgets.dart';
 import '../widgets/notice_bot_mute_action.dart';
@@ -669,9 +674,34 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       );
     });
     final groupFlags = noticeBot ? null : _watchGroupFlags(workspaceId);
+    final linkPreviewProvider = composerLinkPreviewControllerProvider(scope);
+    final linkPreviewState = ref.watch(linkPreviewProvider);
+    // Ô gợi ý `@`: thành viên phòng (bỏ chính mình), "Nhắc cả nhóm" khi máy
+    // chủ cho phép và không phải chat 1-1.
+    final mentionCandidates = noticeBot
+        ? const <MentionCandidate>[]
+        : [
+            for (final entry in senderDirectory.entries)
+              MentionCandidate(
+                userId: entry.key,
+                name: entry.value.name,
+                avatarUrl: entry.value.avatarUrl,
+                gender: entry.value.gender,
+              ),
+          ];
+    final canMentionAll = state.canMentionAll && !isDirectChat && !noticeBot;
+    final mentionMemberCount = (groupFlags?.memberCount ?? 0) > 0
+        ? groupFlags!.memberCount
+        : (conversation?.memberCount ?? 0) > 0
+        ? conversation!.memberCount
+        : senderDirectory.length;
 
     ref.listen<ChatRoomState>(provider, (previous, next) {
       final draftChanged = previous?.draft != next.draft;
+      if (draftChanged) {
+        // Thanh xem trước liên kết theo nội dung ô soạn (gõ, dán, bản nháp).
+        ref.read(linkPreviewProvider.notifier).onDraftChanged(next.draft);
+      }
       final editingChanged =
           previous?.editingMessage?.id != next.editingMessage?.id;
       if (!draftChanged || _draftController.text == next.draft) {
@@ -698,8 +728,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
           )
         : null;
     final body = PopScope(
-      canPop: true,
-      onPopInvokedWithResult: (_, _) {
+      // Đang chọn nhiều: nút quay lại chỉ thoát chế độ chọn.
+      canPop: !state.selectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && state.selectionMode) {
+          controller.exitSelection();
+          return;
+        }
         unawaited(controller.persistDraft());
       },
       child: ChatRoomBody(
@@ -759,8 +794,60 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
             : () => unawaited(controller.retryOutbox()),
         onLoadOlder: controller.loadOlder,
         onClearSearch: controller.clearSearch,
-        onSend: (silent) =>
-            unawaited(controller.sendCurrentDraft(silent: silent)),
+        onSend: (silent) async {
+          // Đang xem đoạn giữa: về tin mới nhất trước để tin vừa gửi nằm
+          // liền sau các tin mới nhất (không nối sau đoạn đang xem).
+          if (ref.read(provider).hasNewer) await controller.jumpToLatest();
+          final draft = ref.read(provider).draft;
+          unawaited(
+            controller.sendCurrentDraft(
+              silent: silent,
+              mentionedUserIds: collectMentionedUserIds(
+                draft,
+                mentionCandidates,
+              ),
+              noLinkPreview: ref
+                  .read(linkPreviewProvider.notifier)
+                  .takeNoLinkPreview(),
+            ),
+          );
+        },
+        mentionCandidates: mentionCandidates,
+        canMentionAll: canMentionAll,
+        mentionMemberCount: mentionMemberCount,
+        linkPreview: linkPreviewState,
+        onDismissLinkPreview: ref.read(linkPreviewProvider.notifier).dismiss,
+        onHideMessage: (message) => unawaited(
+          _hideWithUndo(
+            controller,
+            () => controller.hideMessages([message.id]),
+          ),
+        ),
+        onStartSelection: controller.startSelection,
+        onToggleSelection: controller.toggleSelection,
+        onForwardSelected: interactionBlocked
+            ? () => _showBlockedSharedContentGuidance(context)
+            : () =>
+                  unawaited(_forwardSelected(context, workspaceId, controller)),
+        onCopySelected: () => unawaited(
+          _copySelected(
+            controller,
+            senderDirectory,
+            ref.read(provider).selectedMessages,
+          ),
+        ),
+        onHideSelected: () =>
+            unawaited(_hideWithUndo(controller, controller.hideSelected)),
+        onRecallSelected: () => unawaited(
+          _recallSelected(
+            context,
+            controller,
+            ref.read(provider).selectedMessageIds.length,
+          ),
+        ),
+        onLoadNewer: controller.loadNewer,
+        onJumpToLatest: controller.jumpToLatest,
+        onJumpToMention: controller.jumpToNextMention,
         onSchedule: () => unawaited(
           _scheduleCurrentDraft(context, workspaceId, controller, state),
         ),
@@ -879,11 +966,116 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         color: WebTuiColors.chatBackground,
         child: Column(
           children: [
-            _EmbeddedChatHeader(
+            if (state.selectionMode)
+              MessageSelectionAppBar(
+                count: state.selectedMessageIds.length,
+                onClose: controller.exitSelection,
+              )
+            else
+              _EmbeddedChatHeader(
+                title: roomTitle,
+                avatarUrl: roomAvatarUrl,
+                avatarGender: roomAvatarGender,
+                presence: peerPresence,
+                onDetails: () => _openDetails(context),
+                onViewProfile: isDirectChat && safetyTargetUserId != null
+                    ? () => _openPeerProfile(
+                        context,
+                        workspaceId,
+                        safetyTargetUserId,
+                        title: roomTitle,
+                        avatarUrl: roomAvatarUrl,
+                        gender: roomAvatarGender,
+                        presence: peerPresence,
+                      )
+                    : null,
+                onSafety: safetyTargetUserId == null
+                    ? null
+                    : () => showUserSafetyActions(
+                        context,
+                        ref,
+                        workspaceId: workspaceId,
+                        userId: safetyTargetUserId,
+                        userLabel: widget.title,
+                      ),
+              ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: WebTuiColors.chatBackground,
+      appBar: state.selectionMode
+          ? MessageSelectionAppBar(
+              count: state.selectedMessageIds.length,
+              onClose: controller.exitSelection,
+            )
+          : ChatRoomAppBar(
               title: roomTitle,
-              avatarUrl: roomAvatarUrl,
+              avatarUrl: noticeBot ? botIdentity?.logoUrl : roomAvatarUrl,
               avatarGender: roomAvatarGender,
+              publicAvatar: noticeBot,
+              noticeBot: noticeBot,
+              directChat: isDirectChat,
               presence: peerPresence,
+              memberCount: (groupFlags?.memberCount ?? 0) > 0
+                  ? groupFlags!.memberCount
+                  : (conversation?.memberCount ?? 0) > 0
+                  ? conversation!.memberCount
+                  : senderDirectory.length,
+              callsEnabled: callsEnabled,
+              notificationAction: noticeBot
+                  ? NoticeBotMuteAction(
+                      workspaceId: workspaceId,
+                      channelId: widget.channelId,
+                    )
+                  : null,
+              onCall: (mode) {
+                if (interactionBlocked) {
+                  _showCapabilityUnavailable(
+                    context,
+                    tr(
+                      'Hãy bỏ chặn người dùng trước khi gọi.',
+                      'Unblock this user before calling.',
+                    ),
+                  );
+                  return;
+                }
+                unawaited(
+                  _startCallFromCurrentConversation(
+                    context,
+                    controller,
+                    state,
+                    mode,
+                  ),
+                );
+              },
+              onSearch: () =>
+                  _openSearch(context, controller, state.searchQuery),
+              onSafety: safetyTargetUserId == null
+                  ? null
+                  : () => showUserSafetyActions(
+                      context,
+                      ref,
+                      workspaceId: workspaceId,
+                      userId: safetyTargetUserId,
+                      userLabel: widget.title,
+                    ),
+              onTools: () {
+                if (interactionBlocked) {
+                  _showBlockedSharedContentGuidance(context);
+                  return;
+                }
+                showCollaborationRoomSheet(
+                  context,
+                  workspaceId: workspaceId,
+                  channelId: widget.channelId,
+                  title: widget.title,
+                  conversation: widget.conversation,
+                );
+              },
               onDetails: () => _openDetails(context),
               onViewProfile: isDirectChat && safetyTargetUserId != null
                   ? () => _openPeerProfile(
@@ -894,121 +1086,156 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                       avatarUrl: roomAvatarUrl,
                       gender: roomAvatarGender,
                       presence: peerPresence,
+                      onCall: callsEnabled && !interactionBlocked
+                          ? (mode) => unawaited(
+                              _startCallFromCurrentConversation(
+                                context,
+                                controller,
+                                state,
+                                mode,
+                              ),
+                            )
+                          : null,
                     )
                   : null,
-              onSafety: safetyTargetUserId == null
-                  ? null
-                  : () => showUserSafetyActions(
-                      context,
-                      ref,
-                      workspaceId: workspaceId,
-                      userId: safetyTargetUserId,
-                      userLabel: widget.title,
-                    ),
+              onLeaveGroup: groupFlags?.canLeave == true
+                  ? () => _leaveGroup(context, workspaceId)
+                  : null,
+              onDeleteGroup: groupFlags?.canDelete == true
+                  ? () => _deleteGroup(context, workspaceId)
+                  : null,
+              deleteGroupLabel: groupFlags?.isPublic == true
+                  ? tr('Xoá nhóm', 'Delete group')
+                  : null,
             ),
-            Expanded(child: body),
-          ],
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: WebTuiColors.chatBackground,
-      appBar: ChatRoomAppBar(
-        title: roomTitle,
-        avatarUrl: noticeBot ? botIdentity?.logoUrl : roomAvatarUrl,
-        avatarGender: roomAvatarGender,
-        publicAvatar: noticeBot,
-        noticeBot: noticeBot,
-        directChat: isDirectChat,
-        presence: peerPresence,
-        memberCount: (groupFlags?.memberCount ?? 0) > 0
-            ? groupFlags!.memberCount
-            : (conversation?.memberCount ?? 0) > 0
-            ? conversation!.memberCount
-            : senderDirectory.length,
-        callsEnabled: callsEnabled,
-        notificationAction: noticeBot
-            ? NoticeBotMuteAction(
-                workspaceId: workspaceId,
-                channelId: widget.channelId,
-              )
-            : null,
-        onCall: (mode) {
-          if (interactionBlocked) {
-            _showCapabilityUnavailable(
-              context,
-              tr(
-                'Hãy bỏ chặn người dùng trước khi gọi.',
-                'Unblock this user before calling.',
-              ),
-            );
-            return;
-          }
-          unawaited(
-            _startCallFromCurrentConversation(context, controller, state, mode),
-          );
-        },
-        onSearch: () => _openSearch(context, controller, state.searchQuery),
-        onSafety: safetyTargetUserId == null
-            ? null
-            : () => showUserSafetyActions(
-                context,
-                ref,
-                workspaceId: workspaceId,
-                userId: safetyTargetUserId,
-                userLabel: widget.title,
-              ),
-        onTools: () {
-          if (interactionBlocked) {
-            _showBlockedSharedContentGuidance(context);
-            return;
-          }
-          showCollaborationRoomSheet(
-            context,
-            workspaceId: workspaceId,
-            channelId: widget.channelId,
-            title: widget.title,
-            conversation: widget.conversation,
-          );
-        },
-        onDetails: () => _openDetails(context),
-        onViewProfile: isDirectChat && safetyTargetUserId != null
-            ? () => _openPeerProfile(
-                context,
-                workspaceId,
-                safetyTargetUserId,
-                title: roomTitle,
-                avatarUrl: roomAvatarUrl,
-                gender: roomAvatarGender,
-                presence: peerPresence,
-                onCall: callsEnabled && !interactionBlocked
-                    ? (mode) => unawaited(
-                        _startCallFromCurrentConversation(
-                          context,
-                          controller,
-                          state,
-                          mode,
-                        ),
-                      )
-                    : null,
-              )
-            : null,
-        onLeaveGroup: groupFlags?.canLeave == true
-            ? () => _leaveGroup(context, workspaceId)
-            : null,
-        onDeleteGroup: groupFlags?.canDelete == true
-            ? () => _deleteGroup(context, workspaceId)
-            : null,
-        deleteGroupLabel: groupFlags?.isPublic == true
-            ? tr('Xoá nhóm', 'Delete group')
-            : null,
-      ),
       // Không chừa đáy ở đây: thanh cuối thân (ô nhập, thanh chặn, thanh chỉ
       // đọc) tự lo vùng an toàn đáy để nền trắng chạy tới mép màn hình, không
       // còn dải trống dưới ô nhập.
       body: SafeArea(top: false, bottom: false, child: body),
     );
+  }
+
+  /// Xoá ở phía mình rồi hiện "Đã xoá ở phía bạn" kèm "Hoàn tác" (5 giây).
+  Future<void> _hideWithUndo(
+    ChatRoomController controller,
+    Future<List<String>?> Function() hide,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final hidden = await hide();
+    if (!mounted || messenger == null || hidden == null || hidden.isEmpty) {
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('hidden_undo_snackbar'),
+          content: Text(tr('Đã xoá ở phía bạn', 'Deleted for you')),
+          duration: const Duration(seconds: 5),
+          persist: false,
+          action: SnackBarAction(
+            label: tr('Hoàn tác', 'Undo'),
+            onPressed: () => unawaited(controller.unhideMessages(hidden)),
+          ),
+        ),
+      );
+  }
+
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _forwardSelected(
+    BuildContext context,
+    String workspaceId,
+    ChatRoomController controller,
+  ) async {
+    final targetChannelId = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: WebTuiColors.surface,
+      builder: (context) => _ForwardChannelPicker(
+        workspaceId: workspaceId,
+        currentChannelId: widget.channelId,
+      ),
+    );
+    final target = targetChannelId?.trim();
+    if (!mounted || target == null || target.isEmpty) return;
+    final count = await controller.forwardSelected([target]);
+    if (count != null) {
+      _showSnack(
+        tr('Đã chuyển tiếp $count tin nhắn.', 'Forwarded $count messages.'),
+      );
+    }
+  }
+
+  Future<void> _copySelected(
+    ChatRoomController controller,
+    MessageSenderDirectory directory,
+    List<ChatMessage> selected,
+  ) async {
+    final text = buildSelectionCopyText(
+      selected,
+      senderName: (message) => directory.nameOf(message.senderId),
+    );
+    if (text.isEmpty) {
+      _showSnack(
+        tr(
+          'Các tin đã chọn không có chữ để sao chép.',
+          'The selected messages have no text to copy.',
+        ),
+      );
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    controller.exitSelection();
+    _showSnack(
+      tr(
+        'Đã sao chép ${selected.length} tin nhắn.',
+        'Copied ${selected.length} messages.',
+      ),
+    );
+  }
+
+  Future<void> _recallSelected(
+    BuildContext context,
+    ChatRoomController controller,
+    int count,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(tr('Thu hồi $count tin nhắn?', 'Unsend $count messages?')),
+        content: Text(
+          tr(
+            'Tin sẽ bị thu hồi với mọi người trong cuộc trò chuyện.',
+            'The messages will be removed for everyone in the conversation.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(tr('Huỷ', 'Cancel')),
+          ),
+          TextButton(
+            key: const Key('confirm_recall_selected'),
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: WebTuiColors.danger),
+            child: Text(tr('Thu hồi', 'Unsend')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final recalled = await controller.recallSelected();
+    if (recalled > 0) {
+      _showSnack(
+        tr('Đã thu hồi $recalled tin nhắn.', 'Unsent $recalled messages.'),
+      );
+    }
   }
 
   Widget _moderationSafetyGate(Widget child) {
@@ -1748,8 +1975,56 @@ class ChatRoomBody extends StatefulWidget {
     this.greetingAvatarUrl,
     this.greetingGroup = true,
     this.onOpenSenderProfile,
+    this.mentionCandidates = const [],
+    this.canMentionAll = false,
+    this.mentionMemberCount = 0,
+    this.linkPreview,
+    this.onDismissLinkPreview,
+    this.onHideMessage,
+    this.onStartSelection,
+    this.onToggleSelection,
+    this.onForwardSelected,
+    this.onCopySelected,
+    this.onHideSelected,
+    this.onRecallSelected,
+    this.onLoadNewer,
+    this.onJumpToLatest,
+    this.onJumpToMention,
     super.key,
   });
+
+  /// Người nhắc tên được trong ô gợi ý `@` (thành viên phòng).
+  final List<MentionCandidate> mentionCandidates;
+
+  /// Mục "Nhắc cả nhóm" ở đầu ô gợi ý (máy chủ trả `can_mention_all`).
+  final bool canMentionAll;
+  final int mentionMemberCount;
+
+  /// Thanh xem trước liên kết trên ô soạn (`null` = không dùng).
+  final ComposerLinkPreviewState? linkPreview;
+  final VoidCallback? onDismissLinkPreview;
+
+  /// "Xoá ở phía tôi" trong menu tin (`null` = ẩn mục này).
+  final ValueChanged<ChatMessage>? onHideMessage;
+
+  /// Chọn nhiều tin (`null` = không có mục "Chọn nhiều").
+  final ValueChanged<ChatMessage>? onStartSelection;
+
+  /// Bấm chọn / bỏ chọn; trả `false` khi đã đủ 50 tin.
+  final bool Function(ChatMessage message)? onToggleSelection;
+  final VoidCallback? onForwardSelected;
+  final VoidCallback? onCopySelected;
+  final VoidCallback? onHideSelected;
+  final VoidCallback? onRecallSelected;
+
+  /// Tải tin mới hơn khi đang xem một đoạn giữa (mở tại tin chưa đọc).
+  final Future<void> Function()? onLoadNewer;
+
+  /// Nút "↓": về tin mới nhất (tải lại trang mới nhất nếu cần).
+  final Future<bool> Function()? onJumpToLatest;
+
+  /// Nút "@": nhảy tới tin nhắc mình kế tiếp.
+  final Future<void> Function()? onJumpToMention;
 
   /// Tin CUỐI của mình đã được người kia đọc (chỉ chat 1-1): hiện "Đã xem".
   final String? seenMessageId;
@@ -1868,27 +2143,60 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
   bool _pinnedToBottom = true;
   double? _lastViewportExtent;
 
+  /// Đoạn `@...` đang gõ ở ô soạn (hiện ô gợi ý nhắc tên).
+  MentionToken? _mentionToken;
+
+  /// Nút "↓": hiện khi không ở cuối danh sách; số tin mới đến trong lúc đó.
+  bool _showJumpLatest = false;
+  int _newWhileAway = 0;
+  bool _jumping = false;
+
   @override
   void initState() {
     super.initState();
-    _scheduleScrollToBottom(jump: true);
+    widget.draftController.addListener(_onDraftEdited);
+    final anchor = widget.state.unreadAnchorId;
+    if (!widget.state.isLoading && anchor != null) {
+      _scheduleScrollToMessage(anchor, alignment: 0.1);
+    } else {
+      _scheduleScrollToBottom(jump: true);
+    }
   }
 
   @override
   void didUpdateWidget(covariant ChatRoomBody oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.draftController != widget.draftController) {
+      oldWidget.draftController.removeListener(_onDraftEdited);
+      widget.draftController.addListener(_onDraftEdited);
+    }
     final loadedOlder =
         oldWidget.state.isLoadingOlder && !widget.state.isLoadingOlder;
+    // Trang tin mới hơn vừa tải (cuộn xuống ở đoạn giữa): không phải tin mới
+    // đến, không đếm vào nút "↓", không kéo xuống.
+    final loadedNewer =
+        oldWidget.state.isLoadingNewer && !widget.state.isLoadingNewer;
+    // Đang xem một đoạn giữa (còn tin mới hơn): tin tải thêm phía dưới không
+    // kéo danh sách xuống cuối (sẽ tải dồn hết).
+    final windowed = widget.state.hasNewer || oldWidget.state.hasNewer;
     if (!loadedOlder &&
         (oldWidget.state.messages.length != widget.state.messages.length ||
             (oldWidget.state.isLoading && !widget.state.isLoading))) {
       final firstLoad = oldWidget.state.isLoading && !widget.state.isLoading;
       final highlightedMessageId = widget.state.highlightedMessageId;
+      final anchor = widget.state.unreadAnchorId;
       if (highlightedMessageId != null && firstLoad) {
         _scheduleScrollToMessage(highlightedMessageId);
-      } else if (firstLoad || _isNearBottom() || _latestMessageIsMine()) {
+      } else if (firstLoad && anchor != null) {
+        // Mở tại vạch "Tin nhắn chưa đọc" (gần đầu màn hình).
+        _scheduleScrollToMessage(anchor, alignment: 0.1);
+      } else if (firstLoad ||
+          (!windowed && !loadedNewer && _isNearBottom()) ||
+          _justSentOwnMessage(oldWidget.state)) {
         // Đang đọc tin cũ thì không kéo xuống khi có tin mới của người khác.
         _scheduleScrollToBottom(jump: firstLoad);
+      } else if (!loadedNewer) {
+        _countNewWhileAway(oldWidget.state);
       }
     }
     if (!loadedOlder && _latestStreamingTextGrew(oldWidget.state)) {
@@ -1896,7 +2204,8 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
       if (_isNearBottom()) _scheduleScrollToBottom(jump: true);
     }
     if (oldWidget.state.highlightedMessageId !=
-        widget.state.highlightedMessageId) {
+            widget.state.highlightedMessageId ||
+        oldWidget.state.focusRequest != widget.state.focusRequest) {
       final messageId = widget.state.highlightedMessageId;
       if (messageId != null) {
         _scheduleScrollToMessage(messageId);
@@ -1904,8 +2213,116 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
     }
   }
 
+  /// Tin mới của người khác đến khi đang đọc tin cũ: cộng vào số trên nút "↓".
+  void _countNewWhileAway(ChatRoomState previous) {
+    final before = previous.messages;
+    final after = widget.state.messages;
+    if (after.isEmpty) return;
+    final known = {for (final message in before) message.id};
+    final lastKnown = before.isEmpty ? null : before.last.createdAt;
+    var added = 0;
+    for (final message in after) {
+      if (known.contains(message.id) || message.isMine) continue;
+      if (lastKnown != null && !message.createdAt.isAfter(lastKnown)) continue;
+      added++;
+    }
+    if (added > 0) {
+      setState(() {
+        _newWhileAway += added;
+        _showJumpLatest = true;
+      });
+    }
+  }
+
+  void _onDraftEdited() {
+    final value = widget.draftController.value;
+    final cursor = value.selection.isValid
+        ? value.selection.baseOffset
+        : value.text.length;
+    final token = activeMentionToken(value.text, cursor);
+    final changed =
+        token?.start != _mentionToken?.start ||
+        token?.query != _mentionToken?.query;
+    if (changed && mounted) setState(() => _mentionToken = token);
+  }
+
+  void _insertMention(MentionCandidate candidate) {
+    final token = _mentionToken;
+    if (token == null) return;
+    final text = widget.draftController.text;
+    if (token.end > text.length) return;
+    final applied = applyMentionCandidate(text, token, candidate);
+    widget.draftController.value = TextEditingValue(
+      text: applied.text,
+      selection: TextSelection.collapsed(offset: applied.cursor),
+    );
+    widget.onDraftChanged(applied.text);
+    setState(() => _mentionToken = null);
+    widget.draftFocusNode.requestFocus();
+  }
+
+  List<MentionCandidate> _mentionSuggestions() {
+    final token = _mentionToken;
+    if (token == null ||
+        widget.noticeBot ||
+        widget.interactionBlocked ||
+        widget.state.selectionMode) {
+      return const [];
+    }
+    return buildMentionSuggestions(
+      members: widget.mentionCandidates,
+      query: token.query,
+      canMentionAll: widget.canMentionAll,
+      currentUserId: widget.state.currentUserId,
+    );
+  }
+
+  Future<void> _jumpToLatest() async {
+    if (_jumping) return;
+    final jump = widget.onJumpToLatest;
+    setState(() => _jumping = true);
+    final ready = jump == null ? true : await jump();
+    if (!mounted) return;
+    setState(() {
+      _jumping = false;
+      if (ready) {
+        _newWhileAway = 0;
+        _showJumpLatest = false;
+      }
+    });
+    if (ready) _scheduleScrollToBottom(jump: false);
+  }
+
+  Future<void> _jumpToMention() async {
+    final jump = widget.onJumpToMention;
+    if (jump == null || _jumping) return;
+    setState(() => _jumping = true);
+    await jump();
+    if (mounted) setState(() => _jumping = false);
+  }
+
+  void _toggleSelection(ChatMessage message) {
+    final toggle = widget.onToggleSelection;
+    if (toggle == null) return;
+    if (!toggle(message)) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              tr(
+                'Chỉ chọn tối đa $maxSelectedMessages tin',
+                'You can select up to $maxSelectedMessages messages',
+              ),
+            ),
+          ),
+        );
+    }
+  }
+
   @override
   void dispose() {
+    widget.draftController.removeListener(_onDraftEdited);
     _scrollController.dispose();
     super.dispose();
   }
@@ -1960,283 +2377,408 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
             onRetry: widget.onRetry,
           ),
         Expanded(
-          child: ColoredBox(
-            color: WebTuiColors.chatBackground,
-            child: widget.state.isLoading
-                ? WebTuiLoadingState(
-                    message: tr('Đang tải tin nhắn...', 'Loading messages...'),
-                  )
-                : widget.state.messages.isEmpty
-                ? ChatGreetingEmptyState(
-                    directChat: widget.directChat,
-                    groupChat: widget.greetingGroup,
-                    title: widget.state.scope.title,
-                    avatarUrl: widget.directChat
-                        ? widget.greetingAvatarUrl ?? widget.directAvatarUrl
-                        : null,
-                    avatarGender: widget.directAvatarGender,
-                    onWave: widget.onGreetingWave,
-                    onSuggestion: widget.onGreetingSuggestion,
-                  )
-                : _stickToBottomOnResize(
-                    ListView.builder(
-                      controller: _scrollController,
-                      scrollCacheExtent: const ScrollCacheExtent.pixels(900),
-                      addAutomaticKeepAlives: false,
-                      addRepaintBoundaries: true,
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(
-                        WebTuiSpacing.md,
-                        WebTuiSpacing.md,
-                        WebTuiSpacing.md,
-                        WebTuiSpacing.xl,
-                      ),
-                      itemCount:
-                          widget.state.messages.length +
-                          (widget.state.hasMore || widget.state.isLoadingOlder
-                              ? 1
-                              : 0),
-                      itemBuilder: (context, index) {
-                        final hasOlderHeader =
-                            widget.state.hasMore || widget.state.isLoadingOlder;
-                        if (hasOlderHeader && index == 0) {
-                          return _LoadOlderTile(
-                            loading: widget.state.isLoadingOlder,
-                            onPressed: widget.onLoadOlder,
-                          );
-                        }
-                        final messageIndex = hasOlderHeader ? index - 1 : index;
-                        final message = widget.state.messages[messageIndex];
-                        final previous = messageIndex == 0
-                            ? null
-                            : widget.state.messages[messageIndex - 1];
-                        final showDay =
-                            previous == null ||
-                            !_sameDay(previous.createdAt, message.createdAt);
-                        final sameSender = !startsSenderRun(previous, message);
-                        final seen = widget.seenMessageId == message.id;
-                        final deliveryPending =
-                            message.isMine &&
-                            const {
-                              'uploading',
-                              'queued',
-                              'sending',
-                              'failed',
-                            }.contains(message.deliveryStatus);
-                        final next =
-                            messageIndex + 1 < widget.state.messages.length
-                            ? widget.state.messages[messageIndex + 1]
-                            : null;
-                        final hasMediaTime = message.attachments.any(
-                          (attachment) =>
-                              attachment.isImage || attachment.isVideo,
-                        );
-                        // Như Zalo: dòng giờ dưới tin CUỐI của mỗi cụm (ảnh /
-                        // video đã có giờ trên ảnh thì không thêm), và khi tin
-                        // vừa được xem, đang gửi / lỗi, hoặc người dùng chạm
-                        // vào tin để xem giờ.
-                        final endsRun =
-                            endsSenderRun(message, next) && !hasMediaTime;
-                        final lastOwn = message.id == lastOwnMessageId;
-                        final showStatusLine =
-                            seen ||
-                            deliveryPending ||
-                            endsRun ||
-                            lastOwn ||
-                            _timeShownMessageId == message.id;
-                        final senderId = message.senderId?.trim();
-                        final senderBlocked =
-                            !message.isMine &&
-                            senderId != null &&
-                            widget.blockedUserIds.contains(senderId);
-                        return Container(
-                          key: _messageKey(message.id),
-                          padding: EdgeInsets.only(top: sameSender ? 4 : 12),
-                          child: AnimatedContainer(
-                            duration: disableAnimations
-                                ? Duration.zero
-                                : const Duration(milliseconds: 220),
-                            decoration: BoxDecoration(
-                              color:
-                                  widget.state.highlightedMessageId ==
-                                      message.id
-                                  ? WebTuiColors.accentAmber.withValues(
-                                      alpha: 0.16,
-                                    )
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(
-                                WebTuiRadii.lg,
-                              ),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: ColoredBox(
+                  color: WebTuiColors.chatBackground,
+                  child: widget.state.isLoading
+                      ? WebTuiLoadingState(
+                          message: tr(
+                            'Đang tải tin nhắn...',
+                            'Loading messages...',
+                          ),
+                        )
+                      : widget.state.messages.isEmpty
+                      ? ChatGreetingEmptyState(
+                          directChat: widget.directChat,
+                          groupChat: widget.greetingGroup,
+                          title: widget.state.scope.title,
+                          avatarUrl: widget.directChat
+                              ? widget.greetingAvatarUrl ??
+                                    widget.directAvatarUrl
+                              : null,
+                          avatarGender: widget.directAvatarGender,
+                          onWave: widget.onGreetingWave,
+                          onSuggestion: widget.onGreetingSuggestion,
+                        )
+                      : _stickToBottomOnResize(
+                          ListView.builder(
+                            controller: _scrollController,
+                            scrollCacheExtent: const ScrollCacheExtent.pixels(
+                              900,
                             ),
-                            child: Column(
-                              children: [
-                                if (showDay)
-                                  _DayDivider(date: message.createdAt),
-                                if (showDay)
-                                  const SizedBox(height: WebTuiSpacing.md),
-                                if (message.isSystem)
-                                  _isCallHistoryMessage(message)
-                                      ? ChatCallHistoryCard(
-                                          missed: _isMissedCallMessage(message),
-                                          video:
-                                              _callMessageMode(message) ==
-                                              CallMode.video,
-                                          outgoing: message.isMine,
-                                          durationSeconds:
-                                              message.callDurationSeconds,
-                                          timeLabel: _timeLabel(
-                                            message.createdAt,
-                                          ),
-                                          onRetry: () => widget.onRetryCall(
-                                            _callMessageMode(message),
-                                          ),
-                                        )
-                                      : _SystemMessage(text: message.body)
-                                else if (senderBlocked)
-                                  _BlockedMessagePlaceholder(
-                                    onManage: () =>
-                                        widget.onToggleBlockUser(message),
-                                  )
-                                else if (message.isSecret)
-                                  SecretMessageBubble(
-                                    key: ValueKey(message.id),
-                                    message: message,
-                                  )
-                                else
-                                  GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () => setState(
-                                      () => _timeShownMessageId =
-                                          _timeShownMessageId == message.id
-                                          ? null
-                                          : message.id,
+                            addAutomaticKeepAlives: false,
+                            addRepaintBoundaries: true,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.onDrag,
+                            padding: const EdgeInsets.fromLTRB(
+                              WebTuiSpacing.md,
+                              WebTuiSpacing.md,
+                              WebTuiSpacing.md,
+                              WebTuiSpacing.xl,
+                            ),
+                            itemCount:
+                                widget.state.messages.length +
+                                (widget.state.hasMore ||
+                                        widget.state.isLoadingOlder
+                                    ? 1
+                                    : 0) +
+                                (widget.state.hasNewer ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              final hasOlderHeader =
+                                  widget.state.hasMore ||
+                                  widget.state.isLoadingOlder;
+                              if (hasOlderHeader && index == 0) {
+                                return _LoadOlderTile(
+                                  loading: widget.state.isLoadingOlder,
+                                  onPressed: widget.onLoadOlder,
+                                );
+                              }
+                              final messageIndex = hasOlderHeader
+                                  ? index - 1
+                                  : index;
+                              if (messageIndex >=
+                                  widget.state.messages.length) {
+                                // Cuối đoạn đang xem, còn tin mới hơn.
+                                return _LoadNewerTile(
+                                  loading: widget.state.isLoadingNewer,
+                                  onPressed: () =>
+                                      unawaited(widget.onLoadNewer?.call()),
+                                );
+                              }
+                              final message =
+                                  widget.state.messages[messageIndex];
+                              final selectionMode = widget.state.selectionMode;
+                              final selectable =
+                                  selectionMode && isSelectableMessage(message);
+                              final selected =
+                                  selectable &&
+                                  widget.state.selectedMessageIds.contains(
+                                    message.id,
+                                  );
+                              final previous = messageIndex == 0
+                                  ? null
+                                  : widget.state.messages[messageIndex - 1];
+                              final showDay =
+                                  previous == null ||
+                                  !_sameDay(
+                                    previous.createdAt,
+                                    message.createdAt,
+                                  );
+                              final sameSender = !startsSenderRun(
+                                previous,
+                                message,
+                              );
+                              final seen = widget.seenMessageId == message.id;
+                              final deliveryPending =
+                                  message.isMine &&
+                                  const {
+                                    'uploading',
+                                    'queued',
+                                    'sending',
+                                    'failed',
+                                  }.contains(message.deliveryStatus);
+                              final next =
+                                  messageIndex + 1 <
+                                      widget.state.messages.length
+                                  ? widget.state.messages[messageIndex + 1]
+                                  : null;
+                              final hasMediaTime = message.attachments.any(
+                                (attachment) =>
+                                    attachment.isImage || attachment.isVideo,
+                              );
+                              // Như Zalo: dòng giờ dưới tin CUỐI của mỗi cụm (ảnh /
+                              // video đã có giờ trên ảnh thì không thêm), và khi tin
+                              // vừa được xem, đang gửi / lỗi, hoặc người dùng chạm
+                              // vào tin để xem giờ.
+                              final endsRun =
+                                  endsSenderRun(message, next) && !hasMediaTime;
+                              final lastOwn = message.id == lastOwnMessageId;
+                              final showStatusLine =
+                                  seen ||
+                                  deliveryPending ||
+                                  endsRun ||
+                                  lastOwn ||
+                                  _timeShownMessageId == message.id;
+                              final senderId = message.senderId?.trim();
+                              final senderBlocked =
+                                  !message.isMine &&
+                                  senderId != null &&
+                                  widget.blockedUserIds.contains(senderId);
+                              return Container(
+                                key: _messageKey(message.id),
+                                padding: EdgeInsets.only(
+                                  top: sameSender ? 4 : 12,
+                                ),
+                                child: AnimatedContainer(
+                                  duration: disableAnimations
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 220),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        widget.state.highlightedMessageId ==
+                                            message.id
+                                        ? WebTuiColors.accentAmber.withValues(
+                                            alpha: 0.16,
+                                          )
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(
+                                      WebTuiRadii.lg,
                                     ),
-                                    onLongPressStart: (details) =>
-                                        _longPressPosition =
-                                            details.globalPosition,
-                                    onLongPress: () => _showMessageActions(
-                                      context,
-                                      anchor: _takeLongPressPosition(),
-                                      workspaceId: widget.workspaceId,
-                                      currentChannelId:
-                                          widget.state.scope.channelId,
-                                      message: message,
-                                      onReply: widget.onReply,
-                                      onReplyPrivately: widget.onReplyPrivately,
-                                      isSenderBlocked: senderBlocked,
-                                      sharedContentBlocked:
-                                          widget.interactionBlocked,
-                                      onReportMessage: widget.onReportMessage,
-                                      onReportUser: widget.onReportUser,
-                                      onToggleBlockUser:
-                                          widget.onToggleBlockUser,
-                                      onConvertToTask: widget.onConvertToTask,
-                                      onEdit: widget.onEdit,
-                                      onDelete: widget.onDelete,
-                                      onReact: widget.onReact,
-                                      onPin: widget.onPin,
-                                      onThread: widget.onThread,
-                                      onForward: widget.onForward,
-                                    ),
-                                    child: Semantics(
-                                      container: true,
-                                      excludeSemantics: true,
-                                      label: _messageSemanticLabel(
-                                        message,
-                                        _displayMessageBody(message),
-                                        _messageTimeLabel(message),
-                                      ),
-                                      child: _MessageRow(
-                                        message: message,
-                                        avatarLabel: widget.showSenderNames
-                                            ? widget.senderDirectory.nameOf(
-                                                message.senderId,
-                                              )
-                                            : widget.state.scope.title,
-                                        avatarUrl: widget.showSenderNames
-                                            ? widget
-                                                  .senderDirectory[message
-                                                      .senderId]
-                                                  ?.avatarUrl
-                                            : widget.directAvatarUrl,
-                                        avatarGender: widget.showSenderNames
-                                            ? _groupSenderAvatarGender(
-                                                message,
-                                                widget.senderDirectory,
-                                              )
-                                            : widget.directAvatarGender,
-                                        avatarPublicImage: widget.noticeBot,
-                                        senderName: senderNameToShow(
-                                          message: message,
-                                          previous: previous,
-                                          directory: widget.senderDirectory,
-                                          isGroupChat: widget.showSenderNames,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      if (showDay)
+                                        _DayDivider(date: message.createdAt),
+                                      if (showDay)
+                                        const SizedBox(
+                                          height: WebTuiSpacing.md,
                                         ),
-                                        showAvatar:
-                                            !message.isMine && !sameSender,
-                                        onAvatarTap: _senderProfileTap(message),
-                                        outgoing: message.isMine,
-                                        text: _displayMessageBody(message),
-                                        timeLabel: _messageTimeLabel(message),
-                                        reactions: _reactionLabels(
-                                          message.reactions,
-                                        ),
-                                        onOpenLink: widget.onOpenLink,
-                                        onReact: (emoji) =>
-                                            widget.onReact(message, emoji),
-                                        onRetryCall: widget.onRetryCall,
-                                        onCardReply: widget.onCardReply,
-                                        hasAvatarColumn:
-                                            widget.showSenderNames ||
-                                            widget.directChat ||
-                                            widget.noticeBot,
-                                        mediaTimeLabel:
-                                            message.attachments.any(
-                                              (attachment) =>
-                                                  attachment.isImage ||
-                                                  attachment.isVideo,
-                                            )
-                                            ? _timeLabel(message.createdAt)
-                                            : null,
-                                        statusLine: showStatusLine
-                                            ? _MessageStatusLine(
+                                      if (message.id ==
+                                          widget.state.unreadAnchorId)
+                                        const UnreadMessagesDivider(),
+                                      if (message.isSystem)
+                                        _isCallHistoryMessage(message)
+                                            ? ChatCallHistoryCard(
+                                                missed: _isMissedCallMessage(
+                                                  message,
+                                                ),
+                                                video:
+                                                    _callMessageMode(message) ==
+                                                    CallMode.video,
+                                                outgoing: message.isMine,
+                                                durationSeconds:
+                                                    message.callDurationSeconds,
                                                 timeLabel: _timeLabel(
                                                   message.createdAt,
                                                 ),
-                                                outgoing: message.isMine,
-                                                // "Đã gửi" chỉ dưới tin cuối của
-                                                // mình ở chat 1-1; tin khác chỉ có
-                                                // giờ (trừ khi đang gửi / lỗi hoặc
-                                                // người dùng chạm vào tin).
-                                                statusLabel: message.isMine
-                                                    ? seen
-                                                          ? tr('Đã xem', 'Seen')
-                                                          : deliveryPending ||
-                                                                lastOwn ||
-                                                                _timeShownMessageId ==
-                                                                    message.id
-                                                          ? _deliveryStatusLabel(
-                                                              message,
-                                                            )
-                                                          : null
-                                                    : null,
-                                                seen: seen,
-                                                failed:
-                                                    message.deliveryStatus ==
-                                                    'failed',
+                                                onRetry: () =>
+                                                    widget.onRetryCall(
+                                                      _callMessageMode(message),
+                                                    ),
                                               )
-                                            : null,
-                                      ),
-                                    ),
+                                            : _SystemMessage(text: message.body)
+                                      else if (senderBlocked)
+                                        _BlockedMessagePlaceholder(
+                                          onManage: () =>
+                                              widget.onToggleBlockUser(message),
+                                        )
+                                      else if (message.isSecret)
+                                        SecretMessageBubble(
+                                          key: ValueKey(message.id),
+                                          message: message,
+                                        )
+                                      else
+                                        GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: selectionMode
+                                              ? () => _toggleSelection(message)
+                                              : () => setState(
+                                                  () => _timeShownMessageId =
+                                                      _timeShownMessageId ==
+                                                          message.id
+                                                      ? null
+                                                      : message.id,
+                                                ),
+                                          onLongPressStart: (details) =>
+                                              _longPressPosition =
+                                                  details.globalPosition,
+                                          onLongPress: selectionMode
+                                              ? () => _toggleSelection(message)
+                                              : () => _showMessageActions(
+                                                  context,
+                                                  anchor:
+                                                      _takeLongPressPosition(),
+                                                  workspaceId:
+                                                      widget.workspaceId,
+                                                  currentChannelId: widget
+                                                      .state
+                                                      .scope
+                                                      .channelId,
+                                                  message: message,
+                                                  onReply: widget.onReply,
+                                                  onReplyPrivately:
+                                                      widget.onReplyPrivately,
+                                                  isSenderBlocked:
+                                                      senderBlocked,
+                                                  sharedContentBlocked:
+                                                      widget.interactionBlocked,
+                                                  onReportMessage:
+                                                      widget.onReportMessage,
+                                                  onReportUser:
+                                                      widget.onReportUser,
+                                                  onToggleBlockUser:
+                                                      widget.onToggleBlockUser,
+                                                  onConvertToTask:
+                                                      widget.onConvertToTask,
+                                                  onEdit: widget.onEdit,
+                                                  onDelete: widget.onDelete,
+                                                  onReact: widget.onReact,
+                                                  onPin: widget.onPin,
+                                                  onThread: widget.onThread,
+                                                  onForward: widget.onForward,
+                                                  onHide: widget.onHideMessage,
+                                                  onSelect:
+                                                      widget.onStartSelection,
+                                                ),
+                                          child: _withSelectionCheck(
+                                            messageId: message.id,
+                                            selectable: selectable,
+                                            selected: selected,
+                                            onToggle: () =>
+                                                _toggleSelection(message),
+                                            child: Semantics(
+                                              container: true,
+                                              excludeSemantics: true,
+                                              label: _messageSemanticLabel(
+                                                message,
+                                                _displayMessageBody(message),
+                                                _messageTimeLabel(message),
+                                              ),
+                                              child: _MessageRow(
+                                                message: message,
+                                                workspaceId: widget.workspaceId,
+                                                mentionNames: {
+                                                  for (final id
+                                                      in message.mentions)
+                                                    if (widget
+                                                            .senderDirectory[id] !=
+                                                        null)
+                                                      id: widget.senderDirectory
+                                                          .nameOf(id),
+                                                },
+                                                avatarLabel:
+                                                    widget.showSenderNames
+                                                    ? widget.senderDirectory
+                                                          .nameOf(
+                                                            message.senderId,
+                                                          )
+                                                    : widget.state.scope.title,
+                                                avatarUrl:
+                                                    widget.showSenderNames
+                                                    ? widget
+                                                          .senderDirectory[message
+                                                              .senderId]
+                                                          ?.avatarUrl
+                                                    : widget.directAvatarUrl,
+                                                avatarGender:
+                                                    widget.showSenderNames
+                                                    ? _groupSenderAvatarGender(
+                                                        message,
+                                                        widget.senderDirectory,
+                                                      )
+                                                    : widget.directAvatarGender,
+                                                avatarPublicImage:
+                                                    widget.noticeBot,
+                                                senderName: senderNameToShow(
+                                                  message: message,
+                                                  previous: previous,
+                                                  directory:
+                                                      widget.senderDirectory,
+                                                  isGroupChat:
+                                                      widget.showSenderNames,
+                                                ),
+                                                showAvatar:
+                                                    !message.isMine &&
+                                                    !sameSender,
+                                                onAvatarTap: _senderProfileTap(
+                                                  message,
+                                                ),
+                                                outgoing: message.isMine,
+                                                text: _displayMessageBody(
+                                                  message,
+                                                ),
+                                                timeLabel: _messageTimeLabel(
+                                                  message,
+                                                ),
+                                                reactions: _reactionLabels(
+                                                  message.reactions,
+                                                ),
+                                                onOpenLink: widget.onOpenLink,
+                                                onReact: (emoji) => widget
+                                                    .onReact(message, emoji),
+                                                onRetryCall: widget.onRetryCall,
+                                                onCardReply: widget.onCardReply,
+                                                hasAvatarColumn:
+                                                    widget.showSenderNames ||
+                                                    widget.directChat ||
+                                                    widget.noticeBot,
+                                                mediaTimeLabel:
+                                                    message.attachments.any(
+                                                      (attachment) =>
+                                                          attachment.isImage ||
+                                                          attachment.isVideo,
+                                                    )
+                                                    ? _timeLabel(
+                                                        message.createdAt,
+                                                      )
+                                                    : null,
+                                                statusLine: showStatusLine
+                                                    ? _MessageStatusLine(
+                                                        timeLabel: _timeLabel(
+                                                          message.createdAt,
+                                                        ),
+                                                        outgoing:
+                                                            message.isMine,
+                                                        // "Đã gửi" chỉ dưới tin cuối của
+                                                        // mình ở chat 1-1; tin khác chỉ có
+                                                        // giờ (trừ khi đang gửi / lỗi hoặc
+                                                        // người dùng chạm vào tin).
+                                                        statusLabel:
+                                                            message.isMine
+                                                            ? seen
+                                                                  ? tr(
+                                                                      'Đã xem',
+                                                                      'Seen',
+                                                                    )
+                                                                  : deliveryPending ||
+                                                                        lastOwn ||
+                                                                        _timeShownMessageId ==
+                                                                            message.id
+                                                                  ? _deliveryStatusLabel(
+                                                                      message,
+                                                                    )
+                                                                  : null
+                                                            : null,
+                                                        seen: seen,
+                                                        failed:
+                                                            message
+                                                                .deliveryStatus ==
+                                                            'failed',
+                                                      )
+                                                    : null,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                              ],
-                            ),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                ),
+              ),
+              if (!widget.state.isLoading &&
+                  widget.state.messages.isNotEmpty &&
+                  !widget.state.selectionMode)
+                Positioned(
+                  right: WebTuiSpacing.md,
+                  bottom: WebTuiSpacing.md,
+                  child: ChatJumpButtons(
+                    showLatest: _showJumpLatest || widget.state.hasNewer,
+                    newCount: _newWhileAway + widget.state.newerArrivals,
+                    mentionCount: widget.onJumpToMention == null
+                        ? 0
+                        : widget.state.unreadMentions.length,
+                    busy: _jumping || widget.state.isLoadingNewer,
+                    onLatest: () => unawaited(_jumpToLatest()),
+                    onMention: () => unawaited(_jumpToMention()),
                   ),
+                ),
+            ],
           ),
         ),
         if (widget.state.hasTypingUsers) const _TypingIndicator(),
@@ -2244,46 +2786,103 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
           (item) => item.isFailed || !item.hasPendingUploads,
         ))
           _OutboxStatusBar(state: widget.state, onRetry: widget.onRetryOutbox),
-        if (!widget.noticeBot &&
-            !widget.interactionBlocked &&
-            widget.state.canSend)
-          SecretMessageComposer(
-            key: ValueKey(widget.state.scope.channelId),
-            workspaceId: widget.workspaceId,
-            channelId: widget.state.scope.channelId,
-            onSent: widget.onRetry,
-          ),
-        if (widget.noticeBot)
-          const NoticeBotReadOnlyBar()
-        else if (widget.interactionBlocked)
-          _BlockedConversationComposer(
-            onManage: widget.onManageBlockedConversation,
+        if (widget.state.selectionMode)
+          MessageSelectionActionBar(
+            count: widget.state.selectedMessageIds.length,
+            canForward:
+                !widget.interactionBlocked &&
+                canForwardSelection(widget.state.selectedMessages),
+            canRecall: canRecallSelection(widget.state.selectedMessages),
+            onForward: () => widget.onForwardSelected?.call(),
+            onCopy: () => widget.onCopySelected?.call(),
+            onHide: () => widget.onHideSelected?.call(),
+            onRecall: () => widget.onRecallSelected?.call(),
           )
-        else
-          _Composer(
-            controller: widget.draftController,
-            focusNode: widget.draftFocusNode,
-            sending: widget.state.isSending,
-            canSend: widget.state.canSend,
-            isRecordingVoice: widget.state.isRecordingVoice,
-            voiceRecordingStartedAt: widget.state.voiceRecordingStartedAt,
-            attachments: widget.state.pendingAttachments,
-            replyToMessage: widget.state.replyToMessage,
-            editingMessage: widget.state.editingMessage,
-            onChanged: widget.onDraftChanged,
-            onPickAttachment: widget.onPickAttachment,
-            onScanQrCode: widget.onScanQrCode,
-            onStartVoiceRecording: widget.onStartVoiceRecording,
-            onStopVoiceRecording: widget.onStopVoiceRecording,
-            onCancelVoiceRecording: widget.onCancelVoiceRecording,
-            onRetryAttachment: widget.onRetryAttachment,
-            onRemoveAttachment: widget.onRemoveAttachment,
-            onSend: widget.onSend,
-            onSchedule: widget.onSchedule,
-            onCreatePoll: widget.onCreatePoll,
-            allowPolls: widget.allowPolls,
-            onCancelContext: widget.onCancelComposerContext,
-          ),
+        else ...[
+          if (_mentionSuggestions() case final suggestions
+              when suggestions.isNotEmpty)
+            MentionSuggestionPanel(
+              candidates: suggestions,
+              memberCount: widget.mentionMemberCount,
+              onSelected: _insertMention,
+            ),
+          if (widget.linkPreview case final link?
+              when link.visible &&
+                  link.url != null &&
+                  widget.state.editingMessage == null &&
+                  !widget.noticeBot &&
+                  !widget.interactionBlocked)
+            ComposerLinkPreviewBar(
+              workspaceId: widget.workspaceId,
+              url: link.url!,
+              preview: link.preview,
+              loading: link.loading,
+              failed: link.failed,
+              onDismiss: () => widget.onDismissLinkPreview?.call(),
+            ),
+          if (!widget.noticeBot &&
+              !widget.interactionBlocked &&
+              widget.state.canSend)
+            SecretMessageComposer(
+              key: ValueKey(widget.state.scope.channelId),
+              workspaceId: widget.workspaceId,
+              channelId: widget.state.scope.channelId,
+              onSent: widget.onRetry,
+            ),
+          if (widget.noticeBot)
+            const NoticeBotReadOnlyBar()
+          else if (widget.interactionBlocked)
+            _BlockedConversationComposer(
+              onManage: widget.onManageBlockedConversation,
+            )
+          else
+            _Composer(
+              controller: widget.draftController,
+              focusNode: widget.draftFocusNode,
+              sending: widget.state.isSending,
+              canSend: widget.state.canSend,
+              isRecordingVoice: widget.state.isRecordingVoice,
+              voiceRecordingStartedAt: widget.state.voiceRecordingStartedAt,
+              attachments: widget.state.pendingAttachments,
+              replyToMessage: widget.state.replyToMessage,
+              editingMessage: widget.state.editingMessage,
+              onChanged: widget.onDraftChanged,
+              onPickAttachment: widget.onPickAttachment,
+              onScanQrCode: widget.onScanQrCode,
+              onStartVoiceRecording: widget.onStartVoiceRecording,
+              onStopVoiceRecording: widget.onStopVoiceRecording,
+              onCancelVoiceRecording: widget.onCancelVoiceRecording,
+              onRetryAttachment: widget.onRetryAttachment,
+              onRemoveAttachment: widget.onRemoveAttachment,
+              onSend: widget.onSend,
+              onSchedule: widget.onSchedule,
+              onCreatePoll: widget.onCreatePoll,
+              allowPolls: widget.allowPolls,
+              onCancelContext: widget.onCancelComposerContext,
+            ),
+        ],
+      ],
+    );
+  }
+
+  /// Đang chọn nhiều: ô chọn tròn ở đầu dòng tin (tin chọn được).
+  Widget _withSelectionCheck({
+    required String messageId,
+    required bool selectable,
+    required bool selected,
+    required VoidCallback onToggle,
+    required Widget child,
+  }) {
+    if (!selectable) return child;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        MessageSelectionCheck(
+          key: Key('message_select_$messageId'),
+          selected: selected,
+          onTap: onToggle,
+        ),
+        Expanded(child: child),
       ],
     );
   }
@@ -2294,7 +2893,24 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.depth == 0) {
-          _pinnedToBottom = notification.metrics.extentAfter < 150;
+          final extentAfter = notification.metrics.extentAfter;
+          _pinnedToBottom = extentAfter < 150;
+          final away = extentAfter > 300;
+          if (away != _showJumpLatest || (!away && _newWhileAway > 0)) {
+            // Đổi sau khung hình hiện tại (không setState giữa lúc dựng).
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              setState(() {
+                _showJumpLatest = away;
+                if (!away) _newWhileAway = 0;
+              });
+            });
+          }
+          if (extentAfter < 400 &&
+              widget.state.hasNewer &&
+              !widget.state.isLoadingNewer) {
+            unawaited(widget.onLoadNewer?.call());
+          }
         }
         return false;
       },
@@ -2328,9 +2944,13 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
         (last.isStreaming || before.last.isStreaming);
   }
 
-  bool _latestMessageIsMine() {
+  /// Tin cuối vừa đổi thành tin của mình (vừa gửi). Ẩn / hoàn tác / tải
+  /// thêm làm đổi số tin nhưng không đổi tin cuối thì không kéo xuống.
+  bool _justSentOwnMessage(ChatRoomState previous) {
     final messages = widget.state.messages;
-    return messages.isNotEmpty && messages.last.isMine;
+    if (messages.isEmpty || !messages.last.isMine) return false;
+    final before = previous.messages;
+    return before.isEmpty || before.last.id != messages.last.id;
   }
 
   void _scheduleScrollToBottom({required bool jump}) {
@@ -2352,23 +2972,48 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
     });
   }
 
-  void _scheduleScrollToMessage(String messageId) {
+  /// Cuộn tới tin [messageId]. Tin ở xa chưa được dựng (danh sách dựng dần):
+  /// nhảy tới vị trí ước theo thứ tự tin rồi thử lại vài khung hình.
+  void _scheduleScrollToMessage(
+    String messageId, {
+    double alignment = 0.5,
+    int attempt = 0,
+  }) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
       final context = _messageKeys[messageId]?.currentContext;
       if (context == null) {
+        if (attempt >= 8 || !_scrollController.hasClients) return;
+        final messages = widget.state.messages;
+        final index = messages.indexWhere((m) => m.id == messageId);
+        if (index < 0) return;
+        final position = _scrollController.position;
+        final ratio = messages.length <= 1
+            ? 0.0
+            : index / (messages.length - 1);
+        _scrollController.jumpTo(
+          (position.maxScrollExtent * ratio).clamp(
+            position.minScrollExtent,
+            position.maxScrollExtent,
+          ),
+        );
+        _scheduleScrollToMessage(
+          messageId,
+          alignment: alignment,
+          attempt: attempt + 1,
+        );
         return;
       }
       final disableAnimations = MediaQuery.of(context).disableAnimations;
       Scrollable.ensureVisible(
         context,
-        duration: disableAnimations
+        duration: disableAnimations || attempt > 0
             ? Duration.zero
             : const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
-        alignment: 0.5,
+        alignment: alignment,
       );
     });
   }
@@ -2622,6 +3267,37 @@ class _LoadOlderTile extends StatelessWidget {
                 : tr('Tải tin cũ hơn', 'Load older messages'),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Cuối đoạn tin đang xem khi còn tin mới hơn (mở tại tin chưa đọc).
+class _LoadNewerTile extends StatelessWidget {
+  const _LoadNewerTile({required this.loading, required this.onPressed});
+
+  final bool loading;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const Key('chat_load_newer'),
+      padding: const EdgeInsets.symmetric(vertical: WebTuiSpacing.md),
+      child: Center(
+        child: loading
+            ? SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: WebTuiColors.primary,
+                ),
+              )
+            : TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                onPressed: onPressed,
+                child: Text(tr('Tải tin mới hơn', 'Load newer messages')),
+              ),
       ),
     );
   }
@@ -3793,9 +4469,27 @@ Future<void> _showMessageActions(
   required ValueChanged<ChatMessage> onPin,
   required ValueChanged<ChatMessage> onThread,
   required void Function(ChatMessage message, String targetChannelId) onForward,
+  ValueChanged<ChatMessage>? onHide,
+  ValueChanged<ChatMessage>? onSelect,
 }) {
-  if (message.isDeleted || message.isSecret) {
+  if (message.isSecret) {
     return Future.value();
+  }
+  if (message.isDeleted) {
+    // Tin đã thu hồi: chỉ còn xoá ở phía mình / chọn nhiều.
+    final limited = [
+      if (onSelect != null && isSelectableMessage(message))
+        _selectAction(message, onSelect),
+      if (onHide != null) _hideAction(message, onHide),
+    ];
+    if (limited.isEmpty) return Future.value();
+    return showMessageActionOverlay(
+      context,
+      anchor: anchor,
+      isMine: message.isMine,
+      previewText: tr('Tin nhắn đã thu hồi', 'Message unsent'),
+      actions: limited,
+    );
   }
   final actions = _MessageQuickActions(
     hostContext: context,
@@ -3816,6 +4510,8 @@ Future<void> _showMessageActions(
     onPin: onPin,
     onThread: onThread,
     onForward: onForward,
+    onHide: onHide,
+    onSelect: onSelect,
   );
   final body = _displayMessageBody(message).trim();
   return showMessageActionOverlay(
@@ -3854,8 +4550,12 @@ class _MessageQuickActions {
     required this.onPin,
     required this.onThread,
     required this.onForward,
+    this.onHide,
+    this.onSelect,
   });
 
+  final ValueChanged<ChatMessage>? onHide;
+  final ValueChanged<ChatMessage>? onSelect;
   final BuildContext hostContext;
   final String workspaceId;
   final String currentChannelId;
@@ -3990,6 +4690,8 @@ class _MessageQuickActions {
           color: workAppGray,
           onSelected: () => onReplyPrivately(message),
         ),
+      if (onSelect != null && isSelectableMessage(message))
+        _selectAction(message, onSelect!),
       if (message.isMine && !sharedContentBlocked)
         MessageActionItem(
           id: 'edit',
@@ -3998,6 +4700,7 @@ class _MessageQuickActions {
           color: workAppBlue,
           onSelected: () => onEdit(message),
         ),
+      if (onHide != null) _hideAction(message, onHide!),
       if (message.isMine)
         MessageActionItem(
           id: 'unsend',
@@ -4084,6 +4787,28 @@ class _MessageQuickActions {
     }
   }
 }
+
+MessageActionItem _selectAction(
+  ChatMessage message,
+  ValueChanged<ChatMessage> onSelect,
+) => MessageActionItem(
+  id: 'select',
+  label: tr('Chọn nhiều', 'Select'),
+  icon: WebTuiIcons.selected,
+  color: workAppBlue,
+  onSelected: () => onSelect(message),
+);
+
+MessageActionItem _hideAction(
+  ChatMessage message,
+  ValueChanged<ChatMessage> onHide,
+) => MessageActionItem(
+  id: 'hide',
+  label: tr('Xoá ở phía tôi', 'Delete for me'),
+  icon: WebTuiIcons.hidePreview,
+  color: WebTuiColors.danger,
+  onSelected: () => onHide(message),
+);
 
 Future<void> _copyMessageToClipboard(
   BuildContext context,
@@ -4326,6 +5051,8 @@ class _ForwardChannelPicker extends ConsumerWidget {
 class _MessageRow extends StatelessWidget {
   const _MessageRow({
     required this.message,
+    this.workspaceId,
+    this.mentionNames = const {},
     required this.avatarLabel,
     required this.avatarUrl,
     this.avatarGender,
@@ -4347,6 +5074,12 @@ class _MessageRow extends StatelessWidget {
   });
 
   final ChatMessage message;
+
+  /// Workspace để tải ảnh xem trước liên kết (`null` = không hiện thẻ).
+  final String? workspaceId;
+
+  /// Tên hiển thị của người được nhắc trong tin (mã → tên) để tô "@Tên".
+  final Map<String, String> mentionNames;
   final String avatarLabel;
   final String? avatarUrl;
 
@@ -4529,7 +5262,12 @@ class _MessageRow extends StatelessWidget {
             text: text,
             textSpan: message.isDeleted
                 ? null
-                : _messageTextSpan(message, outgoing, onOpenLink),
+                : _messageTextSpan(
+                    message,
+                    outgoing,
+                    onOpenLink,
+                    mentionNames: mentionNames,
+                  ),
             timeLabel: timeLabel,
             outgoing: outgoing,
             showFooter: false,
@@ -4546,7 +5284,10 @@ class _MessageRow extends StatelessWidget {
             uploadStage: outgoing ? message.uploadStage : null,
             timeLabel: mediaTimeLabel,
           );
-    // Ảnh / video đứng trên, chú thích là bong bóng chữ riêng ngay dưới.
+    final linkPreview = message.linkPreview;
+    final previewWorkspaceId = workspaceId;
+    // Ảnh / video đứng trên, chú thích là bong bóng chữ riêng ngay dưới; thẻ
+    // xem trước liên kết dưới bong bóng chữ.
     final parts = <Widget>[
       ?attachmentList,
       if (bubble != null)
@@ -4555,6 +5296,16 @@ class _MessageRow extends StatelessWidget {
             top: attachmentList == null ? 0 : WebTuiSpacing.xs,
           ),
           child: bubble,
+        ),
+      if (bubble != null && linkPreview != null && previewWorkspaceId != null)
+        Padding(
+          padding: const EdgeInsets.only(top: WebTuiSpacing.xs),
+          child: LinkPreviewCard(
+            workspaceId: previewWorkspaceId,
+            preview: linkPreview,
+            outgoing: outgoing,
+            onOpen: onOpenLink,
+          ),
         ),
       ?statusLine,
     ];
@@ -5843,11 +6594,14 @@ String _formatVoiceDuration(Duration value) {
   return '$minutes:$seconds';
 }
 
+/// [mentionNames]: tên hiển thị của người được nhắc trong tin (mã → tên, theo
+/// `mentions` của tin) để tô "@Tên" có dấu / có khoảng trắng.
 InlineSpan _messageTextSpan(
   ChatMessage message,
   bool outgoing,
-  ValueChanged<String> onOpenLink,
-) {
+  ValueChanged<String> onOpenLink, {
+  Map<String, String> mentionNames = const {},
+}) {
   // Tin của mình nền xanh nhạt (tối: xanh đậm vừa): chữ màu thường; liên kết /
   // nhắc tên dùng xanh đậm (tối: trắng), đậm + gạch chân để vẫn đọc rõ.
   final baseStyle = WebTuiTypography.bodyMedium.copyWith(
@@ -5868,8 +6622,36 @@ InlineSpan _messageTextSpan(
   );
   final spans = <InlineSpan>[];
   var cursor = 0;
+  final body = message.body;
+  final mentionStyle = baseStyle.copyWith(
+    color: accentColor,
+    fontWeight: FontWeight.w800,
+  );
+  // "@Tên Có Dấu" của người được nhắc + @All: tô trước, các mẫu khác chồng
+  // lên đoạn này thì bỏ.
+  final nameRanges = mentionNameRanges(body, mentionNames.values);
+  var nextRange = 0;
+  void emitNameRangesBefore(int limit) {
+    while (nextRange < nameRanges.length &&
+        nameRanges[nextRange].start < limit) {
+      final range = nameRanges[nextRange++];
+      if (range.start < cursor) continue;
+      if (range.start > cursor) {
+        spans.add(TextSpan(text: body.substring(cursor, range.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: body.substring(range.start, range.end),
+          style: mentionStyle,
+        ),
+      );
+      cursor = range.end;
+    }
+  }
 
   for (final match in pattern.allMatches(message.body)) {
+    emitNameRangesBefore(match.end);
+    if (match.start < cursor) continue;
     if (match.start > cursor) {
       spans.add(TextSpan(text: message.body.substring(cursor, match.start)));
     }
@@ -5879,9 +6661,12 @@ InlineSpan _messageTextSpan(
     final code = match.group(4);
     final link = match.group(5);
     if (mentionId != null) {
+      final name = mentionNames[mentionId]?.trim();
       spans.add(
         TextSpan(
-          text: _mentionLabel(mentionId),
+          text: name == null || name.isEmpty
+              ? _mentionLabel(mentionId)
+              : '@$name',
           style: baseStyle.copyWith(
             color: accentColor,
             fontWeight: FontWeight.w800,
@@ -5936,6 +6721,7 @@ InlineSpan _messageTextSpan(
     cursor = match.end;
   }
 
+  emitNameRangesBefore(body.length + 1);
   if (cursor < message.body.length) {
     spans.add(TextSpan(text: message.body.substring(cursor)));
   }

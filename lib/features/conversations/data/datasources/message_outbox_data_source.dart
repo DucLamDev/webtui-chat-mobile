@@ -201,6 +201,9 @@ Map<String, Object?> _itemToJson(MessageOutboxItem item) {
           .toList(growable: false),
     'silent': item.silent,
     if (item.metadata.isNotEmpty) 'metadata': item.metadata,
+    if (item.mentionedUserIds.isNotEmpty)
+      'mentioned_user_ids': item.mentionedUserIds,
+    if (item.noLinkPreview) 'no_link_preview': true,
     'status': item.status.name,
     'attemptCount': item.attemptCount,
     'lastError': item.lastError,
@@ -239,6 +242,12 @@ MessageOutboxItem _itemFromJson(Map<String, Object?> json) {
               entry.key.toString(): entry.value as Object?,
           }
         : const {},
+    mentionedUserIds: json['mentioned_user_ids'] is List
+        ? (json['mentioned_user_ids'] as List).whereType<String>().toList(
+            growable: false,
+          )
+        : const [],
+    noLinkPreview: _bool(json['no_link_preview']),
     status: _status(json['status']),
     attemptCount: _int(json['attemptCount']),
     lastError: _nullableString(json['lastError']),

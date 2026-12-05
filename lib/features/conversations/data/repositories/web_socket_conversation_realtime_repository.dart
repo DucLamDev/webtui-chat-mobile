@@ -1009,6 +1009,8 @@ final class ConversationRealtimeEventMapper {
 /// Sự kiện cần giữ payload gốc cho nơi xử lý (ticket, bản ghi giọng nói,
 /// phiên bị thu hồi, thiết bị chờ duyệt).
 const _keepsPayload = {
+  ConversationRealtimeEventType.messagesHidden,
+  ConversationRealtimeEventType.messagesUnhidden,
   ConversationRealtimeEventType.groupCallStarted,
   ConversationRealtimeEventType.groupCallRingStopped,
   ConversationRealtimeEventType.groupCallEnded,
@@ -1080,6 +1082,8 @@ ConversationRealtimeEventType _eventType(String value) {
     'ReactionChanged' => ConversationRealtimeEventType.reactionChanged,
     'AttachmentCreated' => ConversationRealtimeEventType.attachmentCreated,
     'MessageDelta' => ConversationRealtimeEventType.messageDelta,
+    'MessagesHidden' => ConversationRealtimeEventType.messagesHidden,
+    'MessagesUnhidden' => ConversationRealtimeEventType.messagesUnhidden,
     'TranscriptUpdated' => ConversationRealtimeEventType.transcriptUpdated,
     'TypingStarted' => ConversationRealtimeEventType.typingStarted,
     'TypingStopped' => ConversationRealtimeEventType.typingStopped,

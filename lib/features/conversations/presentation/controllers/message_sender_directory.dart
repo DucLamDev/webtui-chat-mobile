@@ -50,6 +50,10 @@ final class MessageSenderDirectory {
   }
 
   String nameOf(String? userId) => this[userId]?.name ?? unknownSenderName;
+
+  /// Mọi người trong danh bạ phòng (mã người dùng → hồ sơ), cho ô gợi ý `@`.
+  Iterable<MapEntry<String, MessageSenderProfile>> get entries =>
+      _byUserId.entries;
 }
 
 String _displayName(ChannelMember member) {

@@ -1072,6 +1072,8 @@ final class _FakeConversationRepository implements ConversationRepository {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   }) {
     throw UnimplementedError();
   }

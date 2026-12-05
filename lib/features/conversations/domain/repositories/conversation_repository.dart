@@ -145,6 +145,8 @@ abstract interface class ConversationRepository {
   });
 
   /// [metadata] gửi kèm tin (vd. `voice` của tin thoại); rỗng thì không gửi.
+  /// [mentionedUserIds] ghép với `<@id>` trong [body]; [noLinkPreview] tắt xem
+  /// trước liên kết cho tin này.
   Future<Result<ChatMessage>> sendMessage({
     required String workspaceId,
     required String channelId,
@@ -153,6 +155,8 @@ abstract interface class ConversationRepository {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   });
 
   Future<Result<ChatMessage>> editMessage({
