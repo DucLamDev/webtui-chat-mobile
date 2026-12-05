@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.76.2 · 05/12/2026
+### VPSTTT IDE: quét Face ID / vân tay trục trặc một lần không còn làm mất phiên IDE
+- Trước đây, khi mở VPSTTT IDE mà lần quét không được vì trục trặc thoáng qua (nhận mặt hỏng, Face ID tạm khoá, máy
+  lỗi, app chưa đọc được khoá), app xoá luôn phiên IDE trên máy, nên người dùng phải đăng nhập lại bằng mật khẩu + mã
+  2 lớp dù khoá đăng nhập nhanh vẫn còn hạn.
+- Nay lần trục trặc đầu tiên chỉ hiện "Thử lại", phiên IDE giữ nguyên. Chỉ khi hỏng thêm một lần nữa trong 10 phút
+  (vd. Face ID bị khoá lâu) app mới xoá phiên và cho mở bằng mã mở máy, dẫn tới trang mật khẩu + 2FA như trước.
+- Khoá hỏng thật (đã thêm / xoá vân tay, khuôn mặt) vẫn xoá phiên ngay như cũ.
+
 ## 1.76.1 · 03/12/2026
 ### VPSTTT IDE: không còn hỏi "Xoá khoá của điện thoại này?" khi trang IDE tự dọn khoá
 - Trang IDE tự xoá khoá đăng nhập nhanh trong 3 trường hợp: bật đăng nhập nhanh không thành (vd. gõ sai mã 2FA), bật
