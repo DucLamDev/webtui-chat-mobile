@@ -71,6 +71,8 @@ final class MessageOutboxItem {
     this.pendingUploads = const [],
     this.silent = false,
     this.metadata = const {},
+    this.mentionedUserIds = const [],
+    this.noLinkPreview = false,
     this.status = MessageOutboxStatus.queued,
     this.attemptCount = 0,
     this.lastError,
@@ -91,6 +93,12 @@ final class MessageOutboxItem {
 
   /// `metadata` gửi kèm tin (vd. `voice` của tin thoại).
   final Map<String, Object?> metadata;
+
+  /// Người được nhắc tên chọn từ ô gợi ý `@` (gửi kèm `mentioned_user_ids`).
+  final List<String> mentionedUserIds;
+
+  /// Người dùng đã bấm × ở thanh xem trước liên kết: gửi `no_link_preview`.
+  final bool noLinkPreview;
   final MessageOutboxStatus status;
   final int attemptCount;
   final String? lastError;
@@ -121,6 +129,8 @@ final class MessageOutboxItem {
       pendingUploads: pendingUploads ?? this.pendingUploads,
       silent: silent,
       metadata: metadata,
+      mentionedUserIds: mentionedUserIds,
+      noLinkPreview: noLinkPreview,
       status: status ?? this.status,
       attemptCount: attemptCount ?? this.attemptCount,
       lastError: lastError ?? this.lastError,

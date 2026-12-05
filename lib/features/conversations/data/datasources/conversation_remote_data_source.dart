@@ -1070,6 +1070,8 @@ final class ConversationRemoteDataSource {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   }) async {
     final response = await _api.post<Object>(
       '/api/v1/workspaces/${_e(workspaceId)}/channels/${_e(channelId)}/messages',
@@ -1078,8 +1080,13 @@ final class ConversationRemoteDataSource {
         'kind': 'text',
         'parent_id': parentId,
         'client_message_id': clientMessageId,
-        'mentioned_user_ids': _mentionedUserIds(body),
+        'mentioned_user_ids': {
+          ..._mentionedUserIds(body),
+          for (final id in mentionedUserIds)
+            if (id.trim().isNotEmpty) id.trim(),
+        }.toList(growable: false),
         'silent': silent,
+        if (noLinkPreview) 'no_link_preview': true,
         if (metadata.isNotEmpty) 'metadata': metadata,
       }),
       options: clientMessageId == null || clientMessageId.isEmpty

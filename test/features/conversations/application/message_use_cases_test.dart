@@ -37,6 +37,8 @@ final class _CapturingConversationRepository implements ConversationRepository {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   }) async {
     sentBody = body;
     return Success(

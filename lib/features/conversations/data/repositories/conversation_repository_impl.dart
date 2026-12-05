@@ -343,6 +343,8 @@ final class ConversationRepositoryImpl implements ConversationRepository {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   }) {
     return guardResult(
       () => _remote.sendMessage(
@@ -353,6 +355,8 @@ final class ConversationRepositoryImpl implements ConversationRepository {
         parentId: parentId,
         silent: silent,
         metadata: metadata,
+        mentionedUserIds: mentionedUserIds,
+        noLinkPreview: noLinkPreview,
       ),
     );
   }

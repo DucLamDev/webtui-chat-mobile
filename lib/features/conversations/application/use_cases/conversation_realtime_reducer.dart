@@ -95,7 +95,7 @@ final class ConversationRealtimeReducer {
         message == null
             ? state
             : state.copyWith(
-                messages: _upsertMessage(
+                messages: _updateExisting(
                   state.messages,
                   _withMine(message, currentUserId),
                 ),
@@ -108,7 +108,7 @@ final class ConversationRealtimeReducer {
         message == null
             ? state
             : state.copyWith(
-                messages: _upsertMessage(
+                messages: _updateExisting(
                   state.messages,
                   _withMine(message, currentUserId).copyWith(isPinned: true),
                 ),
@@ -119,6 +119,12 @@ final class ConversationRealtimeReducer {
             : state.copyWith(
                 messages: _setPinned(state.messages, messageId, false),
               ),
+      // Tin xoá ở phía mình (thiết bị khác của mình): bỏ khỏi danh sách.
+      // Hiện lại (`messagesUnhidden`) do controller tải lại tin.
+      ConversationRealtimeEventType.messagesHidden => state.copyWith(
+        messages: _withoutIds(state.messages, event.payloadMessageIds.toSet()),
+      ),
+      ConversationRealtimeEventType.messagesUnhidden => state,
       ConversationRealtimeEventType.attachmentCreated => state,
       // Ghép đoạn chữ do controller làm (cần tải lại tin khi thiếu đoạn).
       ConversationRealtimeEventType.messageDelta => state,
@@ -176,6 +182,15 @@ final class ConversationRealtimeReducer {
   }
 }
 
+List<ChatMessage> _withoutIds(List<ChatMessage> messages, Set<String> ids) {
+  if (ids.isEmpty || !messages.any((message) => ids.contains(message.id))) {
+    return messages;
+  }
+  return messages
+      .where((message) => !ids.contains(message.id))
+      .toList(growable: false);
+}
+
 extension on ConversationRealtimeState {
   ConversationRealtimeState copyWith({
     List<ChatMessage>? messages,
@@ -188,10 +203,18 @@ extension on ConversationRealtimeState {
   }
 }
 
-List<ChatMessage> _upsertMessage(
+/// Sửa / reaction / ghim: chỉ thay tin ĐÃ có trong danh sách, không chèn tin
+/// lạ (tin đã xoá ở phía mình, tin ngoài đoạn đang xem không được hiện lại).
+List<ChatMessage> _updateExisting(
   List<ChatMessage> messages,
   ChatMessage incoming,
-) {
+) => _upsertMessage(messages, incoming, insert: false);
+
+List<ChatMessage> _upsertMessage(
+  List<ChatMessage> messages,
+  ChatMessage incoming, {
+  bool insert = true,
+}) {
   final index = messages.indexWhere((message) {
     if (message.id == incoming.id) {
       return true;
@@ -201,6 +224,7 @@ List<ChatMessage> _upsertMessage(
         message.clientMessageId == incoming.clientMessageId;
   });
   if (index == -1) {
+    if (!insert) return messages;
     final next = [...messages, incoming];
     next.sort((left, right) => left.createdAt.compareTo(right.createdAt));
     return next;

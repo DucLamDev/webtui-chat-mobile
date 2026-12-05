@@ -7,10 +7,12 @@ import '../../../../app/providers/foundation_providers.dart';
 import '../../../../core/result/result.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../profile/application/use_cases/profile_use_cases.dart';
+import '../../application/chat_message_extras.dart';
 import '../../application/message_attachment_memo.dart';
 import '../../application/use_cases/call_use_cases.dart';
 import '../../application/use_cases/conversation_realtime_reducer.dart';
 import '../../application/use_cases/message_attachment_use_cases.dart';
+import '../../application/use_cases/message_extras_use_cases.dart';
 import '../../application/use_cases/message_media_uploader.dart';
 import '../../application/use_cases/message_outbox_dispatcher.dart';
 import '../../application/use_cases/message_outbox_use_cases.dart';
@@ -20,6 +22,7 @@ import '../../application/use_cases/rich_message_use_cases.dart';
 import '../../domain/entities/call_session.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_realtime_event.dart';
+import '../../domain/entities/message_extras.dart';
 import '../../domain/entities/message_outbox_item.dart';
 import '../../domain/entities/message_voice.dart';
 import '../../domain/entities/rich_message.dart';
@@ -89,6 +92,11 @@ final chatRoomControllerProvider = StateNotifierProvider.autoDispose
             ref.read(resolveCurrentUserIdUseCaseProvider).execute(),
         getMessageUseCase: ref.watch(getMessageUseCaseProvider),
         listPinsUseCase: ref.watch(listPinsUseCaseProvider),
+        loadReadMarkerUseCase: ref.watch(loadReadMarkerUseCaseProvider),
+        loadMessagesAfterUseCase: ref.watch(loadMessagesAfterUseCaseProvider),
+        loadUnreadMentionsUseCase: ref.watch(loadUnreadMentionsUseCaseProvider),
+        hideMessagesUseCase: ref.watch(hideMessagesUseCaseProvider),
+        forwardMessagesUseCase: ref.watch(forwardMessagesUseCaseProvider),
         canCreateUserContent: () => legalPolicy.canCreateUserContent,
         onLegalAcceptanceRequired: legalPolicy.requireAcceptance,
         // Rời / xoá nhóm (room kênh): người khác rời thì làm mới số thành
@@ -158,6 +166,16 @@ final class ChatRoomState {
     this.voiceRecordingStartedAt,
     this.replyToMessage,
     this.editingMessage,
+    this.unreadAnchorId,
+    this.hasNewer = false,
+    this.isLoadingNewer = false,
+    this.newerCursor,
+    this.unreadMentions = const [],
+    this.canMentionAll = false,
+    this.selectionMode = false,
+    this.selectedMessageIds = const [],
+    this.focusRequest = 0,
+    this.newerArrivals = 0,
   });
 
   final ChatRoomScope scope;
@@ -192,6 +210,42 @@ final class ChatRoomState {
   final DateTime? voiceRecordingStartedAt;
   final ChatMessage? replyToMessage;
   final ChatMessage? editingMessage;
+
+  /// Vạch "Tin nhắn chưa đọc" nằm ngay trước tin này (tính một lần lúc mở
+  /// phòng, giữ tới khi rời phòng). `null` = không có tin chưa đọc.
+  final String? unreadAnchorId;
+
+  /// Danh sách đang là một đoạn giữa (mở tại tin chưa đọc): còn tin mới hơn
+  /// chưa tải, tải tiếp bằng `after_id = newerCursor`.
+  final bool hasNewer;
+  final bool isLoadingNewer;
+  final String? newerCursor;
+
+  /// Tin nhắc tên mình chưa xem (cũ nhất trước) cho nút "@".
+  final List<UnreadMention> unreadMentions;
+
+  /// Máy chủ cho mình nhắc cả nhóm (`can_mention_all`).
+  final bool canMentionAll;
+
+  /// Chế độ chọn nhiều tin; [selectedMessageIds] theo thứ tự bấm chọn.
+  final bool selectionMode;
+  final List<String> selectedMessageIds;
+
+  /// Tăng mỗi lần cần cuộn tới [highlightedMessageId] (kể cả cùng tin).
+  final int focusRequest;
+
+  /// Số tin mới đến qua realtime khi đang xem đoạn giữa (chưa chèn vào danh
+  /// sách), cộng vào số trên nút "↓".
+  final int newerArrivals;
+
+  /// Tin đang chọn, theo thứ tự thời gian.
+  List<ChatMessage> get selectedMessages {
+    if (selectedMessageIds.isEmpty) return const [];
+    final ids = selectedMessageIds.toSet();
+    return messages
+        .where((message) => ids.contains(message.id))
+        .toList(growable: false);
+  }
 
   bool get hasComposerContext =>
       replyToMessage != null || editingMessage != null;
@@ -256,6 +310,17 @@ final class ChatRoomState {
     DateTime? voiceRecordingStartedAt,
     ChatMessage? replyToMessage,
     ChatMessage? editingMessage,
+    String? unreadAnchorId,
+    bool? hasNewer,
+    bool? isLoadingNewer,
+    String? newerCursor,
+    List<UnreadMention>? unreadMentions,
+    bool? canMentionAll,
+    bool? selectionMode,
+    List<String>? selectedMessageIds,
+    int? focusRequest,
+    int? newerArrivals,
+    bool clearNewerCursor = false,
     bool clearError = false,
     bool clearNotice = false,
     bool clearSearch = false,
@@ -308,6 +373,16 @@ final class ChatRoomState {
       editingMessage: clearEditing
           ? null
           : editingMessage ?? this.editingMessage,
+      unreadAnchorId: unreadAnchorId ?? this.unreadAnchorId,
+      hasNewer: hasNewer ?? this.hasNewer,
+      isLoadingNewer: isLoadingNewer ?? this.isLoadingNewer,
+      newerCursor: clearNewerCursor ? null : newerCursor ?? this.newerCursor,
+      unreadMentions: unreadMentions ?? this.unreadMentions,
+      canMentionAll: canMentionAll ?? this.canMentionAll,
+      selectionMode: selectionMode ?? this.selectionMode,
+      selectedMessageIds: selectedMessageIds ?? this.selectedMessageIds,
+      focusRequest: focusRequest ?? this.focusRequest,
+      newerArrivals: newerArrivals ?? this.newerArrivals,
     );
   }
 }
@@ -354,12 +429,18 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
     Future<String?> Function()? resolveCurrentUserId,
     ListPinsUseCase? listPinsUseCase,
     GetMessageUseCase? getMessageUseCase,
+    LoadReadMarkerUseCase? loadReadMarkerUseCase,
+    LoadMessagesAfterUseCase? loadMessagesAfterUseCase,
+    LoadUnreadMentionsUseCase? loadUnreadMentionsUseCase,
+    HideMessagesUseCase? hideMessagesUseCase,
+    ForwardMessagesUseCase? forwardMessagesUseCase,
     bool Function()? canCreateUserContent,
     void Function()? onLegalAcceptanceRequired,
     void Function(ConversationRealtimeEvent event, String? currentUserId)?
     onChannelMembershipEvent,
     ConversationRealtimeReducer reducer = const ConversationRealtimeReducer(),
-  }) : _onChannelMembershipEvent = onChannelMembershipEvent,
+  }) : _scope = scope,
+       _onChannelMembershipEvent = onChannelMembershipEvent,
        _loadMessagesUseCase = loadMessagesUseCase,
        _sendMessageUseCase = sendMessageUseCase,
        _editMessageUseCase = editMessageUseCase,
@@ -396,12 +477,20 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
        _resolveCurrentUserId = resolveCurrentUserId,
        _listPinsUseCase = listPinsUseCase,
        _getMessageUseCase = getMessageUseCase,
+       _loadReadMarkerUseCase = loadReadMarkerUseCase,
+       _loadMessagesAfterUseCase = loadMessagesAfterUseCase,
+       _loadUnreadMentionsUseCase = loadUnreadMentionsUseCase,
+       _hideMessagesUseCase = hideMessagesUseCase,
+       _forwardMessagesUseCase = forwardMessagesUseCase,
        _canCreateUserContent =
            canCreateUserContent ?? _allowUserContentByDefault,
        _onLegalAcceptanceRequired = onLegalAcceptanceRequired ?? _noop,
        _reducer = reducer,
        super(ChatRoomState(scope: scope));
 
+  /// Phòng của bộ điều khiển; dùng được cả sau khi đã rời phòng (nút "Hoàn
+  /// tác" bấm sau khi đóng phòng chỉ gọi máy chủ).
+  final ChatRoomScope _scope;
   final LoadMessagesUseCase _loadMessagesUseCase;
   final SendMessageUseCase _sendMessageUseCase;
   final EditMessageUseCase _editMessageUseCase;
@@ -451,6 +540,23 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
 
   /// Tải danh sách tin ghim (`null` = không tải, thanh ghim không hiện).
   final ListPinsUseCase? _listPinsUseCase;
+
+  /// Các API tin nhắn kiểu Zalo / Telegram (`null` = máy chủ / test không có,
+  /// phòng chat hoạt động như cũ).
+  final LoadReadMarkerUseCase? _loadReadMarkerUseCase;
+  final LoadMessagesAfterUseCase? _loadMessagesAfterUseCase;
+  final LoadUnreadMentionsUseCase? _loadUnreadMentionsUseCase;
+  final HideMessagesUseCase? _hideMessagesUseCase;
+  final ForwardMessagesUseCase? _forwardMessagesUseCase;
+
+  /// Đã tính vạch chưa đọc / nút "@" lần mở phòng này (chỉ làm một lần).
+  bool _readMarkerResolved = false;
+
+  /// Tin đã xoá ở phía mình trong lúc mở phòng: bỏ qua sự kiện của chúng; giữ
+  /// bản cuối để "Hoàn tác" hiện lại ngay không cần tải.
+  final Set<String> _hiddenIds = {};
+  final Map<String, ChatMessage> _hiddenCache = {};
+  Timer? _flashTimer;
   final bool Function() _canCreateUserContent;
   final void Function() _onLegalAcceptanceRequired;
   final void Function(ConversationRealtimeEvent event, String? currentUserId)?
@@ -468,7 +574,20 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
   final Map<String, int> _streamReloadAttempts = {};
   static const _maxStreamReloads = 3;
 
-  Future<void> load() async {
+  /// Lượt mở phòng đầu tiên đang chạy: lần gọi [load] chồng lên (quay lại
+  /// app, nối lại) chờ chung, không tính vạch chưa đọc hai lần.
+  Future<void>? _initialLoad;
+
+  Future<void> load() {
+    final pending = _initialLoad;
+    if (pending != null) return pending;
+    if (_readMarkerResolved) return _load();
+    final initial = _load();
+    _initialLoad = initial;
+    return initial.whenComplete(() => _initialLoad = null);
+  }
+
+  Future<void> _load() async {
     // Subscribe before fetching history so a message committed while the
     // request is in flight cannot fall into the gap between GET and WebSocket.
     _subscribeRealtime();
@@ -497,6 +616,15 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
           (await _loadProfileUseCase.execute()).valueOrNull?.id,
     );
     final pinsFuture = _refreshPins();
+    // Lần mở đầu: mốc đã đọc + tin nhắc tên chưa đọc phải lấy TRƯỚC khi đánh
+    // dấu đã đọc (đánh dấu xong thì máy chủ coi như đã đọc hết).
+    final firstOpen = !_readMarkerResolved;
+    final markerFuture = firstOpen
+        ? _loadReadMarker(currentUserIdFuture)
+        : Future<ChannelReadMarker?>.value();
+    final mentionsFuture = firstOpen
+        ? _loadUnreadMentions()
+        : Future<List<UnreadMention>?>.value();
     final result = await _loadMessagesUseCase.execute(
       workspaceId: state.scope.workspaceId,
       channelId: state.scope.channelId,
@@ -510,19 +638,72 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
         .toList(growable: false);
     switch (result) {
       case Success<MessagePage>(value: final page):
-        final loaded = _chronological(page.messages, currentUserId);
+        final loaded = _withoutHidden(
+          _chronological(page.messages, currentUserId),
+        );
         _forgetNewlyDeletedAttachments(loaded, userId: currentUserId);
-        final messages = _mergeChronological(loaded, [
-          ...state.messages,
-          ...pendingMessages,
-        ]);
+        // Đang xem một đoạn giữa (về từ nền, gác máy...): KHÔNG chèn trang mới
+        // nhất (hở giữa hai đoạn, đánh dấu đọc nhầm), chỉ cập nhật tin chờ gửi;
+        // tin mới hơn tải dần khi cuộn xuống như `_catchUpAfterReconnect`.
+        var messages = !firstOpen && state.hasNewer
+            ? _mergeChronological(state.messages, pendingMessages)
+            : _mergeChronological(loaded, [
+                ...state.messages,
+                ...pendingMessages,
+              ]);
+        // Đang xem một đoạn giữa (mở tại tin chưa đọc): giữ con trỏ tải tin
+        // cũ của đoạn đó, tin mới hơn tải dần khi cuộn xuống.
+        var nextCursor = state.hasNewer ? state.nextCursor : page.nextCursor;
+        var hasMore = state.hasNewer ? state.hasMore : page.hasMore;
+        var hasNewer = state.hasNewer;
+        String? newerCursor = state.newerCursor;
+        String? anchor;
+        var canMentionAll = state.canMentionAll;
+        List<UnreadMention>? mentions;
+        if (firstOpen) {
+          _readMarkerResolved = true;
+          final marker = await markerFuture;
+          mentions = await mentionsFuture;
+          if (!mounted) return;
+          canMentionAll = marker?.canMentionAll ?? false;
+          final lastRead = marker?.lastReadMessageId;
+          final window =
+              unreadStartsBeforePage(
+                loaded,
+                lastReadMessageId: lastRead,
+                hasOlder: page.hasMore,
+              )
+              ? await _loadUnreadWindow(lastRead!, currentUserId)
+              : null;
+          if (!mounted) return;
+          if (window != null) {
+            messages = _mergeChronological(window.messages, pendingMessages);
+            anchor = window.anchorId;
+            nextCursor = window.messages.first.id;
+            hasMore = true;
+            hasNewer = window.hasNewer;
+            newerCursor = window.messages.last.id;
+          } else {
+            anchor = firstUnreadMessageId(
+              loaded,
+              lastReadMessageId: lastRead,
+              currentUserId: currentUserId,
+            );
+          }
+        }
         state = state.copyWith(
           messages: messages,
           draft: draft,
           outboxItems: outboxItems,
           currentUserId: currentUserId,
-          nextCursor: page.nextCursor,
-          hasMore: page.hasMore,
+          nextCursor: nextCursor,
+          hasMore: hasMore,
+          hasNewer: hasNewer,
+          newerCursor: newerCursor,
+          clearNewerCursor: newerCursor == null,
+          unreadAnchorId: anchor,
+          unreadMentions: mentions,
+          canMentionAll: canMentionAll,
           isLoading: false,
           clearError: true,
         );
@@ -532,6 +713,9 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
           unawaited(retryOutbox(auto: true));
         }
       case FailureResult<MessagePage>(failure: final failure):
+        // Tải lỗi: lần thử lại tính lại vạch chưa đọc (`_readMarkerResolved`
+        // vẫn `false`); hai lượt hỏi trên tự bắt lỗi.
+        if (firstOpen) unawaited(Future.wait([markerFuture, mentionsFuture]));
         state = state.copyWith(
           messages: _mergeChronological(state.messages, pendingMessages),
           draft: draft,
@@ -576,9 +760,8 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
     );
     switch (result) {
       case Success<MessagePage>(value: final page):
-        final olderMessages = _chronological(
-          page.messages,
-          state.currentUserId,
+        final olderMessages = _withoutHidden(
+          _chronological(page.messages, state.currentUserId),
         );
         _forgetNewlyDeletedAttachments(olderMessages);
         final messages = _mergeChronological(olderMessages, state.messages);
@@ -647,7 +830,13 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
     state = state.copyWith(clearReply: true, clearEditing: true);
   }
 
-  Future<void> sendCurrentDraft({bool silent = false}) async {
+  /// [mentionedUserIds]: người chọn từ ô gợi ý `@`; [noLinkPreview]: người
+  /// dùng đã tắt thanh xem trước liên kết của tin này.
+  Future<void> sendCurrentDraft({
+    bool silent = false,
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
+  }) async {
     final body = state.draft.trim();
     final attachmentsReady = state.pendingAttachments.any(
       (item) =>
@@ -678,6 +867,8 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
         pendingUploads: pendingUploads,
         silent: silent,
         metadata: voice == null ? const {} : {'voice': voice.toJson()},
+        mentionedUserIds: mentionedUserIds,
+        noLinkPreview: noLinkPreview,
       );
       if (mounted) {
         state = state.copyWith(
@@ -1574,9 +1765,13 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
       workspaceId: state.scope.workspaceId,
       channelId: state.scope.channelId,
     );
-    if (!mounted) return;
+    // Đang xem một đoạn giữa: tin mới hơn tải dần khi cuộn xuống, không chèn
+    // trang mới nhất (sẽ tạo khoảng trống giữa hai đoạn).
+    if (!mounted || state.hasNewer) return;
     if (result case Success<MessagePage>(value: final page)) {
-      final latest = _chronological(page.messages, state.currentUserId);
+      final latest = _withoutHidden(
+        _chronological(page.messages, state.currentUserId),
+      );
       _forgetNewlyDeletedAttachments(latest);
       final knownIds = {for (final message in state.messages) message.id};
       // Mất kết nối lâu (trang mới nhất không nối tiếp tin đang có): bỏ tin cũ
@@ -1626,6 +1821,20 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
   }
 
   void _handleRealtimeEvent(ConversationRealtimeEvent event) {
+    if (event.type == ConversationRealtimeEventType.messagesHidden) {
+      // Xoá ở phía mình trên thiết bị khác của mình.
+      _applyHidden(event.payloadMessageIds);
+      return;
+    }
+    if (event.type == ConversationRealtimeEventType.messagesUnhidden) {
+      unawaited(_restoreHidden(event.payloadMessageIds));
+      return;
+    }
+    if (_hiddenIds.isNotEmpty) {
+      final id = event.messageId ?? event.message?.id;
+      // Tin đã ẩn với mình: bỏ qua cập nhật / reaction / ghim của nó.
+      if (id != null && _hiddenIds.contains(id)) return;
+    }
     if (event.type == ConversationRealtimeEventType.channelMemberLeft ||
         event.type == ConversationRealtimeEventType.channelArchived) {
       _onChannelMembershipEvent?.call(event, state.currentUserId);
@@ -1673,6 +1882,23 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
       final id = event.messageId ?? event.message?.id;
       if (id != null) state = state.copyWith(pins: _withoutPin(id));
       unawaited(_refreshPins());
+    }
+    // Đang xem một đoạn giữa: tin mới của người khác nằm sau phần chưa tải,
+    // không nối vào cuối đoạn (sẽ hở) và không đánh dấu đã đọc; chỉ đếm cho
+    // nút "↓". Cuộn xuống / bấm "↓" sẽ tải tới tin đó.
+    if (state.hasNewer &&
+        event.type == ConversationRealtimeEventType.messageCreated) {
+      final incoming = event.message;
+      if (incoming != null &&
+          incoming.senderId != state.currentUserId &&
+          _messageById(incoming.id) == null &&
+          !(incoming.parentId != null && incoming.parentId!.isNotEmpty)) {
+        state = state.copyWith(
+          newerArrivals: state.newerArrivals + 1,
+          threadMessages: _reduceThread(event),
+        );
+        return;
+      }
     }
     final reduced = _reducer.reduce(
       ConversationRealtimeState(
@@ -1875,6 +2101,439 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Vạch tin chưa đọc, tải tin mới hơn, nút "↓" và "@"
+  // -------------------------------------------------------------------------
+
+  Future<ChannelReadMarker?> _loadReadMarker(
+    Future<String?> currentUserIdFuture,
+  ) async {
+    final useCase = _loadReadMarkerUseCase;
+    if (useCase == null) return null;
+    try {
+      final result = await useCase.execute(
+        workspaceId: state.scope.workspaceId,
+        channelId: state.scope.channelId,
+        currentUserId: await currentUserIdFuture,
+      );
+      return result.valueOrNull;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<List<UnreadMention>?> _loadUnreadMentions() async {
+    final useCase = _loadUnreadMentionsUseCase;
+    if (useCase == null) return null;
+    try {
+      final result = await useCase.execute(
+        workspaceId: state.scope.workspaceId,
+        channelId: state.scope.channelId,
+      );
+      return result.valueOrNull;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Tin chưa đọc nằm ngoài trang mới nhất: tải các tin ngay sau mốc đã đọc.
+  /// `null` (giữ trang mới nhất) khi lỗi hoặc đoạn đó không có tin của người khác.
+  Future<({List<ChatMessage> messages, String anchorId, bool hasNewer})?>
+  _loadUnreadWindow(String lastReadMessageId, String? currentUserId) async {
+    final useCase = _loadMessagesAfterUseCase;
+    if (useCase == null) return null;
+    final result = await useCase.execute(
+      workspaceId: state.scope.workspaceId,
+      channelId: state.scope.channelId,
+      afterId: lastReadMessageId,
+    );
+    final page = result.valueOrNull;
+    if (page == null) return null;
+    final window = _withoutHidden(_chronological(page.messages, currentUserId));
+    if (window.isEmpty) return null;
+    final anchor = firstUnreadMessageId(
+      window,
+      lastReadMessageId: lastReadMessageId,
+      currentUserId: currentUserId,
+      windowStartsAfterMarker: true,
+    );
+    if (anchor == null) return null;
+    _forgetNewlyDeletedAttachments(window, userId: currentUserId);
+    unawaited(_hydrateMissingAttachments(window));
+    return (messages: window, anchorId: anchor, hasNewer: page.hasMore);
+  }
+
+  /// Cuộn xuống cuối đoạn đang xem: tải tiếp tin mới hơn (`after_id`).
+  Future<void> loadNewer() async {
+    final cursor = state.newerCursor;
+    final useCase = _loadMessagesAfterUseCase;
+    if (!state.hasNewer ||
+        state.isLoadingNewer ||
+        cursor == null ||
+        useCase == null) {
+      return;
+    }
+    state = state.copyWith(isLoadingNewer: true, clearError: true);
+    final result = await useCase.execute(
+      workspaceId: state.scope.workspaceId,
+      channelId: state.scope.channelId,
+      afterId: cursor,
+    );
+    if (!mounted) return;
+    switch (result) {
+      case Success<MessagePage>(value: final page):
+        final newer = _withoutHidden(
+          _chronological(page.messages, state.currentUserId),
+        );
+        _forgetNewlyDeletedAttachments(newer);
+        state = state.copyWith(
+          messages: _mergeChronological(newer, state.messages),
+          isLoadingNewer: false,
+          hasNewer: page.hasMore && newer.isNotEmpty,
+          newerCursor: newer.isEmpty ? cursor : newer.last.id,
+          newerArrivals: page.hasMore && newer.isNotEmpty
+              ? state.newerArrivals
+              : 0,
+        );
+        unawaited(_hydrateMissingAttachments(newer));
+        unawaited(_markLatestRead());
+      case FailureResult<MessagePage>(failure: final failure):
+        state = state.copyWith(
+          isLoadingNewer: false,
+          errorMessage: failure.message,
+        );
+    }
+  }
+
+  /// Nút "↓": về tin mới nhất. Đang xem đoạn giữa thì tải lại trang mới nhất
+  /// (bỏ đoạn giữa). Trả `true` khi danh sách đã có tin mới nhất.
+  Future<bool> jumpToLatest() async {
+    if (!state.hasNewer) return true;
+    state = state.copyWith(isLoadingNewer: true, clearError: true);
+    final result = await _loadMessagesUseCase.execute(
+      workspaceId: state.scope.workspaceId,
+      channelId: state.scope.channelId,
+    );
+    if (!mounted) return false;
+    switch (result) {
+      case Success<MessagePage>(value: final page):
+        final latest = _withoutHidden(
+          _chronological(page.messages, state.currentUserId),
+        );
+        _forgetNewlyDeletedAttachments(latest);
+        state = state.copyWith(
+          messages: _mergeChronological(
+            latest,
+            state.messages.where((m) => m.isLocalOptimistic).toList(),
+          ),
+          nextCursor: page.nextCursor,
+          hasMore: page.hasMore,
+          hasNewer: false,
+          clearNewerCursor: true,
+          isLoadingNewer: false,
+          newerArrivals: 0,
+        );
+        unawaited(_hydrateMissingAttachments(latest));
+        unawaited(_markLatestRead());
+        return true;
+      case FailureResult<MessagePage>(failure: final failure):
+        state = state.copyWith(
+          isLoadingNewer: false,
+          errorMessage: failure.message,
+        );
+        return false;
+    }
+  }
+
+  /// Nút "@": nhảy tới tin nhắc mình cũ nhất còn lại (tải thêm tin cũ / mới
+  /// hơn nếu tin chưa có trong danh sách), tô sáng ngắn rồi bỏ khỏi danh sách.
+  Future<void> jumpToNextMention() async {
+    if (state.unreadMentions.isEmpty) return;
+    final target = state.unreadMentions.first;
+    final outcome = await _ensureMessageLoaded(target.id, target.createdAt);
+    if (!mounted) return;
+    // Chưa tải tới (đã tải đủ 6 trang / lỗi mạng): giữ tin nhắc, bấm lại sẽ
+    // tải tiếp. Tìm thấy, hoặc tin không còn (đã xoá / ẩn) trong khoảng đã
+    // tải: bỏ khỏi danh sách.
+    if (outcome == _LoadOutcome.notYet) return;
+    state = state.copyWith(
+      unreadMentions: state.unreadMentions
+          .where((mention) => mention.id != target.id)
+          .toList(growable: false),
+    );
+    if (outcome == _LoadOutcome.found) flashMessage(target.id);
+  }
+
+  /// Tải dần (tối đa 6 trang) theo đúng chiều cho tới khi tin [messageId]
+  /// (tạo lúc [createdAt]) có trong danh sách.
+  Future<_LoadOutcome> _ensureMessageLoaded(
+    String messageId,
+    DateTime createdAt,
+  ) async {
+    for (var attempt = 0; attempt < 6; attempt++) {
+      if (!mounted) return _LoadOutcome.notYet;
+      if (_messageById(messageId) != null) return _LoadOutcome.found;
+      final loaded = state.messages
+          .where((m) => !m.isLocalOptimistic)
+          .toList(growable: false);
+      if (loaded.isEmpty) return _LoadOutcome.notYet;
+      final before = state.messages.length;
+      if (createdAt.isBefore(loaded.first.createdAt)) {
+        if (!state.hasMore) return _LoadOutcome.gone;
+        await loadOlder();
+      } else if (createdAt.isAfter(loaded.last.createdAt)) {
+        if (!state.hasNewer) return _LoadOutcome.gone;
+        await loadNewer();
+      } else {
+        // Nằm trong khoảng đã tải mà không có: tin đã bị xoá / ẩn.
+        return _LoadOutcome.gone;
+      }
+      if (!mounted || state.messages.length == before) {
+        return _LoadOutcome.notYet;
+      }
+    }
+    if (!mounted) return _LoadOutcome.notYet;
+    return _messageById(messageId) != null
+        ? _LoadOutcome.found
+        : _LoadOutcome.notYet;
+  }
+
+  /// Cuộn tới tin [messageId] và tô sáng khoảng 1,5 giây.
+  void flashMessage(String messageId) {
+    _flashTimer?.cancel();
+    state = state.copyWith(
+      highlightedMessageId: messageId,
+      focusRequest: state.focusRequest + 1,
+    );
+    _flashTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted && state.highlightedMessageId == messageId) {
+        state = state.copyWith(clearHighlight: true);
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Xoá tin ở phía mình (ẩn) + Hoàn tác
+  // -------------------------------------------------------------------------
+
+  List<ChatMessage> _withoutHidden(List<ChatMessage> messages) {
+    if (_hiddenIds.isEmpty) return messages;
+    return messages
+        .where((message) => !_hiddenIds.contains(message.id))
+        .toList(growable: false);
+  }
+
+  /// Xoá các tin ở phía mình (người khác vẫn thấy). Trả mã tin đã ẩn (cho nút
+  /// "Hoàn tác"); `null` khi lỗi (đã báo lỗi) hoặc máy chủ không hỗ trợ.
+  Future<List<String>?> hideMessages(Iterable<String> messageIds) async {
+    final useCase = _hideMessagesUseCase;
+    final ids = messageIds.toList(growable: false);
+    if (useCase == null || ids.isEmpty) return null;
+    final result = await useCase.execute(
+      workspaceId: state.scope.workspaceId,
+      channelId: state.scope.channelId,
+      messageIds: ids,
+    );
+    if (!mounted) return null;
+    switch (result) {
+      case Success<List<String>>(value: final hidden):
+        final applied = hidden.isEmpty ? ids : hidden;
+        _applyHidden(applied);
+        return applied;
+      case FailureResult<List<String>>(failure: final failure):
+        state = state.copyWith(errorMessage: failure.message);
+        return null;
+    }
+  }
+
+  /// "Hoàn tác": hiện lại các tin vừa xoá ở phía mình.
+  Future<bool> unhideMessages(Iterable<String> messageIds) async {
+    final useCase = _hideMessagesUseCase;
+    final ids = messageIds.toList(growable: false);
+    if (useCase == null || ids.isEmpty) return false;
+    final result = await useCase.execute(
+      workspaceId: _scope.workspaceId,
+      channelId: _scope.channelId,
+      messageIds: ids,
+      unhide: true,
+    );
+    // Đã rời phòng: máy chủ đã hiện lại, lần mở sau tải đúng; không đụng state.
+    if (!mounted) return result is Success<List<String>>;
+    switch (result) {
+      case Success<List<String>>(value: final restored):
+        await _restoreHidden(restored.isEmpty ? ids : restored);
+        return true;
+      case FailureResult<List<String>>(failure: final failure):
+        state = state.copyWith(errorMessage: failure.message);
+        return false;
+    }
+  }
+
+  void _applyHidden(Iterable<String> messageIds) {
+    final ids = messageIds.where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) return;
+    for (final message in [...state.messages, ...state.pins]) {
+      if (ids.contains(message.id)) _hiddenCache[message.id] = message;
+    }
+    _hiddenIds.addAll(ids);
+    bool keep(ChatMessage message) => !ids.contains(message.id);
+    final threadRoot = state.threadRootMessage;
+    final selected = state.selectedMessageIds
+        .where((id) => !ids.contains(id))
+        .toList(growable: false);
+    state = state.copyWith(
+      messages: state.messages.where(keep).toList(growable: false),
+      pins: state.pins.where(keep).toList(growable: false),
+      searchResults: state.searchResults.where(keep).toList(growable: false),
+      threadMessages: state.threadMessages.where(keep).toList(growable: false),
+      unreadMentions: state.unreadMentions
+          .where((mention) => !ids.contains(mention.id))
+          .toList(growable: false),
+      selectedMessageIds: selected,
+      selectionMode: state.selectionMode && selected.isNotEmpty,
+      clearThread: threadRoot != null && ids.contains(threadRoot.id),
+    );
+  }
+
+  /// Hiện lại tin đã ẩn: lấy bản đã nhớ, không có thì tải lại từng tin.
+  Future<void> _restoreHidden(Iterable<String> messageIds) async {
+    final ids = messageIds.where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) return;
+    _hiddenIds.removeAll(ids);
+    final restored = <ChatMessage>[];
+    final missing = <String>[];
+    for (final id in ids) {
+      final cached = _hiddenCache.remove(id);
+      if (cached != null) {
+        restored.add(cached);
+      } else {
+        missing.add(id);
+      }
+    }
+    final getMessage = _getMessageUseCase;
+    if (getMessage != null) {
+      for (final id in missing.take(20)) {
+        final result = await getMessage.execute(
+          workspaceId: state.scope.workspaceId,
+          channelId: state.scope.channelId,
+          messageId: id,
+        );
+        final message = result.valueOrNull;
+        if (message != null) {
+          restored.add(
+            message.copyWith(isMine: message.senderId == state.currentUserId),
+          );
+        }
+      }
+    }
+    if (!mounted || restored.isEmpty) return;
+    // Chỉ chèn lại tin nằm trong khoảng đang hiện (tin cũ hơn đoạn đã tải sẽ
+    // về lại khi cuộn lên).
+    final loaded = state.messages.where((m) => !m.isLocalOptimistic).toList();
+    final oldest = loaded.isEmpty ? null : loaded.first.createdAt;
+    final visible = restored
+        .where(
+          (message) =>
+              oldest == null ||
+              !state.hasMore ||
+              !message.createdAt.isBefore(oldest),
+        )
+        .toList(growable: false);
+    state = state.copyWith(
+      messages: _mergeChronological(visible, state.messages),
+    );
+    unawaited(_refreshPins());
+  }
+
+  // -------------------------------------------------------------------------
+  // Chọn nhiều tin
+  // -------------------------------------------------------------------------
+
+  /// Ấn giữ → "Chọn nhiều": vào chế độ chọn với tin [first] đã được chọn.
+  void startSelection(ChatMessage first) {
+    if (!isSelectableMessage(first)) return;
+    state = state.copyWith(
+      selectionMode: true,
+      selectedMessageIds: [first.id],
+      clearReply: true,
+    );
+  }
+
+  /// Chọn / bỏ chọn một tin. `false` khi đã đủ [maxSelectedMessages] tin.
+  bool toggleSelection(ChatMessage message) {
+    if (!state.selectionMode || !isSelectableMessage(message)) return true;
+    final current = state.selectedMessageIds;
+    if (current.contains(message.id)) {
+      final next = current
+          .where((id) => id != message.id)
+          .toList(growable: false);
+      state = state.copyWith(selectedMessageIds: next);
+      return true;
+    }
+    if (current.length >= maxSelectedMessages) return false;
+    state = state.copyWith(selectedMessageIds: [...current, message.id]);
+    return true;
+  }
+
+  void exitSelection() {
+    if (!state.selectionMode && state.selectedMessageIds.isEmpty) return;
+    state = state.copyWith(selectionMode: false, selectedMessageIds: const []);
+  }
+
+  /// Chuyển tiếp các tin đang chọn (giữ thứ tự thời gian) tới [targetChannelIds]
+  /// bằng API chuyển nhiều tin. Trả số tin đã chuyển; `null` khi lỗi.
+  Future<int?> forwardSelected(List<String> targetChannelIds) async {
+    if (!_guardUserContentMutation()) return null;
+    final useCase = _forwardMessagesUseCase;
+    final selected = state.selectedMessages;
+    if (useCase == null || selected.isEmpty) return null;
+    final result = await useCase.execute(
+      workspaceId: state.scope.workspaceId,
+      channelId: state.scope.channelId,
+      messageIds: selected.map((message) => message.id),
+      targetChannelIds: targetChannelIds,
+    );
+    if (!mounted) return null;
+    switch (result) {
+      case Success<List<ForwardedBatch>>():
+        exitSelection();
+        return selected.length;
+      case FailureResult<List<ForwardedBatch>>(failure: final failure):
+        state = state.copyWith(errorMessage: failure.message);
+        return null;
+    }
+  }
+
+  /// Xoá ở phía mình các tin đang chọn; trả mã tin cho "Hoàn tác".
+  Future<List<String>?> hideSelected() async {
+    final ids = state.selectedMessages.map((m) => m.id).toList();
+    final hidden = await hideMessages(ids);
+    if (hidden != null && mounted) exitSelection();
+    return hidden;
+  }
+
+  /// Thu hồi các tin đang chọn (chỉ khi tất cả là tin của mình): gọi lần lượt
+  /// API thu hồi một tin. Trả số tin thu hồi được.
+  Future<int> recallSelected() async {
+    final selected = state.selectedMessages;
+    if (!canRecallSelection(selected)) return 0;
+    var recalled = 0;
+    for (final message in selected) {
+      if (!mounted) break;
+      final before = state.errorMessage;
+      await deleteMessage(message);
+      if (!mounted) break;
+      final current = _messageById(message.id);
+      if (current == null || current.isDeleted) {
+        recalled++;
+      } else if (state.errorMessage != before) {
+        break;
+      }
+    }
+    if (mounted) exitSelection();
+    return recalled;
+  }
+
   Future<void> _markLatestRead() async {
     ChatMessage? latest;
     for (final message in state.messages.reversed) {
@@ -1896,6 +2555,7 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
   @override
   void dispose() {
     _typingStopTimer?.cancel();
+    _flashTimer?.cancel();
     unawaited(_realtimeSubscription?.cancel());
     _streamBuffers.clear();
     _streamReloads.clear();
@@ -1904,6 +2564,8 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
     super.dispose();
   }
 }
+
+enum _LoadOutcome { found, gone, notYet }
 
 bool _allowUserContentByDefault() => true;
 

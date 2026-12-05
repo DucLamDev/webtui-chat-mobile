@@ -506,6 +506,50 @@ void main() {
     );
     expect(unrelated, isNull);
   });
+
+  test('sửa / cảm xúc / ghim tin chưa nạp không chèn tin đó vào danh sách', () {
+    const reducer = ConversationRealtimeReducer();
+    final state = ConversationRealtimeState(messages: [_message(id: 'm1')]);
+    for (final type in [
+      ConversationRealtimeEventType.messageUpdated,
+      ConversationRealtimeEventType.reactionChanged,
+      ConversationRealtimeEventType.messagePinned,
+    ]) {
+      final next = reducer.reduce(
+        state,
+        ConversationRealtimeEvent(
+          type: type,
+          workspaceId: 'w1',
+          channelId: 'c1',
+          message: _message(id: 'old-unloaded', body: 'Tin cũ'),
+        ),
+        currentUserId: 'u1',
+      );
+      expect(next.messages.map((m) => m.id), ['m1'], reason: '$type');
+    }
+    final pinned = reducer.reduce(
+      state,
+      ConversationRealtimeEvent(
+        type: ConversationRealtimeEventType.messagePinned,
+        workspaceId: 'w1',
+        channelId: 'c1',
+        message: _message(id: 'm1'),
+      ),
+      currentUserId: 'u1',
+    );
+    expect(pinned.messages.single.isPinned, isTrue);
+    final created = reducer.reduce(
+      state,
+      ConversationRealtimeEvent(
+        type: ConversationRealtimeEventType.messageCreated,
+        workspaceId: 'w1',
+        channelId: 'c1',
+        message: _message(id: 'm2'),
+      ),
+      currentUserId: 'u1',
+    );
+    expect(created.messages.map((m) => m.id), ['m1', 'm2']);
+  });
 }
 
 ChatMessage _message({
