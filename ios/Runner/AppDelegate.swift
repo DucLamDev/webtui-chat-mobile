@@ -1098,8 +1098,8 @@ enum IdeDeviceSecurity {
           finish("cancelled")
         default:
           var changed = false
-          if case .current(let now?) = biometryState() {
-            changed = !biometryMatches(saved: saved, now: now, alias: alias)
+          if case .current(_?) = biometryState() {
+            changed = stepKeyBiometryProblem(alias) == "key_invalid"
           }
           finish(changed ? "key_invalid" : "unavailable")
         }
@@ -1249,11 +1249,16 @@ enum IdeDeviceSecurity {
     if #available(iOS 18.0, *) {
       let context = LAContext()
       var error: NSError?
-      guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error),
-        let legacy = context.evaluatedPolicyDomainState
+      // Không hỏi được hệ thống (lỗi tạm, khoá tạm vì sai nhiều lần): chưa biết.
+      guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
       else { return nil }
-      guard legacy == saved else { return false }
-      UserDefaults.standard.set(now, forKey: domainStateKey(alias))
+      guard let legacy = context.evaluatedPolicyDomainState, legacy == saved else { return false }
+      // Chỉ ghi khi UserDefaults trong tiến trình đọc được dấu này: lúc nó đọc ra rỗng (dấu lấy từ
+      // tệp plist), ghi vào có thể làm tệp chỉ còn giá trị vừa ghi, mất dấu của các khoá khác.
+      let key = domainStateKey(alias)
+      if UserDefaults.standard.data(forKey: key) != nil {
+        UserDefaults.standard.set(now, forKey: key)
+      }
       return true
     }
     return false
@@ -1406,8 +1411,8 @@ enum IdeDeviceSecurity {
               || nsError?.code == LAError.appCancel.rawValue
               || nsError?.code == LAError.systemCancel.rawValue))
         var changed = false
-        if !cancelled, case .current(let now?) = biometryState() {
-          changed = !biometryMatches(saved: saved, now: now, alias: alias)
+        if !cancelled, case .current(_?) = biometryState() {
+          changed = stepKeyBiometryProblem(alias) == "key_invalid"
         }
         let code = cancelled ? "cancelled" : changed ? "key_invalid" : "unavailable"
         DispatchQueue.main.async { keyError(code, result) }
@@ -1456,18 +1461,17 @@ enum IdeInstallMarker {
   }
 
   /// Giá trị trong tệp plist của UserDefaults, bỏ qua bộ đệm trong tiến trình. `nil` = chưa đọc
-  /// được; tệp chưa có thì trả từ điển rỗng.
+  /// được tệp (máy chưa mở khoá lần đầu); tệp chưa có hoặc hỏng thì trả từ điển rỗng (hệ thống ghi
+  /// tệp trọn một lần nên không có tệp ghi dở; coi hỏng là mất để không kẹt "chưa biết" mãi).
   static func prefsOnDisk() -> [String: Any]? {
     guard let id = Bundle.main.bundleIdentifier,
       let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
     else { return nil }
     let url = library.appendingPathComponent("Preferences/\(id).plist")
     guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
-    guard let data = try? Data(contentsOf: url),
-      let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
-      let values = plist as? [String: Any]
-    else { return nil }
-    return values
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+    return plist as? [String: Any] ?? [:]
   }
 
   static func savedData(forKey key: String) -> Lookup {
