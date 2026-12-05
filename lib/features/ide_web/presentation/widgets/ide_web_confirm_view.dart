@@ -58,6 +58,10 @@ class IdeWebConfirmView extends StatelessWidget {
         'Chưa hỏi được vân tay hoặc mã mở máy. Thử lại nhé.',
         'Could not ask for your fingerprint or passcode. Please try again.',
       ),
+      DeviceConfirmResult.resetFailed => tr(
+        'Chưa xoá được phiên IDE cũ trên máy nên chưa đăng nhập lại được. Thử lại nhé.',
+        'Could not clear the old IDE session on this phone, so you cannot sign in again yet. Please try again.',
+      ),
       DeviceConfirmResult.biometricFailed => tr(
         'Chưa xác nhận được bằng Face ID / vân tay. Phiên IDE vẫn giữ nguyên, thử lại nhé.',
         'Face ID / fingerprint did not work. Your IDE session is kept, please try again.',

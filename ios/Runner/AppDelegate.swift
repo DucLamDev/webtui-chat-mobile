@@ -1518,7 +1518,7 @@ enum IdeWebDeviceKeys {
         FlutterStandardTypedData(bytes: try sign(checked(alias, kinds: "p"), data: data))
       }
     case "keyState":
-      run(result) { state(try checked(alias, kinds: "pb")) }
+      run(result) { try state(checked(alias, kinds: "pb")) }
     case "biometricState":
       run(result) { biometricState() }
     case "deleteKey":
@@ -1664,19 +1664,24 @@ enum IdeWebDeviceKeys {
     return signature
   }
 
-  private static func state(_ alias: String) -> Any? {
+  private static func state(_ alias: String) throws -> Any? {
     var query = baseQuery(Data(alias.utf8))
     query[kSecReturnAttributes as String] = true
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
-    // Máy đang khoá: khoá còn đó nhưng chưa dùng được.
-    let exists = status == errSecSuccess || status == errSecInteractionNotAllowed
+    if status == errSecItemNotFound {
+      let none: [String: Any] = ["exists": false, "usable": false, "hardware": NSNull()]
+      return none
+    }
+    // Máy đang khoá / chưa mở khoá lần đầu sau khởi động lại, Keychain bận: lỗi tạm,
+    // báo `failed` để trang thử lại, không báo "không có / không dùng được khoá".
+    guard status == errSecSuccess else { throw Failure(code: "failed") }
     let attributes = item as? [String: Any]
     let inChip =
       (attributes?[kSecAttrTokenID as String] as? String) == (kSecAttrTokenIDSecureEnclave as String)
     let reply: [String: Any] = [
-      "exists": exists,
-      "usable": status == errSecSuccess && inChip,
+      "exists": true,
+      "usable": inChip,
       "hardware": (inChip ? "secure_enclave" : NSNull()) as Any,
     ]
     return reply

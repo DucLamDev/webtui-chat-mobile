@@ -86,7 +86,7 @@ final class IdeOwnerGate {
     } on Object {
       cleared = false;
     }
-    if (!cleared) return DeviceConfirmResult.unavailable;
+    if (!cleared) return DeviceConfirmResult.resetFailed;
     return _plain(reason);
   }
 }
@@ -247,7 +247,8 @@ final ideEntryConfirmProvider = Provider<Future<bool> Function()>((ref) {
         return false;
       case DeviceConfirmResult.noLock ||
           DeviceConfirmResult.unavailable ||
-          DeviceConfirmResult.biometricFailed:
+          DeviceConfirmResult.biometricFailed ||
+          DeviceConfirmResult.resetFailed:
         confirmation.noteEntryFailure(result);
         return true;
     }

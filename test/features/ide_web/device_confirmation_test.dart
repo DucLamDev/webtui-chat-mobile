@@ -248,6 +248,7 @@ void main() {
           for (final result in [
             DeviceConfirmResult.noLock,
             DeviceConfirmResult.unavailable,
+            DeviceConfirmResult.resetFailed,
           ]) {
             final c = entry();
             final open = c.read(ideEntryConfirmProvider)();
@@ -402,9 +403,9 @@ void main() {
     test('đăng nhập lại mà xoá phiên không xong: không cho qua bằng mã mở máy',
         () async {
       resetOk = false;
-      expect(await gate().fallback('r'), DeviceConfirmResult.unavailable);
+      expect(await gate().fallback('r'), DeviceConfirmResult.resetFailed);
       armResult = IdeWebArmResult.keyInvalid;
-      expect(await gate().confirm('r'), DeviceConfirmResult.unavailable);
+      expect(await gate().confirm('r'), DeviceConfirmResult.resetFailed);
       expect(log, ['reset', 'arm:u:r', 'reset']);
     });
 
@@ -418,7 +419,7 @@ void main() {
         arm: (who, reason) async => armResult,
         resetWebSession: () async => throw StateError('x'),
       );
-      expect(await g.fallback('r'), DeviceConfirmResult.unavailable);
+      expect(await g.fallback('r'), DeviceConfirmResult.resetFailed);
       expect(log, isEmpty);
     });
   });

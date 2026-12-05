@@ -30,6 +30,10 @@ enum DeviceConfirmResult {
   /// hỏng, sinh trắc khoá tạm, máy lỗi). Phiên giữ nguyên; người dùng chọn thử
   /// lại hoặc tự chọn đăng nhập lại bằng mật khẩu.
   biometricFailed,
+
+  /// VPSTTT IDE: người dùng chọn đăng nhập lại bằng mật khẩu (hoặc khoá hỏng)
+  /// mà xoá phiên IDE trên máy chưa xong, nên chưa hỏi mã mở máy.
+  resetFailed,
 }
 
 /// Cách máy mở khoá nhanh, để nút mở khoá hiện đúng hình và lời.

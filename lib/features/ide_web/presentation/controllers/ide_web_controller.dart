@@ -245,6 +245,8 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   Future<void> open() async {
     final run = ++_run;
     _reopenWhenActive = false;
+    // Lượt trình duyệt nâng quyền của trang cũ (nếu còn) không thuộc lượt này.
+    _releaseAuth();
     _waitingTimer?.cancel();
     if (_deps.policy() == null) {
       await _failWith(IdeWebFailureKind.disabled);
@@ -652,7 +654,10 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     final hadView = _session != null;
     _show(kind);
     await _closeSession();
-    if (hadView && (clearData ?? kind == IdeWebFailureKind.notAllowed)) {
+    // Máy chủ báo chắc mất quyền (clearData: true): xoá kể cả khi lượt này chưa
+    // có WebView (hoàn tất qua trình duyệt, mở lại bằng callback), vì cookie /
+    // bộ nhớ trang của các lần trước vẫn còn trong máy.
+    if (clearData ?? (hadView && kind == IdeWebFailureKind.notAllowed)) {
       await _deps.cleaner.clearAll();
       // Dọn xong vẫn giữ màn trạng thái đang hiện.
       if (_isCurrent(run)) _show(kind);

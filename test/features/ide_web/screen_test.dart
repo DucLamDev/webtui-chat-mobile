@@ -341,6 +341,40 @@ void main() {
       expect(rig.views, hasLength(1));
     });
 
+    testWidgets('trình duyệt: hoàn tất bị rút quyền (IDE_WEB_NOT_ALLOWED) khi '
+        'chưa có trang thì vẫn XOÁ dữ liệu IDE', (tester) async {
+      // Máy còn cookie của các lần mở IDE trước.
+      final rig = _Rig()
+        ..markers.value = IdeWebDataMarker.usedBy(testOwner.digest)
+        ..repository.launchResult = Success(testBrowserLaunch())
+        ..repository.completeResult = failResult(
+          FailureKind.forbidden,
+          code: 'IDE_WEB_NOT_ALLOWED',
+        );
+      await rig.open(tester);
+      expect(_key('ide_web_waiting'), findsOneWidget);
+      final before = rig.data.calls;
+      rig.inbox.deliver(callbackUri());
+      await rig.pump(tester);
+      expect(_key('ide_web_not_allowed'), findsOneWidget);
+      expect(rig.data.calls, before + 1);
+      expect(rig.views, isEmpty);
+    });
+
+    testWidgets('trình duyệt: hoàn tất bị 403 không rõ mã thì KHÔNG xoá', (
+      tester,
+    ) async {
+      final rig = _Rig()
+        ..markers.value = IdeWebDataMarker.usedBy(testOwner.digest)
+        ..repository.launchResult = Success(testBrowserLaunch())
+        ..repository.completeResult = failResult(FailureKind.forbidden);
+      await rig.open(tester);
+      final before = rig.data.calls;
+      rig.inbox.deliver(callbackUri());
+      await rig.pump(tester);
+      expect(rig.data.calls, before);
+    });
+
     testWidgets('iOS: callback trả ngay; người dùng huỷ thì về màn trước', (
       tester,
     ) async {
