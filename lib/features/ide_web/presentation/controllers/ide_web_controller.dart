@@ -259,7 +259,15 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     if (!_isCurrent(run)) return;
     switch (result) {
       case FailureResult(:final failure):
-        _show(ideWebFailureKindOf(failure));
+        final kind = ideWebFailureKindOf(failure);
+        _show(kind);
+        // Mất quyền thật (khoá tài khoản, rời không gian): xoá cookie / bộ nhớ
+        // trang IDE còn trong máy, kể cả khi lượt này chưa kịp tạo WebView
+        // (cổng báo 403 rồi mở lại, hay mở từ đầu sau khi bị rút quyền).
+        if (ideWebFailureIsRevocation(failure)) {
+          await _deps.cleaner.clearAll();
+          if (_isCurrent(run)) _show(kind);
+        }
       case Success(value: IdeWebStartView(:final entry, :final session)):
         await _enter(run, entry, session);
       case Success(value: IdeWebStartBrowser(:final url)):

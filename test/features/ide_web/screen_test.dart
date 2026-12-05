@@ -512,6 +512,43 @@ void main() {
       expect(rig.data.calls, _Rig.firstOpenClears);
     });
 
+    testWidgets('bị rút quyền lúc đang mở: cổng báo lỗi, mở lại bị '
+        'IDE_WEB_NOT_ALLOWED thì XOÁ cookie', (tester) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      rig.repository.launchResult = failResult(
+        FailureKind.forbidden,
+        code: 'IDE_WEB_NOT_ALLOWED',
+      );
+      rig.view.add(const IdeWebPageFailed(IdeWebFailureKind.expired));
+      await rig.pump(tester);
+      expect(_key('ide_web_not_allowed'), findsOneWidget);
+      expect(rig.views, hasLength(1));
+      expect(rig.data.calls, _Rig.firstOpenClears + 1);
+    });
+
+    testWidgets('mở lại bị lỗi tạm (503): không xoá cookie', (tester) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      rig.repository.launchResult = failResult(FailureKind.server);
+      rig.view.add(const IdeWebPageFailed(IdeWebFailureKind.expired));
+      await rig.pump(tester);
+      expect(_key('ide_web_unavailable'), findsOneWidget);
+      expect(rig.data.calls, _Rig.firstOpenClears);
+    });
+
+    testWidgets('chưa từng mở IDE mà bị IDE_WEB_NOT_ALLOWED: không chạm '
+        'WebView', (tester) async {
+      final rig = _Rig();
+      rig.repository.launchResult = failResult(
+        FailureKind.forbidden,
+        code: 'IDE_WEB_NOT_ALLOWED',
+      );
+      await rig.open(tester);
+      expect(_key('ide_web_not_allowed'), findsOneWidget);
+      expect(rig.data.calls, 0);
+    });
+
     testWidgets('mất mạng: chỉ ngắt người xem, giữ dữ liệu', (tester) async {
       final rig = _Rig();
       await rig.open(tester);
