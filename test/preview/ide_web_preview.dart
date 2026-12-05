@@ -84,7 +84,7 @@ Future<DeviceConfirmResult> Function(String) _owner(String scene) =>
     };
 
 final _prompts = <String, IdeWebPrompt>{
-  'Hỏi đăng ký khoá': const IdeWebCreateKeyPrompt(IdeWebKeyPurpose.biometric),
+  'Hỏi đăng ký khoá': const IdeWebCreateKeyPrompt(IdeWebKeyPurpose.possession),
   'Hỏi lưu tệp': const IdeWebSaveFilePrompt(
     name: 'bao-cao-thang-11.pdf',
     bytes: 2400000,

@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.77.0 · 04/12/2026
+### VPSTTT IDE: bật đăng nhập nhanh chỉ còn một lần quét vân tay / Face ID
+- Trước đây khi trang IDE xin tạo khoá đăng nhập nhanh, app hiện bảng "Đăng ký điện thoại này với VPSTTT IDE?" với
+  nút Đăng ký / Để sau, rồi máy mới hỏi Face ID. Người dùng dễ bấm nhầm "Để sau" và không biết bật lại ở đâu.
+- Nay app không hiện bảng đó nữa: trang xin tạo khoá thì máy hỏi Face ID / vân tay ngay, quét xong là khoá được tạo và
+  lưu. Bấm Huỷ trên hộp Face ID thì không có khoá, vẫn vào IDE bình thường.
+- Vẫn chặn khi màn IDE đang bị che / khoá app hoặc trang đã đổi; khoá loại "giữ máy" (không cần quét) vẫn hỏi như cũ.
+- Để người dùng không phải bấm "Bật" và nhập lại mã 2FA, đội IDE cần sửa phía trang IDE (đã gửi đề nghị riêng).
+
 ## 1.76.1 · 03/12/2026
 ### VPSTTT IDE: không còn hỏi "Xoá khoá của điện thoại này?" khi trang IDE tự dọn khoá
 - Trang IDE tự xoá khoá đăng nhập nhanh trong 3 trường hợp: bật đăng nhập nhanh không thành (vd. gõ sai mã 2FA), bật
