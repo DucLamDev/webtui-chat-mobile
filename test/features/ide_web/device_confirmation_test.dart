@@ -355,31 +355,120 @@ void main() {
       expect(log, ['arm:u:r', 'plain:r']);
     });
 
-    for (final result in [IdeWebArmResult.keyInvalid, IdeWebArmResult.failed]) {
-      test('có khoá mà không quét được ($result): xoá phiên rồi mới cho '
-          'dùng mã mở máy', () async {
-        armResult = result;
+    test(
+      'khoá hỏng thật (keyInvalid): xoá phiên rồi mới cho dùng mã mở máy',
+      () async {
+        armResult = IdeWebArmResult.keyInvalid;
         expect(await gate().confirm('r'), DeviceConfirmResult.ok);
         expect(log, ['arm:u:r', 'reset', 'plain:r']);
-      });
-    }
+      },
+    );
 
-    test('xoá phiên không xong: không cho qua bằng mã mở máy', () async {
+    test('quét trục trặc lần đầu (failed): giữ phiên, báo thử lại, không mời '
+        'mã mở máy', () async {
       armResult = IdeWebArmResult.failed;
-      resetOk = false;
       expect(await gate().confirm('r'), DeviceConfirmResult.unavailable);
-      expect(log, ['arm:u:r', 'reset']);
+      expect(log, ['arm:u:r']);
     });
 
-    test('không đọc được người đăng nhập: xoá phiên rồi hỏi như cũ', () async {
-      ownerFails = true;
-      expect(await gate().confirm('r'), DeviceConfirmResult.ok);
-      expect(log, ['reset', 'plain:r']);
-      log.clear();
-      ownerFails = false;
-      currentOwner = null;
-      expect(await gate().confirm('r'), DeviceConfirmResult.ok);
-      expect(log, ['reset', 'plain:r']);
+    group('quét trục trặc liền nhau', () {
+      late DateTime now;
+      IdeOwnerGate timed() => IdeOwnerGate(
+        plain: (reason) async {
+          log.add('plain:$reason');
+          return plainResult;
+        },
+        owner: () async {
+          if (ownerFails) throw StateError('x');
+          return currentOwner;
+        },
+        arm: (who, reason) async {
+          log.add('arm:${who.userId}:$reason');
+          return armResult;
+        },
+        resetWebSession: () async {
+          log.add('reset');
+          return resetOk;
+        },
+        clock: () => now,
+      );
+
+      setUp(() => now = DateTime(2026, 12, 5, 9));
+
+      test('hỏng lần hai trong 10 phút: xoá phiên rồi cho dùng mã mở máy '
+          '(lối thoát khi Face ID bị khoá)', () async {
+        final g = timed();
+        armResult = IdeWebArmResult.failed;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        now = now.add(const Duration(minutes: 10));
+        expect(await g.confirm('r'), DeviceConfirmResult.ok);
+        expect(log, ['arm:u:r', 'arm:u:r', 'reset', 'plain:r']);
+        // Đã xử xong: lần hỏng kế tiếp lại tính từ đầu.
+        log.clear();
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, ['arm:u:r']);
+      });
+
+      test('hai lần hỏng cách nhau quá 10 phút: vẫn chỉ báo thử lại', () async {
+        final g = timed();
+        armResult = IdeWebArmResult.failed;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        now = now.add(const Duration(minutes: 10, seconds: 1));
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, ['arm:u:r', 'arm:u:r']);
+      });
+
+      test('quét được ở giữa: lần hỏng sau tính lại từ đầu', () async {
+        final g = timed();
+        armResult = IdeWebArmResult.failed;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        armResult = IdeWebArmResult.ok;
+        expect(await g.confirm('r'), DeviceConfirmResult.ok);
+        armResult = IdeWebArmResult.failed;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, ['arm:u:r', 'arm:u:r', 'arm:u:r']);
+      });
+
+      test('huỷ ở giữa: lần hỏng sau tính lại từ đầu', () async {
+        final g = timed();
+        armResult = IdeWebArmResult.failed;
+        await g.confirm('r');
+        armResult = IdeWebArmResult.cancelled;
+        expect(await g.confirm('r'), DeviceConfirmResult.cancelled);
+        armResult = IdeWebArmResult.failed;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, isNot(contains('reset')));
+      });
+
+      test('đồng hồ máy lùi: không tính là liền nhau', () async {
+        final g = timed();
+        armResult = IdeWebArmResult.failed;
+        await g.confirm('r');
+        now = now.subtract(const Duration(minutes: 1));
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, isNot(contains('reset')));
+      });
+
+      test('xoá phiên không xong: không cho qua bằng mã mở máy', () async {
+        final g = timed();
+        armResult = IdeWebArmResult.failed;
+        resetOk = false;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, ['arm:u:r', 'arm:u:r', 'reset']);
+      });
+
+      test('không đọc được người đăng nhập: lần đầu giữ phiên, lần hai xoá '
+          'phiên rồi hỏi như cũ', () async {
+        final g = timed();
+        ownerFails = true;
+        expect(await g.confirm('r'), DeviceConfirmResult.unavailable);
+        expect(log, isEmpty);
+        ownerFails = false;
+        currentOwner = null;
+        expect(await g.confirm('r'), DeviceConfirmResult.ok);
+        expect(log, ['reset', 'plain:r']);
+      });
     });
   });
 }

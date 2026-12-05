@@ -389,6 +389,47 @@ void main() {
     expect(rig.chip.keys, isEmpty);
   });
 
+  test(
+    'khoá sinh trắc: không hiện hộp của app, Face ID của máy là lời đồng ý',
+    () async {
+      rig.prompter.answer = false; // có hỏi thì đã bị từ chối
+      final id = await rig.createKey('biometric');
+      expect(rig.prompter.prompts, isEmpty);
+      expect(rig.chip.keys, hasLength(1));
+      expect((await rig.sign(id))['result'], {'signature': isA<String>()});
+    },
+  );
+
+  test(
+    'khoá sinh trắc: huỷ Face ID hoặc màn bị che thì không có khoá',
+    () async {
+      rig.chip.signError = 'cancelled';
+      expect(
+        code(
+          await rig.call('device.create', {
+            'purpose': 'biometric',
+            'challenge': testChallenge,
+          }),
+        ),
+        'cancelled',
+      );
+      expect(rig.chip.keys, isEmpty);
+      rig.chip.signError = null;
+      rig.active = false;
+      expect(
+        code(
+          await rig.call('device.create', {
+            'purpose': 'biometric',
+            'challenge': testChallenge,
+          }),
+        ),
+        'cancelled',
+      );
+      expect(rig.chip.keys, isEmpty);
+      expect(rig.prompter.prompts, isEmpty);
+    },
+  );
+
   test('ký bị chặn khi màn khoá / nền hoặc phiên chat đã hết', () async {
     final id = await rig.createKey();
     rig.active = false;
