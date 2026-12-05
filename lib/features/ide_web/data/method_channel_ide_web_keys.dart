@@ -109,7 +109,9 @@ final class MethodChannelIdeWebKeyChip implements IdeWebKeyChip {
     } on MissingPluginException {
       return false;
     } on PlatformException {
-      return false;
+      // Đọc lỗi chốc lát: báo `failed` (trang thử lại), không báo "khoá hỏng"
+      // khiến trang IDE bỏ Face ID, về form mật khẩu.
+      throw const IdeWebKeyException('failed');
     }
   }
 
@@ -152,7 +154,8 @@ final class MethodChannelIdeWebKeyChip implements IdeWebKeyChip {
     } on MissingPluginException {
       return IdeWebBiometricState.none;
     } on PlatformException {
-      return IdeWebBiometricState.none;
+      // Như [isUsable]: lỗi đọc không phải "máy không có sinh trắc".
+      throw const IdeWebKeyException('failed');
     }
   }
 

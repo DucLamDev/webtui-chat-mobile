@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -970,6 +971,20 @@ String _cleanInviteToken(String? value) {
   return _inviteTokenPattern.hasMatch(token) ? token : '';
 }
 
+/// `true` khi app chưa có discovery (mở app lúc mạng / máy chủ lỗi) và máy chủ
+/// vừa kết nối đúng là máy chủ đang lưu: không phải đổi máy chủ thật.
+@visibleForTesting
+bool isReconnectToStoredInstance({
+  required SelfHostedServerDiscovery? activeDiscovery,
+  required String? storedScopeId,
+  required SelfHostedServerDiscovery discovery,
+}) {
+  final stored = storedScopeId?.trim() ?? '';
+  return activeDiscovery == null &&
+      stored.isNotEmpty &&
+      stored == discovery.instanceScope.storageId;
+}
+
 Future<SelfHostedServerDiscovery> _connectToServer(
   Ref ref,
   SelfHostedServerDiscoveryClient discoveryClient,
@@ -996,12 +1011,25 @@ Future<SelfHostedServerDiscovery> _connectToServer(
     final serverChanged =
         activeServer != discovery.apiBaseUri ||
         activeDiscovery?.instanceScope != discovery.instanceScope;
+    final secureStore = ref.read(secureKeyValueStoreProvider);
     if (serverChanged) {
+      // Mở app lúc mạng / máy chủ lỗi: chưa có discovery nên trông như đổi máy
+      // chủ, dù người dùng chỉ kết nối lại đúng máy chủ đang lưu (mã phạm vi
+      // gồm cả mã máy chủ lẫn địa chỉ). Giữ phiên
+      // VPSTTT IDE trong trường hợp đó (không bắt đăng nhập lại mật khẩu + 2FA).
+      final sameInstance = isReconnectToStoredInstance(
+        activeDiscovery: activeDiscovery,
+        storedScopeId: await secureStore.read(
+          SecureStoreKey.activeInstanceScopeId,
+        ),
+        discovery: discovery,
+      );
       await registry.stashActiveSession();
-      await ref.read(sessionStateRepositoryProvider).resetForServerSwitch();
+      await ref
+          .read(sessionStateRepositoryProvider)
+          .resetForServerSwitch(sameInstance: sameInstance);
       await registry.activate(discovery.instanceScope);
     }
-    final secureStore = ref.read(secureKeyValueStoreProvider);
     await secureStore.delete(SecureStoreKey.instanceDiscoverySnapshot);
     await secureStore.write(
       SecureStoreKey.instanceBaseUrl,

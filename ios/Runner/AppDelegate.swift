@@ -1037,19 +1037,8 @@ enum IdeDeviceSecurity {
     }
     let finish: (String) -> Void = { value in DispatchQueue.main.async { result(value) } }
     DispatchQueue.global(qos: .userInitiated).async {
-      guard let saved = UserDefaults.standard.data(forKey: domainStateKey(alias)) else {
-        finish("key_invalid")
-        return
-      }
-      switch biometryState() {
-      case .current(let now?) where now == saved:
-        break
-      case .current(.none), .unavailable:
-        // Khoá tạm vì sai nhiều lần, hệ thống không trả dấu...
-        finish("unavailable")
-        return
-      default:
-        finish("key_invalid")
+      if let problem = stepKeyBiometryProblem(alias) {
+        finish(problem)
         return
       }
       var item: CFTypeRef?
@@ -1109,7 +1098,9 @@ enum IdeDeviceSecurity {
           finish("cancelled")
         default:
           var changed = false
-          if case .current(let now?) = biometryState() { changed = now != saved }
+          if case .current(_?) = biometryState() {
+            changed = stepKeyBiometryProblem(alias) == "key_invalid"
+          }
           finish(changed ? "key_invalid" : "unavailable")
         }
       }
@@ -1222,6 +1213,57 @@ enum IdeDeviceSecurity {
     }
   }
 
+  /// Khoá xác nhận [alias] còn khớp bộ sinh trắc học lúc tạo không: `nil` = khớp, dùng được;
+  /// `unavailable` = chưa biết được (lỗi tạm, khoá tạm vì sai nhiều lần, UserDefaults chưa đọc
+  /// được), giữ khoá; `key_invalid` = đã thêm / xoá vân tay, khuôn mặt (hoặc mất hẳn dấu lúc tạo).
+  private static func stepKeyBiometryProblem(_ alias: String) -> String? {
+    let saved: Data
+    switch IdeInstallMarker.savedData(forKey: domainStateKey(alias)) {
+    case .found(let data):
+      saved = data
+    case .unknown:
+      return "unavailable"
+    case .missing:
+      return "key_invalid"
+    }
+    switch biometryState() {
+    case .current(let now?):
+      switch biometryMatches(saved: saved, now: now, alias: alias) {
+      case true?: return nil
+      case false?: return "key_invalid"
+      case nil: return "unavailable"
+      }
+    case .current(.none), .unavailable, .noHardware:
+      return "unavailable"
+    default:
+      return "key_invalid"
+    }
+  }
+
+  /// Dấu đã lưu lúc tạo khoá có khớp bộ sinh trắc học hiện tại không (`nil` = chưa biết). Khoá tạo
+  /// trước iOS 18 lưu dấu kiểu cũ (`evaluatedPolicyDomainState`); lên iOS 18 dấu kiểu mới
+  /// (`domainState`) có thể khác dù không đổi vân tay / khuôn mặt. Khi đó so thêm dấu kiểu cũ,
+  /// khớp thì lưu dấu mới. Dấu kiểu cũ cũng đổi khi thêm / xoá sinh trắc học.
+  private static func biometryMatches(saved: Data, now: Data, alias: String) -> Bool? {
+    if now == saved { return true }
+    if #available(iOS 18.0, *) {
+      let context = LAContext()
+      var error: NSError?
+      // Không hỏi được hệ thống (lỗi tạm, khoá tạm vì sai nhiều lần): chưa biết.
+      guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+      else { return nil }
+      guard let legacy = context.evaluatedPolicyDomainState, legacy == saved else { return false }
+      // Chỉ ghi khi UserDefaults trong tiến trình đọc được dấu này: lúc nó đọc ra rỗng (dấu lấy từ
+      // tệp plist), ghi vào có thể làm tệp chỉ còn giá trị vừa ghi, mất dấu của các khoá khác.
+      let key = domainStateKey(alias)
+      if UserDefaults.standard.data(forKey: key) != nil {
+        UserDefaults.standard.set(now, forKey: key)
+      }
+      return true
+    }
+    return false
+  }
+
   /// Xoá khoá xác nhận (gắn lại thành công thì xoá khoá cũ, gắn hỏng thì xoá khoá mới).
   private static func deleteStepKey(alias: String?, result: @escaping FlutterResult) {
     guard let alias = alias, !alias.isEmpty, let tag = alias.data(using: .utf8) else {
@@ -1327,19 +1369,8 @@ enum IdeDeviceSecurity {
     DispatchQueue.global(qos: .userInitiated).async {
       // Bộ sinh trắc học đã đổi từ lúc tạo khoá (hoặc khoá tạo bởi bản cũ, nhận
       // cả mật mã máy): khoá không dùng được nữa, phải gắn lại.
-      guard let saved = UserDefaults.standard.data(forKey: domainStateKey(alias)) else {
-        DispatchQueue.main.async { keyError("key_invalid", result) }
-        return
-      }
-      switch biometryState() {
-      case .current(let now?) where now == saved:
-        break
-      case .current(.none), .unavailable:
-        DispatchQueue.main.async { keyError("unavailable", result) }
-        return
-      default:
-        // Đã thêm / xoá sinh trắc học (hoặc xoá hết): khoá mất hiệu lực.
-        DispatchQueue.main.async { keyError("key_invalid", result) }
+      if let problem = stepKeyBiometryProblem(alias) {
+        DispatchQueue.main.async { keyError(problem, result) }
         return
       }
       // Vừa quét ở cổng mở IDE bằng chính khoá này: ký luôn, không hỏi lần hai.
@@ -1380,7 +1411,9 @@ enum IdeDeviceSecurity {
               || nsError?.code == LAError.appCancel.rawValue
               || nsError?.code == LAError.systemCancel.rawValue))
         var changed = false
-        if !cancelled, case .current(let now?) = biometryState() { changed = now != saved }
+        if !cancelled, case .current(_?) = biometryState() {
+          changed = stepKeyBiometryProblem(alias) == "key_invalid"
+        }
         let code = cancelled ? "cancelled" : changed ? "key_invalid" : "unavailable"
         DispatchQueue.main.async { keyError(code, result) }
         return
@@ -1393,6 +1426,69 @@ enum IdeDeviceSecurity {
 
 // MARK: - VPSTTT IDE nhúng bằng WebView (kênh webtui/ide_web_*)
 
+/// Dấu "bản cài này đã dọn khoá IDE của bản cài trước", lưu ở UserDefaults và một tệp trong
+/// Application Support (cả hai mất khi gỡ app). Máy khởi động lại, app được hệ thống mở sẵn trước
+/// lần mở khoá máy đầu tiên thì UserDefaults trong tiến trình có thể đọc ra rỗng suốt lần chạy đó,
+/// kể cả sau khi đã mở khoá máy. Chỉ dựa vào UserDefaults thì app tưởng là bản cài mới hoặc khoá
+/// thiếu dấu sinh trắc, bỏ khoá IDE còn tốt và người dùng phải đăng nhập lại bằng mật khẩu + mã 2
+/// lớp. Thiếu giá trị thì đọc thẳng tệp plist của UserDefaults để biết là chưa đọc được hay mất thật.
+enum IdeInstallMarker {
+  static let defaultsKey = "webtui.ide_web_keys_installed"
+
+  enum Lookup {
+    case found(Data)
+    /// Tệp plist đọc được và không có giá trị: mất thật (hoặc chưa từng ghi).
+    case missing
+    /// Chưa đọc được (máy chưa mở khoá lần đầu...): lỗi tạm.
+    case unknown
+  }
+
+  private static var fileURL: URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("webtui_ide_installed")
+  }
+
+  static var fileExists: Bool {
+    guard let url = fileURL else { return false }
+    return FileManager.default.fileExists(atPath: url.path)
+  }
+
+  static func writeFile() {
+    guard let url = fileURL, !fileExists else { return }
+    try? FileManager.default.createDirectory(
+      at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? Data().write(to: url, options: .completeFileProtectionUntilFirstUserAuthentication)
+  }
+
+  /// Giá trị trong tệp plist của UserDefaults, bỏ qua bộ đệm trong tiến trình. `nil` = chưa đọc
+  /// được tệp (máy chưa mở khoá lần đầu); tệp chưa có hoặc hỏng thì trả từ điển rỗng (hệ thống ghi
+  /// tệp trọn một lần nên không có tệp ghi dở; coi hỏng là mất để không kẹt "chưa biết" mãi).
+  static func prefsOnDisk() -> [String: Any]? {
+    guard let id = Bundle.main.bundleIdentifier,
+      let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
+    else { return nil }
+    let url = library.appendingPathComponent("Preferences/\(id).plist")
+    guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+    guard let data = try? Data(contentsOf: url) else { return nil }
+    let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+    return plist as? [String: Any] ?? [:]
+  }
+
+  static func savedData(forKey key: String) -> Lookup {
+    if let data = UserDefaults.standard.data(forKey: key) { return .found(data) }
+    guard let values = prefsOnDisk() else { return .unknown }
+    if let data = values[key] as? Data { return .found(data) }
+    return .missing
+  }
+
+  /// Bản cài này đã dọn khoá của bản cài trước chưa (`nil` = chưa đọc được).
+  static func installed() -> Bool? {
+    if fileExists || UserDefaults.standard.bool(forKey: defaultsKey) { return true }
+    guard let values = prefsOnDisk() else { return nil }
+    return (values[defaultsKey] as? Bool) == true
+  }
+}
+
 /// Khoá "possession" (kênh `webtui/ide_web_keys`): P-256 trong Secure Enclave, không hỏi sinh trắc,
 /// chỉ dùng khi máy đang mở khoá. Khoá sinh trắc vẫn do `webtui/biometric` quản lý; ở đây chỉ xem
 /// trạng thái / xoá theo alias.
@@ -1403,7 +1499,6 @@ enum IdeWebDeviceKeys {
     0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
   ])
   private static let aliasPrefix = "ideweb."
-  private static let installMarkerKey = "webtui.ide_web_keys_installed"
   private static let maxDataBytes = 64 * 1024
   private static let queue = DispatchQueue(label: "webtui.ide_web_keys", qos: .userInitiated)
 
@@ -1423,7 +1518,7 @@ enum IdeWebDeviceKeys {
         FlutterStandardTypedData(bytes: try sign(checked(alias, kinds: "p"), data: data))
       }
     case "keyState":
-      run(result) { state(try checked(alias, kinds: "pb")) }
+      run(result) { try state(checked(alias, kinds: "pb")) }
     case "biometricState":
       run(result) { biometricState() }
     case "deleteKey":
@@ -1453,8 +1548,17 @@ enum IdeWebDeviceKeys {
 
   /// Keychain còn giữ khoá sau khi gỡ app; bản cài mới (chưa có dấu) không dùng khoá của bản cũ.
   private static func purgeKeysOfPreviousInstall() {
-    let defaults = UserDefaults.standard
-    guard !defaults.bool(forKey: installMarkerKey) else { return }
+    // Đã có dấu (tệp, UserDefaults hoặc plist trên đĩa khi UserDefaults đang đọc ra rỗng): bản cài
+    // này đã dọn rồi, chỉ bổ sung dấu tệp. Chưa đọc được: để lần sau, không dọn nhầm.
+    switch IdeInstallMarker.installed() {
+    case true?:
+      IdeInstallMarker.writeFile()
+      return
+    case nil:
+      return
+    case false?:
+      break
+    }
     let query: [String: Any] = [
       kSecClass as String: kSecClassKey,
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
@@ -1474,7 +1578,8 @@ enum IdeWebDeviceKeys {
       let deleted = SecItemDelete(baseQuery(tag) as CFDictionary)
       guard deleted == errSecSuccess || deleted == errSecItemNotFound else { return }
     }
-    defaults.set(true, forKey: installMarkerKey)
+    UserDefaults.standard.set(true, forKey: IdeInstallMarker.defaultsKey)
+    IdeInstallMarker.writeFile()
   }
 
   private static func baseQuery(_ tag: Data) -> [String: Any] {
@@ -1559,19 +1664,24 @@ enum IdeWebDeviceKeys {
     return signature
   }
 
-  private static func state(_ alias: String) -> Any? {
+  private static func state(_ alias: String) throws -> Any? {
     var query = baseQuery(Data(alias.utf8))
     query[kSecReturnAttributes as String] = true
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
-    // Máy đang khoá: khoá còn đó nhưng chưa dùng được.
-    let exists = status == errSecSuccess || status == errSecInteractionNotAllowed
+    if status == errSecItemNotFound {
+      let none: [String: Any] = ["exists": false, "usable": false, "hardware": NSNull()]
+      return none
+    }
+    // Máy đang khoá / chưa mở khoá lần đầu sau khởi động lại, Keychain bận: lỗi tạm,
+    // báo `failed` để trang thử lại, không báo "không có / không dùng được khoá".
+    guard status == errSecSuccess else { throw Failure(code: "failed") }
     let attributes = item as? [String: Any]
     let inChip =
       (attributes?[kSecAttrTokenID as String] as? String) == (kSecAttrTokenIDSecureEnclave as String)
     let reply: [String: Any] = [
-      "exists": exists,
-      "usable": status == errSecSuccess && inChip,
+      "exists": true,
+      "usable": inChip,
       "hardware": (inChip ? "secure_enclave" : NSNull()) as Any,
     ]
     return reply

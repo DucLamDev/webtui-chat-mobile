@@ -215,9 +215,9 @@ class IdeWebDeviceKeys(private val context: Context, messenger: BinaryMessenger)
             mapOf("exists" to true, "usable" to usable, "hardware" to hardware)
         } catch (_: UnrecoverableKeyException) {
             mapOf("exists" to true, "usable" to false, "hardware" to null)
-        } catch (_: Exception) {
-            none
         }
+        // Lỗi khác (Keystore bận / chưa sẵn trong chốc lát) để [run] báo `failed`:
+        // không trả "không có khoá" khiến trang IDE bỏ khoá, về form mật khẩu.
     }
 
     /** Sinh trắc mạnh, đúng điều kiện `webtui/biometric` đòi khi tạo khoá sinh trắc. */

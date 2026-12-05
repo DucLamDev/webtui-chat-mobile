@@ -57,7 +57,7 @@ final class LocalSessionStateRepository implements SessionStateRepository {
   }
 
   @override
-  Future<void> resetForServerSwitch() async {
+  Future<void> resetForServerSwitch({bool sameInstance = false}) async {
     // Invalidate both native and secure bindings before enumerating message
     // notifications. A concurrent renderer will then fail its post-show check
     // and cancel the exact notification it may just have displayed.
@@ -69,7 +69,7 @@ final class LocalSessionStateRepository implements SessionStateRepository {
       await _clearMessageNotifications?.call();
       await _clearScopedAttachmentFiles?.call(instanceScope);
     } finally {
-      await _clearIdeWebDataSafely();
+      if (!sameInstance) await _clearIdeWebDataSafely();
     }
   }
 

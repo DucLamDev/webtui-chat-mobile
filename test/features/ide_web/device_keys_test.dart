@@ -416,7 +416,8 @@ void main() {
     });
 
     test(
-      'biometricState: đọc đúng kênh mới, thiếu / lỗi thì coi như không có',
+      'biometricState: đọc đúng kênh mới, thiếu thì coi như không có, lỗi '
+      'đọc thì báo failed',
       () async {
         List<bool> flags(IdeWebBiometricState s) => [
           s.available,
@@ -439,7 +440,18 @@ void main() {
           channel,
           (_) async => throw PlatformException(code: 'failed'),
         );
-        expect(flags(await chip.biometricState()), [false, false, false]);
+        // Lỗi đọc chốc lát không được thành "máy không có sinh trắc" (trang IDE
+        // sẽ bỏ Face ID, về form mật khẩu).
+        await expectLater(
+          chip.biometricState(),
+          throwsA(
+            isA<IdeWebKeyException>().having((e) => e.code, 'code', 'failed'),
+          ),
+        );
+        await expectLater(
+          chip.isUsable(IdeWebKeyPurpose.biometric, 'a'),
+          throwsA(isA<IdeWebKeyException>()),
+        );
         messenger.setMockMethodCallHandler(channel, null);
         expect(flags(await chip.biometricState()), [false, false, false]);
       },
