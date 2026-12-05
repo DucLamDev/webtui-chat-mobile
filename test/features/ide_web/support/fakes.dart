@@ -467,6 +467,7 @@ final class FakeIdeWebView implements IdeWebView {
   bool capture = false;
   bool canGoBack = false;
   Object? openError;
+  Object? reloadError;
   Completer<void>? disposeGate;
   void Function()? onBlank;
 
@@ -492,7 +493,10 @@ final class FakeIdeWebView implements IdeWebView {
   }
 
   @override
-  Future<void> reloadHome() async => log.add('home');
+  Future<void> reloadHome() async {
+    log.add('home');
+    if (reloadError != null) throw reloadError!;
+  }
 
   @override
   Future<void> loadBlank() async {

@@ -561,6 +561,42 @@ void main() {
       expect(rig.data.calls, _Rig.firstOpenClears);
     });
 
+    testWidgets(
+      'trang chết lúc ở nền, quay lại gặp khoá app: mở khoá xong mới mở',
+      (tester) async {
+        final rig = _Rig();
+        await rig.open(tester);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump();
+        rig.view.add(const IdeWebRenderGone());
+        await rig.pump(tester);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        // Khoá app bật ở khung vẽ sau lượt báo quay lại (như AppLockGate).
+        rig.locked.value = true;
+        // Máy thật vẽ khung kế tiếp (~16 ms) trước hạn tự mở lại.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await rig.pump(tester);
+        expect(rig.views, hasLength(1), reason: 'không mở trang dưới lớp khoá');
+        rig.locked.value = false;
+        await tester.pump(const Duration(seconds: 2));
+        await rig.pump(tester);
+        expect(rig.views, hasLength(2));
+        expect(_key('ide_web_view'), findsOneWidget);
+        expect(rig.data.calls, _Rig.firstOpenClears);
+      },
+    );
+
     testWidgets('trang chết lúc app nằm nền rồi đăng xuất: không tự mở lại', (
       tester,
     ) async {
@@ -907,6 +943,43 @@ void main() {
       expect(rig.view.emitted, ['app.background', 'app.foreground']);
       expect(_key('ide_web_mic_chip'), findsNothing);
     });
+
+    testWidgets(
+      'trang trống không tải lại được khi quay lại: mở lượt mới, giữ dữ liệu',
+      (tester) async {
+        final rig = _Rig();
+        await rig.open(tester);
+        expect(await grantMic(rig, tester), isTrue);
+        final first = rig.view;
+        // Trang không chịu dừng thu: xuống nền thì bị tải trang trống.
+        first.capture = true;
+        first.reloadError = StateError('webview hỏng');
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump(const Duration(seconds: 2));
+        expect(first.log, contains('blank'));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        await rig.pump(tester);
+        expect(first.log, containsAll(['home', 'dispose']));
+        expect(rig.views, hasLength(2));
+        expect(_key('ide_web_view'), findsOneWidget);
+        expect(
+          rig.data.calls,
+          _Rig.firstOpenClears,
+          reason: 'không coi là hết phiên: không xoá cookie / bộ nhớ trang',
+        );
+      },
+    );
 
     testWidgets('mic dừng khi có cuộc gọi, âm thanh trong trang dừng', (
       tester,

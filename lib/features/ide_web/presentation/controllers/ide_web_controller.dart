@@ -112,6 +112,10 @@ final class IdeWebControllerDeps {
 /// dùng bấm Thử lại (tránh vòng mở / chết liên tục).
 const ideWebPageGoneRetryWindow = Duration(minutes: 1);
 
+/// Quay lại app thì đợi chừng này rồi mới tự mở lại trang: lớp khoá app chỉ vào
+/// trạng thái màn ở khung vẽ sau lượt báo "đã quay lại".
+const ideWebReopenDelay = Duration(milliseconds: 300);
+
 final ideWebControllerDepsProvider = Provider.autoDispose<IdeWebControllerDeps>(
   (ref) => IdeWebControllerDeps(
     start: ref.watch(startIdeWebUseCaseProvider),
@@ -197,6 +201,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   /// Trang chết lúc màn không được xem (app nền, khoá app): tự mở lại khi màn
   /// được xem trở lại.
   bool _reopenWhenActive = false;
+  Timer? _reopenTimer;
   IdeWebScreenStatus _status = const IdeWebScreenStatus(
     visible: false,
     resumed: true,
@@ -487,14 +492,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     // Màn hiện lại (kể cả màn IDE khác nằm dưới): trang không còn giữ ngầm.
     final unparked = status.visible && _parked;
     if (unparked) _setParked(false);
-    if (_reopenWhenActive && status.active && !_parked) {
-      _reopenWhenActive = false;
-      // Người dùng chưa tự bấm Thử lại / chưa rời màn.
-      if (session == null && state is IdeWebUnavailable) {
-        unawaited(open());
-        return;
-      }
-    }
+    if (_reopenWhenActive && status.active && !_parked) _scheduleReopen();
     if (session == null) return;
     if (unparked && status.resumed) unawaited(session.onAppForeground());
     if (before.resumed && !status.resumed) unawaited(session.onAppBackground());
@@ -504,6 +502,21 @@ final class IdeWebController extends StateNotifier<IdeWebState>
       unawaited(session.onAppForeground());
     }
     unawaited(session.onStatusChanged());
+  }
+
+  /// Mở lại trang đã chết lúc màn không được xem ([_onPageGone]), sau
+  /// [ideWebReopenDelay] và chỉ khi lúc đó màn vẫn được xem (không bị khoá).
+  /// Chưa được thì giữ cờ, lần trạng thái sau hẹn lại.
+  void _scheduleReopen() {
+    if (_reopenTimer?.isActive ?? false) return;
+    final run = _run;
+    _reopenTimer = Timer(ideWebReopenDelay, () {
+      if (!_isCurrent(run) || !_reopenWhenActive) return;
+      if (_parked || !_status.active) return;
+      _reopenWhenActive = false;
+      // Người dùng chưa tự bấm Thử lại / chưa rời màn.
+      if (_session == null && state is IdeWebUnavailable) unawaited(open());
+    });
   }
 
   /// Máy chủ / discovery vừa tắt tính năng khi màn đang mở.
@@ -685,6 +698,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     _run++;
     _deps.start.abandon();
     _waitingTimer?.cancel();
+    _reopenTimer?.cancel();
     _releaseAuth();
     _prompter = null;
     _onParkedChanged = null;
