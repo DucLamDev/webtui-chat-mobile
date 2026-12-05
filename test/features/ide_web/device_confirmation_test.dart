@@ -400,14 +400,16 @@ void main() {
       expect(log, ['reset', 'plain:r']);
     });
 
-    test('đăng nhập lại mà xoá phiên không xong: không cho qua bằng mã mở máy',
-        () async {
-      resetOk = false;
-      expect(await gate().fallback('r'), DeviceConfirmResult.resetFailed);
-      armResult = IdeWebArmResult.keyInvalid;
-      expect(await gate().confirm('r'), DeviceConfirmResult.resetFailed);
-      expect(log, ['reset', 'arm:u:r', 'reset']);
-    });
+    test(
+      'đăng nhập lại mà xoá phiên không xong: không cho qua bằng mã mở máy',
+      () async {
+        resetOk = false;
+        expect(await gate().fallback('r'), DeviceConfirmResult.resetFailed);
+        armResult = IdeWebArmResult.keyInvalid;
+        expect(await gate().confirm('r'), DeviceConfirmResult.resetFailed);
+        expect(log, ['reset', 'arm:u:r', 'reset']);
+      },
+    );
 
     test('xoá phiên ném lỗi: coi như chưa xoá được', () async {
       final g = IdeOwnerGate(

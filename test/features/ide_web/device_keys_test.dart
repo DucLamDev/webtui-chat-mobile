@@ -415,47 +415,44 @@ void main() {
       expect(args['alias'], 'a');
     });
 
-    test(
-      'biometricState: đọc đúng kênh mới, thiếu thì coi như không có, lỗi '
-      'đọc thì báo failed',
-      () async {
-        List<bool> flags(IdeWebBiometricState s) => [
-          s.available,
-          s.enrolled,
-          s.strong,
-        ];
-        Object? answer;
-        messenger
-          ..setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'biometricState');
-            return answer;
-          })
-          // Kênh cũ tính cả sinh trắc yếu: không được hỏi.
-          ..setMockMethodCallHandler(biometric, (call) async => true);
-        answer = {'available': true, 'enrolled': false, 'strong': true};
-        expect(flags(await chip.biometricState()), [true, false, true]);
-        answer = null;
-        expect(flags(await chip.biometricState()), [false, false, false]);
-        messenger.setMockMethodCallHandler(
-          channel,
-          (_) async => throw PlatformException(code: 'failed'),
-        );
-        // Lỗi đọc chốc lát không được thành "máy không có sinh trắc" (trang IDE
-        // sẽ bỏ Face ID, về form mật khẩu).
-        await expectLater(
-          chip.biometricState(),
-          throwsA(
-            isA<IdeWebKeyException>().having((e) => e.code, 'code', 'failed'),
-          ),
-        );
-        await expectLater(
-          chip.isUsable(IdeWebKeyPurpose.biometric, 'a'),
-          throwsA(isA<IdeWebKeyException>()),
-        );
-        messenger.setMockMethodCallHandler(channel, null);
-        expect(flags(await chip.biometricState()), [false, false, false]);
-      },
-    );
+    test('biometricState: đọc đúng kênh mới, thiếu thì coi như không có, lỗi '
+        'đọc thì báo failed', () async {
+      List<bool> flags(IdeWebBiometricState s) => [
+        s.available,
+        s.enrolled,
+        s.strong,
+      ];
+      Object? answer;
+      messenger
+        ..setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'biometricState');
+          return answer;
+        })
+        // Kênh cũ tính cả sinh trắc yếu: không được hỏi.
+        ..setMockMethodCallHandler(biometric, (call) async => true);
+      answer = {'available': true, 'enrolled': false, 'strong': true};
+      expect(flags(await chip.biometricState()), [true, false, true]);
+      answer = null;
+      expect(flags(await chip.biometricState()), [false, false, false]);
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => throw PlatformException(code: 'failed'),
+      );
+      // Lỗi đọc chốc lát không được thành "máy không có sinh trắc" (trang IDE
+      // sẽ bỏ Face ID, về form mật khẩu).
+      await expectLater(
+        chip.biometricState(),
+        throwsA(
+          isA<IdeWebKeyException>().having((e) => e.code, 'code', 'failed'),
+        ),
+      );
+      await expectLater(
+        chip.isUsable(IdeWebKeyPurpose.biometric, 'a'),
+        throwsA(isA<IdeWebKeyException>()),
+      );
+      messenger.setMockMethodCallHandler(channel, null);
+      expect(flags(await chip.biometricState()), [false, false, false]);
+    });
 
     test('biometric dùng kênh sẵn có, đổi base64 sang base64url', () async {
       final order = <String>[];
