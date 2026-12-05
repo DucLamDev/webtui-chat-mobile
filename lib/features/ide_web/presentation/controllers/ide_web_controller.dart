@@ -365,8 +365,12 @@ final class IdeWebController extends StateNotifier<IdeWebState>
       case IdeWebCompleted(:final entry, :final session):
         await _enter(run, entry, session);
       case IdeWebCompletionFailed(:final failure):
-        // Nâng quyền lỗi khi màn nhúng còn mở: đóng trang cũ rồi báo lỗi.
-        await _failWith(ideWebFailureKindOf(failure));
+        // Nâng quyền lỗi khi màn nhúng còn mở: đóng trang cũ rồi báo lỗi. 403
+        // không kèm mã IDE (tường lửa, proxy...) không đủ chắc để xoá dữ liệu.
+        await _failWith(
+          ideWebFailureKindOf(failure),
+          clearData: ideWebFailureIsRevocation(failure),
+        );
     }
     return true;
   }
@@ -454,7 +458,15 @@ final class IdeWebController extends StateNotifier<IdeWebState>
         if (_isCurrent(run)) unawaited(_openAuthFlow(run, uri));
       },
       onFailed: (kind) {
-        if (_isCurrent(run)) unawaited(_failWith(kind));
+        if (!_isCurrent(run)) return;
+        // Cổng báo phiên hết (401 / 403 / 410, kể cả khung con trên iOS): phiên
+        // cổng chat hết, phiên IDE trong WebView thường vẫn còn. Mở lượt mới
+        // như trang chết, không xoá dữ liệu.
+        if (kind == IdeWebFailureKind.expired) {
+          unawaited(_onPageGone(IdeWebFailureKind.expired));
+        } else {
+          unawaited(_failWith(kind));
+        }
       },
       onPageGone: () {
         if (_isCurrent(run)) unawaited(_onPageGone());
@@ -470,7 +482,13 @@ final class IdeWebController extends StateNotifier<IdeWebState>
   /// - Màn không được xem (app nền, khoá app): mở lại khi được xem trở lại.
   /// - Trang đang giữ ngầm: đóng; lần sau mở màn tự mở lượt mới ([begin]).
   /// - Chết lại trong [ideWebPageGoneRetryWindow]: thôi tự mở, hiện Thử lại.
-  Future<void> _onPageGone() async {
+  ///
+  /// [kind] là màn hiện khi không tự mở: [IdeWebFailureKind.unavailable]
+  /// (trang chết) hoặc [IdeWebFailureKind.expired] (phiên cổng hết). Cả hai
+  /// đều giữ dữ liệu trang.
+  Future<void> _onPageGone([
+    IdeWebFailureKind kind = IdeWebFailureKind.unavailable,
+  ]) async {
     final now = DateTime.now();
     final last = _lastPageGone;
     _lastPageGone = now;
@@ -480,8 +498,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
       await open();
       return;
     }
-    _reopenWhenActive = !again && !_parked;
-    await _failWith(IdeWebFailureKind.unavailable);
+    await _failWith(kind, reopenWhenActive: !again && !_parked);
   }
 
   /// Màn / app / lớp khoá / cuộc gọi đổi trạng thái.
@@ -515,7 +532,10 @@ final class IdeWebController extends StateNotifier<IdeWebState>
       if (_parked || !_status.active) return;
       _reopenWhenActive = false;
       // Người dùng chưa tự bấm Thử lại / chưa rời màn.
-      if (_session == null && state is IdeWebUnavailable) unawaited(open());
+      if (_session == null &&
+          (state is IdeWebUnavailable || state is IdeWebExpired)) {
+        unawaited(open());
+      }
     });
   }
 
@@ -604,20 +624,27 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     await _deps.cancel.execute();
   }
 
-  Future<void> _failWith(IdeWebFailureKind kind) async {
+  /// Đóng trang, hiện màn lỗi. Chỉ xoá cookie / bộ nhớ trang khi máy chủ báo
+  /// chắc người này không còn quyền ([IdeWebFailureKind.notAllowed]: khoá tài
+  /// khoản, rời không gian...). Hết phiên cổng, tắt tính năng (có thể do máy
+  /// chủ đọc cấu hình lỗi chốc lát), lỗi mạng: giữ dữ liệu, nên phiên IDE và
+  /// khoá Face ID còn nguyên khi mở lại. Đăng xuất / đổi tài khoản vẫn xoá ở
+  /// đường riêng (bộ dọn phiên).
+  Future<void> _failWith(
+    IdeWebFailureKind kind, {
+    bool reopenWhenActive = false,
+    bool? clearData,
+  }) async {
     final run = ++_run;
-    // Tắt tính năng / hết phiên: không tự mở lại trang ([_onPageGone]).
-    if (kind != IdeWebFailureKind.unavailable) _reopenWhenActive = false;
+    // Chỉ [_onPageGone] hẹn tự mở lại khi màn được xem trở lại.
+    _reopenWhenActive = reopenWhenActive;
     _releaseAuth();
     _deps.start.abandon();
     _waitingTimer?.cancel();
     final hadView = _session != null;
     _show(kind);
     await _closeSession();
-    if (hadView &&
-        (kind == IdeWebFailureKind.disabled ||
-            kind == IdeWebFailureKind.notAllowed ||
-            kind == IdeWebFailureKind.expired)) {
+    if (hadView && (clearData ?? kind == IdeWebFailureKind.notAllowed)) {
       await _deps.cleaner.clearAll();
       // Dọn xong vẫn giữ màn trạng thái đang hiện.
       if (_isCurrent(run)) _show(kind);

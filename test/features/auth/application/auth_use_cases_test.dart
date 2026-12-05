@@ -1049,7 +1049,7 @@ final class _FakeSessionStateRepository implements SessionStateRepository {
   }
 
   @override
-  Future<void> resetForServerSwitch() async {}
+  Future<void> resetForServerSwitch({bool sameInstance = false}) async {}
 }
 
 void _switchFakeTokensToB(_FakeTokenRepository tokens) {

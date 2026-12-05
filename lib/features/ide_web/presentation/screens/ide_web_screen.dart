@@ -8,6 +8,7 @@ import '../../../../core/platform/biometric_auth_service.dart';
 import '../../../../core/privacy/background_privacy.dart';
 import '../../../../core/security/active_call_tracker.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
+import '../../../../l10n/app_strings.dart';
 import '../../../auth/presentation/widgets/app_lock_gate.dart';
 import '../../application/ide_web_access.dart';
 import '../../application/ide_web_callback_inbox.dart';
@@ -186,7 +187,40 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     unawaited(_askOwner());
   }
 
-  Future<void> _askOwner() async {
+  /// "Đăng nhập lại bằng mật khẩu" sau khi quét trục trặc: hỏi lại cho chắc
+  /// (phiên IDE trên máy sẽ bị xoá), rồi xoá phiên và hỏi mã mở máy.
+  Future<void> _fallbackOwner() async {
+    if (_confirmed || _confirming || _left) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          tr('Đăng nhập lại bằng mật khẩu?', 'Sign in again with password?'),
+        ),
+        content: Text(
+          tr(
+            'Phiên VPSTTT IDE trên máy này sẽ bị xoá. Bạn sẽ đăng nhập lại bằng mật khẩu và mã 2 lớp, rồi bật lại Face ID / vân tay trong IDE.',
+            'The VPSTTT IDE session on this phone will be removed. You will sign in again with your password and 2-step code, then turn Face ID / fingerprint back on in the IDE.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(tr('Huỷ', 'Cancel')),
+          ),
+          TextButton(
+            key: const Key('ide_web_confirm_fallback_ok'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(tr('Đăng nhập lại', 'Sign in again')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _askOwner(fallback: true);
+  }
+
+  Future<void> _askOwner({bool fallback = false}) async {
     if (_confirmed || _confirming || _left) return;
     final generation = _confirmation.generation;
     final wasClosed = ref.read(ideWebControllerProvider) is IdeWebClosed;
@@ -196,7 +230,10 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     });
     DeviceConfirmResult result;
     try {
-      result = await ref.read(ideDeviceConfirmerProvider)(ideConfirmReason());
+      final ask = fallback
+          ? ref.read(ideDeviceFallbackProvider)
+          : ref.read(ideDeviceConfirmerProvider);
+      result = await ask(ideConfirmReason());
     } on Object {
       result = DeviceConfirmResult.unavailable;
     }
@@ -412,6 +449,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
                     ref.watch(ideDeviceBiometryProvider).valueOrNull ??
                     DeviceBiometry.none,
                 onConfirm: () => unawaited(_askOwner()),
+                onFallback: () => unawaited(_fallbackOwner()),
                 onClose: () => unawaited(_leave()),
               )
             : SafeArea(

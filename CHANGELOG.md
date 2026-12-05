@@ -3,6 +3,20 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.78.0 · 05/12/2026
+### VPSTTT IDE: lỗi tạm thời không còn bắt đăng nhập lại bằng mật khẩu + mã 2 lớp
+- Trước đây nhiều lỗi chỉ thoáng qua vẫn làm app xoá phiên IDE trong máy, người dùng phải gõ lại mật khẩu và mã 2 lớp:
+  phiên mở IDE hết hạn, máy chủ chat chập chờn khi kiểm công tắc tắt IDE, máy chủ trả lỗi 403 chung chung, Face ID quét
+  hỏng vài lần, mở app lúc mất mạng rồi nối lại đúng máy chủ cũ.
+- Nay app chỉ xoá phiên IDE khi thật sự mất quyền: đăng xuất, đổi tài khoản, đổi sang máy chủ khác, máy chủ báo rõ tài
+  khoản không còn được dùng IDE, hoặc khoá Face ID trong máy đã hỏng hẳn.
+- Face ID quét hỏng: app báo "Phiên IDE vẫn giữ nguyên, thử lại nhé" thay vì tự xoá khoá. Có thêm nút **Đăng nhập lại
+  bằng mật khẩu** (hỏi xác nhận trước) cho ai muốn chủ động làm lại.
+- Phần máy:
+  - Android: lỗi đọc thông tin khoá trong chốc lát được báo là "tạm thời", không còn bị coi là khoá hỏng.
+  - iPhone: máy không đọc được trạng thái Face ID, máy vừa khởi động lại chưa mở khoá, hoặc vừa lên iOS 18 không còn
+    làm khoá bị coi là hỏng / bị xoá.
+
 ## 1.77.2 · 05/12/2026
 ### VPSTTT IDE: app nằm nền lâu rồi mở lại không còn bắt đăng nhập lại
 - Trước đây, khi điện thoại tự tắt trang IDE để lấy bộ nhớ (hay gặp khi app nằm nền qua đêm) hoặc trang không tải lại

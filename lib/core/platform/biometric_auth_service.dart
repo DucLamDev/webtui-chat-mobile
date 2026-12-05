@@ -25,6 +25,11 @@ enum DeviceConfirmResult {
   /// Máy chưa đặt khoá màn hình (mã / mật mã): không hỏi được.
   noLock,
   unavailable,
+
+  /// VPSTTT IDE: quét sinh trắc qua khoá IDE không được vì trục trặc (nhận mặt
+  /// hỏng, sinh trắc khoá tạm, máy lỗi). Phiên giữ nguyên; người dùng chọn thử
+  /// lại hoặc tự chọn đăng nhập lại bằng mật khẩu.
+  biometricFailed,
 }
 
 /// Cách máy mở khoá nhanh, để nút mở khoá hiện đúng hình và lời.

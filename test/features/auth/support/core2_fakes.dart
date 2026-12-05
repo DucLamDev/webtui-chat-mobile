@@ -112,7 +112,7 @@ final class RecordingSessionStateRepository implements SessionStateRepository {
   }
 
   @override
-  Future<void> resetForServerSwitch() async {}
+  Future<void> resetForServerSwitch({bool sameInstance = false}) async {}
 }
 
 /// Kho auth giả: chỉ hiện thực các hàm test cần, còn lại ném lỗi.

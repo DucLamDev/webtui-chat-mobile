@@ -20,6 +20,7 @@ class IdeWebConfirmView extends StatelessWidget {
     required this.failure,
     required this.onConfirm,
     required this.onClose,
+    this.onFallback,
     this.biometry = DeviceBiometry.none,
     super.key,
   });
@@ -34,6 +35,10 @@ class IdeWebConfirmView extends StatelessWidget {
   final DeviceBiometry biometry;
   final VoidCallback onConfirm;
   final VoidCallback onClose;
+
+  /// "Đăng nhập lại bằng mật khẩu": chỉ hiện khi quét sinh trắc trục trặc
+  /// ([DeviceConfirmResult.biometricFailed]).
+  final VoidCallback? onFallback;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +57,10 @@ class IdeWebConfirmView extends StatelessWidget {
       DeviceConfirmResult.unavailable => tr(
         'Chưa hỏi được vân tay hoặc mã mở máy. Thử lại nhé.',
         'Could not ask for your fingerprint or passcode. Please try again.',
+      ),
+      DeviceConfirmResult.biometricFailed => tr(
+        'Chưa xác nhận được bằng Face ID / vân tay. Phiên IDE vẫn giữ nguyên, thử lại nhé.',
+        'Face ID / fingerprint did not work. Your IDE session is kept, please try again.',
       ),
       _ => tr('Đã khoá để bảo vệ terminal', 'Locked to protect your terminal'),
     };
@@ -125,6 +134,30 @@ class IdeWebConfirmView extends StatelessWidget {
                           retry: failure != null,
                           onPressed: onConfirm,
                         ),
+                        if (failure == DeviceConfirmResult.biometricFailed &&
+                            onFallback != null) ...[
+                          const SizedBox(height: 12),
+                          TextButton(
+                            key: const Key('ide_web_confirm_fallback'),
+                            onPressed: busy ? null : onFallback,
+                            style: TextButton.styleFrom(
+                              foregroundColor: c.primary,
+                              minimumSize: const Size(120, 48),
+                            ),
+                            child: Text(
+                              tr(
+                                'Đăng nhập lại bằng mật khẩu',
+                                'Sign in again with password',
+                              ),
+                              textAlign: TextAlign.center,
+                              style: WebTuiTypography.bodyMedium.copyWith(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: c.primary,
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 20),
                         TextButton(
                           key: const Key('ide_web_confirm_close'),

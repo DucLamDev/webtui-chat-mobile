@@ -185,10 +185,20 @@ class IdeDeviceSecurity(private val activity: Activity) {
                 throw e
             }
             // Khoá phải nằm trong phần cứng an toàn và đúng chính sách; không thì xoá, báo lỗi.
-            if (!keyMeetsPolicy(pair.private as PrivateKey)) {
-                store.deleteEntry(alias)
-                result.error("unsupported", "key not in secure hardware", null)
-                return
+            when (keyMeetsPolicy(pair.private as PrivateKey)) {
+                true -> {}
+                false -> {
+                    store.deleteEntry(alias)
+                    result.error("unsupported", "key not in secure hardware", null)
+                    return
+                }
+                // Không đọc được thông tin khoá (Keystore trục trặc): xoá khoá vừa tạo, báo
+                // lỗi tạm để thử lại, không kết luận "máy không hỗ trợ".
+                null -> {
+                    store.deleteEntry(alias)
+                    result.error("unavailable", "key info unreadable", null)
+                    return
+                }
             }
             // `encoded` của khoá công khai là SubjectPublicKeyInfo DER.
             result.success(Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))
@@ -217,12 +227,14 @@ class IdeDeviceSecurity(private val activity: Activity) {
     }
 
     /** Khoá nằm trong phần cứng an toàn (TEE / StrongBox), ký mỗi lần phải xác thực, mất hiệu lực khi
-     *  đổi sinh trắc học. Khoá tạo bởi bản cũ (nhận mật mã máy) cũng không đạt. */
-    private fun keyMeetsPolicy(key: PrivateKey): Boolean {
+     *  đổi sinh trắc học. Khoá tạo bởi bản cũ (nhận mật mã máy) cũng không đạt.
+     *  `null`: không đọc được thông tin khoá (Keystore trục trặc chốc lát). Khi đó báo lỗi tạm,
+     *  KHÔNG báo `key_invalid`: trang IDE sẽ bỏ khoá còn tốt và bắt đăng nhập lại bằng mật khẩu. */
+    private fun keyMeetsPolicy(key: PrivateKey): Boolean? {
         val info = try {
             KeyFactory.getInstance(key.algorithm, KEYSTORE).getKeySpec(key, KeyInfo::class.java)
         } catch (e: Exception) {
-            return false
+            return null
         }
         val secureHardware = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT ||
@@ -284,9 +296,16 @@ class IdeDeviceSecurity(private val activity: Activity) {
             }
             // Khoá cũ (nhận cả mật mã máy, không mất hiệu lực khi đổi sinh trắc): coi như
             // đã mất hiệu lực, phải gắn lại.
-            if (!keyMeetsPolicy(key)) {
-                result.error("key_invalid", "key policy outdated", null)
-                return
+            when (keyMeetsPolicy(key)) {
+                true -> {}
+                false -> {
+                    result.error("key_invalid", "key policy outdated", null)
+                    return
+                }
+                null -> {
+                    result.error("unavailable", "key info unreadable", null)
+                    return
+                }
             }
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (e: KeyPermanentlyInvalidatedException) {
@@ -448,9 +467,16 @@ class IdeDeviceSecurity(private val activity: Activity) {
                 result.success("key_missing")
                 return
             }
-            if (!keyMeetsPolicy(key)) {
-                result.success("key_invalid")
-                return
+            when (keyMeetsPolicy(key)) {
+                true -> {}
+                false -> {
+                    result.success("key_invalid")
+                    return
+                }
+                null -> {
+                    result.success("unavailable")
+                    return
+                }
             }
             Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
         } catch (e: KeyPermanentlyInvalidatedException) {

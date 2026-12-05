@@ -62,6 +62,8 @@ final class _Rig {
   /// thử huỷ, chờ.
   final ownerAnswers = <Future<DeviceConfirmResult>>[];
   int ownerAsks = 0;
+  final fallbackAnswers = <Future<DeviceConfirmResult>>[];
+  int fallbackAsks = 0;
 
   /// Loại sinh trắc máy báo (chọn hình / lời trên nút mở khoá).
   DeviceBiometry biometry = DeviceBiometry.none;
@@ -122,6 +124,12 @@ final class _Rig {
         return ownerAnswers.isEmpty
             ? Future.value(DeviceConfirmResult.ok)
             : ownerAnswers.removeAt(0);
+      }),
+      ideDeviceFallbackProvider.overrideWithValue((_) {
+        fallbackAsks++;
+        return fallbackAnswers.isEmpty
+            ? Future.value(DeviceConfirmResult.ok)
+            : fallbackAnswers.removeAt(0);
       }),
       externalUrlLauncherProvider.overrideWithValue(launcher),
       ideWebViewFactoryProvider.overrideWithValue((_) {
@@ -476,16 +484,32 @@ void main() {
   });
 
   group('khi đang mở', () {
-    testWidgets('401 ở cổng: hết hạn, WebView huỷ, dữ liệu xoá', (
-      tester,
-    ) async {
+    testWidgets('401 / 403 / 410 ở cổng: mở lượt mới một lần, KHÔNG xoá '
+        'cookie (phiên IDE và khoá Face ID còn nguyên)', (tester) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      final first = rig.view;
+      first.add(const IdeWebPageFailed(IdeWebFailureKind.expired));
+      await rig.pump(tester);
+      expect(first.log.last, 'dispose');
+      expect(rig.views, hasLength(2));
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(rig.data.calls, _Rig.firstOpenClears);
+    });
+
+    testWidgets('cổng hết hạn lại ngay sau khi mở lượt mới: hiện Hết hạn, vẫn '
+        'không xoá cookie', (tester) async {
       final rig = _Rig();
       await rig.open(tester);
       rig.view.add(const IdeWebPageFailed(IdeWebFailureKind.expired));
       await rig.pump(tester);
+      expect(rig.views, hasLength(2));
+      rig.view.add(const IdeWebPageFailed(IdeWebFailureKind.expired));
+      await rig.pump(tester);
+      expect(rig.views, hasLength(2));
       expect(_key('ide_web_expired'), findsOneWidget);
       expect(rig.view.log.last, 'dispose');
-      expect(rig.data.calls, _Rig.firstOpenClears + 1);
+      expect(rig.data.calls, _Rig.firstOpenClears);
     });
 
     testWidgets('mất mạng: chỉ ngắt người xem, giữ dữ liệu', (tester) async {
@@ -619,14 +643,15 @@ void main() {
       expect(_key('ide_web_view'), findsNothing);
     });
 
-    testWidgets('tắt khẩn: đóng và xoá dữ liệu', (tester) async {
+    testWidgets('tắt khẩn (hoặc máy chủ chat báo nhầm chốc lát): đóng trang, '
+        'KHÔNG xoá cookie', (tester) async {
       final rig = _Rig();
       await rig.open(tester);
       rig.container.read(_enabled.notifier).state = false;
       await rig.pump(tester);
       expect(_key('ide_web_disabled'), findsOneWidget);
       expect(rig.view.log.last, 'dispose');
-      expect(rig.data.calls, _Rig.firstOpenClears + 1);
+      expect(rig.data.calls, _Rig.firstOpenClears);
     });
 
     testWidgets('TC4: phiên chat kết thúc: màn đóng rồi mới xoá dữ liệu', (
@@ -724,7 +749,7 @@ void main() {
       expect(rig.view.log, isNot(contains('dispose')));
     });
 
-    testWidgets('đang giữ ngầm mà mất quyền: đóng trang, xoá dữ liệu', (
+    testWidgets('đang giữ ngầm mà tính năng bị tắt: đóng trang, giữ cookie', (
       tester,
     ) async {
       final rig = _Rig();
@@ -733,7 +758,7 @@ void main() {
       rig.container.read(_enabled.notifier).state = false;
       await rig.pump(tester);
       expect(rig.view.log.last, 'dispose');
-      expect(rig.data.calls, _Rig.firstOpenClears + 1);
+      expect(rig.data.calls, _Rig.firstOpenClears);
       await tester.tap(find.text('mở'));
       await rig.pump(tester);
       expect(_key('ide_web_disabled'), findsOneWidget);
@@ -1259,6 +1284,34 @@ void main() {
       expect(rig.view.log.last, 'dispose');
     });
 
+    testWidgets('nâng quyền bị 403 không rõ mã: đóng trang, KHÔNG xoá cookie', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      rig.repository.completeResult = failResult(FailureKind.forbidden);
+      rig.browser.result = IdeWebBrowserCallback(callbackUri());
+      rig.view.add(IdeWebAuthLink(authUrl));
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+      expect(rig.data.calls, _Rig.firstOpenClears);
+    });
+
+    testWidgets('nâng quyền bị thu hồi quyền IDE (IDE_WEB_NOT_ALLOWED): xoá '
+        'cookie', (tester) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      rig.repository.completeResult = failResult(
+        FailureKind.forbidden,
+        code: 'IDE_WEB_NOT_ALLOWED',
+      );
+      rig.browser.result = IdeWebBrowserCallback(callbackUri());
+      rig.view.add(IdeWebAuthLink(authUrl));
+      await rig.pump(tester);
+      expect(_key('ide_web_not_allowed'), findsOneWidget);
+      expect(rig.data.calls, _Rig.firstOpenClears + 1);
+    });
+
     testWidgets('trang đăng nhập có hạn riêng, không ăn vào hạn hộp hỏi', (
       tester,
     ) async {
@@ -1763,6 +1816,50 @@ void main() {
         expect(_key('ide_web_view'), findsOneWidget);
       },
     );
+
+    testWidgets('Face ID trục trặc: giữ phiên, có Thử lại và nút đăng nhập lại '
+        'bằng mật khẩu (phải xác nhận mới xoá phiên)', (tester) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.biometricFailed));
+      await rig.open(tester);
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 1);
+      expect(find.textContaining('Phiên IDE vẫn giữ nguyên'), findsOneWidget);
+      expect(_key('ide_web_confirm_fallback'), findsOneWidget);
+      expect(rig.repository.launches, isEmpty);
+
+      // Bấm nút phụ: hỏi lại cho chắc, Huỷ thì không làm gì.
+      await tester.tap(_key('ide_web_confirm_fallback'));
+      await rig.pump(tester);
+      expect(find.text('Đăng nhập lại bằng mật khẩu?'), findsOneWidget);
+      await tester.tap(find.text('Huỷ'));
+      await rig.pump(tester);
+      expect(rig.fallbackAsks, 0);
+      expect(rig.repository.launches, isEmpty);
+
+      // Đồng ý: đi lối đăng nhập lại (xoá phiên ở cổng), rồi mở IDE.
+      await tester.tap(_key('ide_web_confirm_fallback'));
+      await rig.pump(tester);
+      await tester.tap(_key('ide_web_confirm_fallback_ok'));
+      await rig.pump(tester);
+      expect(rig.fallbackAsks, 1);
+      expect(rig.ownerAsks, 1);
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Face ID trục trặc rồi bấm Thử lại: hỏi Face ID lần nữa, không '
+        'đi lối mật khẩu', (tester) async {
+      final rig = _Rig();
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.biometricFailed));
+      await rig.open(tester);
+      await rig.pump(tester);
+      await tester.tap(_key('ide_web_confirm_button'));
+      await rig.pump(tester);
+      expect(rig.ownerAsks, 2);
+      expect(rig.fallbackAsks, 0);
+      expect(_key('ide_web_view'), findsOneWidget);
+    });
 
     testWidgets('đang hỏi mà bấm Quay lại: đóng màn, không mở IDE', (
       tester,
