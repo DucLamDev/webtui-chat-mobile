@@ -4,6 +4,7 @@ import '../../../../core/platform/biometric_auth_service.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../../l10n/app_strings.dart';
+import 'ide_web_app_icon.dart';
 import 'ide_web_code_window.dart';
 
 /// Che VPSTTT IDE tới khi chủ máy xác nhận (vân tay / khuôn mặt / mã mở máy):
@@ -203,7 +204,7 @@ class _AppMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = WebTuiColors.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    const size = 92.0;
+    const size = IdeWebAppIcon.size;
     return ExcludeSemantics(
       child: SizedBox(
         width: size + 10,
@@ -211,38 +212,7 @@ class _AppMark extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Positioned(
-              left: 0,
-              top: 0,
-              child: Container(
-                width: size,
-                height: size,
-                decoration: ShapeDecoration(
-                  shape: const ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(46)),
-                  ),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: dark
-                        ? const [Color(0xFF2F7DF0), Color(0xFF1B4FA8)]
-                        : const [Color(0xFF2F86F2), Color(0xFF0A55B8)],
-                  ),
-                  shadows: [
-                    BoxShadow(
-                      color: c.primary.withValues(alpha: dark ? 0.35 : 0.32),
-                      blurRadius: 24,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.terminal_rounded,
-                  size: 46,
-                  color: Colors.white,
-                ),
-              ),
-            ),
+            const Positioned(left: 0, top: 0, child: IdeWebAppIcon()),
             Positioned(
               right: 0,
               bottom: 0,

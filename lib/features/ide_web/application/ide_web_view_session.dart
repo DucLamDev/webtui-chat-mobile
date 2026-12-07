@@ -11,6 +11,10 @@ import 'ide_web_prompter.dart';
 import 'ide_web_rate_limiter.dart';
 import 'ide_web_view.dart';
 
+/// Trang IDE chưa báo tải xong sau chừng này thì vẫn bỏ màn chờ (trang tự lo
+/// phần còn lại), không giữ người dùng sau màn chờ mãi.
+const ideWebRevealTimeout = Duration(seconds: 15);
+
 /// Một phiên màn IDE đang mở: nối WebView với cầu nối và bộ canh micro.
 final class IdeWebViewSession {
   IdeWebViewSession({
@@ -54,8 +58,17 @@ final class IdeWebViewSession {
   bool _background = false;
   bool _bridge = false;
   Future<void>? _closing;
+  Timer? _revealTimer;
+  final _shown = ValueNotifier<bool>(false);
+  final _progress = ValueNotifier<int>(0);
 
   ValueListenable<bool> get capturing => mic.capturing;
+
+  /// Trang IDE đã tải xong lần đầu (hoặc đã quá [ideWebRevealTimeout]).
+  ValueListenable<bool> get shown => _shown;
+
+  /// Tiến độ tải trang đầu (0–100, chỉ tăng); đứng yên khi đã [shown].
+  ValueListenable<int> get progress => _progress;
 
   bool get isClosed => _closing != null;
 
@@ -66,6 +79,7 @@ final class IdeWebViewSession {
     if (entry.bridgeEnabled && !supported) return false;
     if (isClosed) return true;
     _bridge = entry.bridgeEnabled;
+    _revealTimer = Timer(ideWebRevealTimeout, _reveal);
     await view.open(entry);
     return true;
   }
@@ -80,6 +94,12 @@ final class IdeWebViewSession {
     switch (event) {
       case IdeWebPageStarted():
         _dispatcher.onNavigation();
+      case IdeWebPageProgress(:final percent):
+        if (!_shown.value && percent > _progress.value) {
+          _progress.value = percent.clamp(0, 100);
+        }
+      case IdeWebPageShown():
+        _reveal();
       case IdeWebPageFailed(:final kind):
         _onFailed(kind);
       case IdeWebRenderGone():
@@ -203,10 +223,17 @@ final class IdeWebViewSession {
     }
   }
 
+  /// Bỏ màn chờ (trang đã tải xong hoặc đã quá hạn chờ).
+  void _reveal() {
+    _revealTimer?.cancel();
+    if (!isClosed) _shown.value = true;
+  }
+
   /// Đóng màn: chỉ ngắt người xem, không kết thúc phiên IDE ở máy chủ.
   Future<void> close() => _closing ??= _close();
 
   Future<void> _close() async {
+    _revealTimer?.cancel();
     _dispatcher.close();
     _prompter.dismiss();
     await _emit(BridgeEvent.closing);

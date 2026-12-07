@@ -3,6 +3,17 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.80.0 · 07/12/2026
+### VPSTTT IDE: màn đang mở mới có hiệu ứng tải, không còn màn trắng
+- Trước đây vào VPSTTT IDE thì app hiện ngay khung trang còn trống (màn trắng / đen) trong lúc trang tải. Nay app hiện
+  **màn đang mở**: biểu tượng VPSTTT IDE đứng đúng chỗ của lớp mở khoá Face ID (chuyển màn liền mạch), quanh biểu tượng
+  là vòng xoay, bóng biểu tượng sáng lên rồi dịu xuống; dưới là câu bước ("Đang kết nối máy chủ…", rồi "Đang tải không
+  gian làm việc…") và thanh tiến độ đi theo tiến độ tải thật của trang. Có nút "Huỷ" để quay lại.
+- Màn này che trang tới khi trang IDE tải xong rồi mờ dần để lộ trang. Trang không báo tải xong thì sau 15 giây màn vẫn
+  tự bỏ, không bị kẹt. Nút tròn quay lại app chỉ hiện khi trang đã hiện.
+- Máy bật giảm chuyển động: vòng đứng yên, thanh tiến độ không chạy hiệu ứng, màn bỏ ngay không mờ dần.
+- Màn lỗi / chờ đăng nhập / đã tắt giữ như cũ.
+
 ## 1.79.0 · 07/12/2026
 ### Tin nhắn kiểu Zalo / Telegram: vạch tin chưa đọc, nhắc tên có @All, xem trước liên kết, chọn nhiều tin, xoá ở phía mình
 - **Tin chưa đọc**: mở phòng chat tại vạch "Tin nhắn chưa đọc" đặt trước tin chưa đọc đầu tiên. Nút nổi "↓" về tin mới
