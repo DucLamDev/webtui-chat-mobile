@@ -878,6 +878,9 @@ void main() {
       await tester.tap(_key('ide_web_cancel'));
       await rig.pump(tester);
       expect(find.byType(IdeWebScreen), findsNothing);
+      // Trang được giữ chạy ngầm (vào lại nhanh) nên hẹn giờ bỏ màn chờ vẫn
+      // chạy: cho nó hết hạn, không để test kết thúc khi còn hẹn giờ.
+      await tester.pump(ideWebRevealTimeout);
     });
 
     testWidgets('giảm chuyển động: màn đang mở đứng yên, vẫn bỏ được', (

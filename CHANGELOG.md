@@ -3,6 +3,13 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.81.1 · 07/12/2026
+### Sửa test làm hỏng bản dựng TestFlight; thêm lại mục 1.79.1 bị mất trong nhật ký
+- Test "huỷ lúc trang đang tải" kết thúc khi hẹn giờ 15 giây của màn chờ còn chạy (trang được giữ chạy ngầm để vào lại
+  nhanh, đúng thiết kế). Flutter 3.44.9 của máy dựng coi đó là lỗi nên dừng bản dựng tag `mobile-v1.0.28`. Test nay chờ
+  hẹn giờ hết rồi mới xong. App không đổi gì.
+- Thêm lại mục 1.79.1 (PR #142) bị mất khi gộp tay.
+
 ## 1.81.0 · 07/12/2026
 ### VPSTTT IDE: màn đang mở kiểu cửa sổ lệnh, chữ chạy như terminal
 - Màn chờ khi vào VPSTTT IDE đổi thành một cửa sổ lệnh tối: dòng lệnh `vpsttt ide open` tự gõ ra từng chữ, rồi các bước
@@ -22,6 +29,18 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   tự bỏ, không bị kẹt. Nút tròn quay lại app chỉ hiện khi trang đã hiện.
 - Máy bật giảm chuyển động: vòng đứng yên, thanh tiến độ không chạy hiệu ứng, màn bỏ ngay không mờ dần.
 - Màn lỗi / chờ đăng nhập / đã tắt giữ như cũ.
+
+## 1.79.1 · 07/12/2026
+### VPSTTT IDE: bật lại Face ID hỏng giữa chừng không còn làm mất khoá cũ; hộp hỏi khoá giữ máy nói rõ 10 phút
+- **Khoá Face ID / vân tay cũ chỉ bị xoá khi khoá mới đã đăng nhập được.** Bản 1.78.2 xoá khoá cũ ngay lúc tạo khoá mới,
+  trước khi máy chủ IDE nhận khoá mới. Nếu bật lại hỏng ở bước sau (ví dụ gõ sai mã 2 lớp), máy mất khoá cũ mà khoá mới
+  cũng không dùng được, phải đăng nhập lại bằng mật khẩu. Nay tạo khoá mới (kể cả lần ký chứng minh khoá lúc bật) không
+  xoá gì; lần đầu khoá mới ký đăng nhập thành công thì app mới xoá các khoá Face ID tạo trước nó. Khoá tạo sau và khoá giữ
+  máy giữ nguyên; xoá hỏng thì lần ký sau xoá tiếp.
+- **Hộp hỏi tạo khoá giữ máy** (chuẩn bị cho tính năng vào lại IDE không phải quét trong 10 phút, máy chủ IDE đang làm):
+  "Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét Face ID?" (Android: "vân tay / khuôn mặt"), kèm dòng
+  "Tính từ lần quét Face ID gần nhất. Quá 10 phút thì quét lại.", nút "Cho phép". Hộp chỉ hiện khi trang IDE xin tạo khoá
+  giữ máy.
 
 ## 1.79.0 · 07/12/2026
 ### Tin nhắn kiểu Zalo / Telegram: vạch tin chưa đọc, nhắc tên có @All, xem trước liên kết, chọn nhiều tin, xoá ở phía mình
