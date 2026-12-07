@@ -40,6 +40,8 @@ final class SendMessageUseCase {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   }) {
     final normalized = body.trim();
     final failure = _validateMessageBody(normalized);
@@ -54,6 +56,8 @@ final class SendMessageUseCase {
       parentId: parentId,
       silent: silent,
       metadata: metadata,
+      mentionedUserIds: mentionedUserIds,
+      noLinkPreview: noLinkPreview,
     );
   }
 }

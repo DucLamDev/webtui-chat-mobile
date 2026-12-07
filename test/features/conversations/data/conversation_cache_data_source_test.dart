@@ -276,6 +276,43 @@ void main() {
     expect(byId['chua-co-tin']!.lastMessageAt, isNull);
   });
 
+  test('bỏ các tin đã xoá ở phía mình khỏi trang tin đã lưu', () async {
+    final database = AppDatabase(createInMemoryDriftConnection());
+    addTearDown(database.close);
+    final cache = ConversationCacheDataSource(database, _instanceA);
+    ChatMessage message(String id, int minute) => ChatMessage(
+      id: id,
+      workspaceId: 'workspace-1',
+      channelId: 'channel-1',
+      kind: 'text',
+      body: 'Tin $id',
+      createdAt: DateTime.utc(2026, 8, 3, 8, minute),
+    );
+    await cache.saveLatestMessagePage(
+      workspaceId: 'workspace-1',
+      channelId: 'channel-1',
+      page: MessagePage(
+        messages: [message('a', 1), message('b', 2), message('c', 3)],
+        nextCursor: 'a',
+        hasMore: true,
+      ),
+    );
+
+    await cache.removeLatestMessages(
+      workspaceId: 'workspace-1',
+      channelId: 'channel-1',
+      messageIds: {'a', 'c', 'khong-co'},
+    );
+
+    final page = await cache.readLatestMessagePage(
+      workspaceId: 'workspace-1',
+      channelId: 'channel-1',
+    );
+    expect(page!.messages.map((m) => m.id), ['b']);
+    expect(page.nextCursor, 'a');
+    expect(page.hasMore, isTrue);
+  });
+
   test('persists a sent message before a latest page exists', () async {
     final database = AppDatabase(createInMemoryDriftConnection());
     addTearDown(database.close);

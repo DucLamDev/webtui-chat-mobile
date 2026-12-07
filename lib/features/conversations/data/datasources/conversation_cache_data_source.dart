@@ -227,12 +227,25 @@ final class ConversationCacheDataSource {
     required String workspaceId,
     required String channelId,
     required String messageId,
+  }) => removeLatestMessages(
+    workspaceId: workspaceId,
+    channelId: channelId,
+    messageIds: {messageId},
+  );
+
+  /// Bỏ các tin [messageIds] khỏi trang tin mới nhất đã lưu (tin thu hồi / xoá
+  /// ở phía mình).
+  Future<void> removeLatestMessages({
+    required String workspaceId,
+    required String channelId,
+    required Set<String> messageIds,
   }) async {
     final page = await readLatestMessagePage(
       workspaceId: workspaceId,
       channelId: channelId,
     );
-    if (page == null) {
+    if (page == null ||
+        !page.messages.any((message) => messageIds.contains(message.id))) {
       return;
     }
 
@@ -242,7 +255,7 @@ final class ConversationCacheDataSource {
       page: MessagePage(
         messages: [
           for (final message in page.messages)
-            if (message.id != messageId) message,
+            if (!messageIds.contains(message.id)) message,
         ],
         nextCursor: page.nextCursor,
         hasMore: page.hasMore,

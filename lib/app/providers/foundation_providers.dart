@@ -93,6 +93,7 @@ import '../../features/conversations/application/use_cases/collaboration_documen
 import '../../features/conversations/application/use_cases/collaboration_task_use_cases.dart';
 import '../../features/conversations/application/use_cases/load_conversation_home_use_case.dart';
 import '../../features/conversations/application/use_cases/message_attachment_use_cases.dart';
+import '../../features/conversations/application/use_cases/message_extras_use_cases.dart';
 import '../../features/conversations/application/use_cases/message_media_uploader.dart';
 import '../../features/conversations/application/use_cases/message_outbox_dispatcher.dart';
 import '../../features/conversations/application/use_cases/message_outbox_use_cases.dart';
@@ -106,6 +107,7 @@ import '../../features/conversations/data/datasources/collaboration_document_his
 import '../../features/conversations/data/datasources/conversation_cache_data_source.dart';
 import '../../features/conversations/data/datasources/conversation_remote_data_source.dart';
 import '../../features/conversations/data/datasources/message_attachment_remote_data_source.dart';
+import '../../features/conversations/data/datasources/message_extras_remote_data_source.dart';
 import '../../features/conversations/data/datasources/message_outbox_data_source.dart';
 import '../../features/conversations/data/datasources/rich_message_remote_data_source.dart';
 import '../../features/conversations/data/files/compressed_video_file_store.dart';
@@ -123,6 +125,7 @@ import '../../features/conversations/data/repositories/local_conversation_draft_
 import '../../features/conversations/data/repositories/local_conversation_list_prefs_repository.dart';
 import '../../features/conversations/data/repositories/local_message_outbox_repository.dart';
 import '../../features/conversations/data/repositories/message_attachment_repository_impl.dart';
+import '../../features/conversations/data/repositories/message_extras_repository_impl.dart';
 import '../../features/conversations/data/repositories/rich_message_repository_impl.dart';
 import '../../features/conversations/data/repositories/secret_message_repository_impl.dart';
 import '../../features/conversations/data/repositories/web_socket_conversation_realtime_repository.dart';
@@ -134,6 +137,7 @@ import '../../features/conversations/domain/repositories/collaboration_task_repo
 import '../../features/conversations/domain/repositories/conversation_list_prefs_repository.dart';
 import '../../features/conversations/domain/repositories/conversation_repository.dart';
 import '../../features/conversations/domain/repositories/message_attachment_repository.dart';
+import '../../features/conversations/domain/repositories/message_extras_repository.dart';
 import '../../features/conversations/domain/repositories/message_outbox_repository.dart';
 import '../../features/conversations/domain/repositories/rich_message_repository.dart';
 import '../../features/customer_tickets/application/use_cases/customer_ticket_use_cases.dart';
@@ -1366,6 +1370,8 @@ final messageOutboxDispatcherProvider = Provider<MessageOutboxDispatcher>((
       clientMessageId: item.clientMessageId,
       parentId: item.parentId,
       silent: item.silent,
+      mentionedUserIds: item.mentionedUserIds,
+      noLinkPreview: item.noLinkPreview,
     ),
     attachFile: (item, message, attachment) => attachUploadedFile.execute(
       workspaceId: item.workspaceId,
@@ -1638,6 +1644,82 @@ final togglePinMessageUseCaseProvider = Provider<TogglePinMessageUseCase>((
 final forwardMessageUseCaseProvider = Provider<ForwardMessageUseCase>((ref) {
   return ForwardMessageUseCase(ref.watch(conversationRepositoryProvider));
 });
+
+/// API tin nhắn kiểu Zalo / Telegram: tin sau mốc đã đọc, tin nhắc tên chưa
+/// đọc, ẩn tin phía mình, chuyển tiếp nhiều tin, xem trước liên kết.
+final messageExtrasRepositoryProvider = Provider<MessageExtrasRepository>((
+  ref,
+) {
+  // Đổi máy chủ / tài khoản: dựng lại kho (bỏ ảnh xem trước đã nhớ của phiên
+  // trước). Làm mới token cùng tài khoản thì giữ.
+  ref.watch(
+    activeServerDiscoveryProvider.select(
+      (value) => value?.instanceScope.storageId,
+    ),
+  );
+  ref.watch(
+    authAccessTokenProvider.select(
+      (value) => accessTokenUserId(value.valueOrNull),
+    ),
+  );
+  return MessageExtrasRepositoryImpl(
+    MessageExtrasRemoteDataSource.lazy(
+      () => ref.read(apiTransportProvider),
+      () => ref.read(conversationRemoteDataSourceProvider),
+    ),
+    // Xoá ở phía mình xong: bỏ các tin đó khỏi trang tin đã lưu trên máy (mở
+    // lại khi mất mạng không hiện lại).
+    forgetCachedMessages:
+        ({
+          required String workspaceId,
+          required String channelId,
+          required List<String> messageIds,
+        }) => ref
+            .read(conversationCacheDataSourceProvider)
+            .removeLatestMessages(
+              workspaceId: workspaceId,
+              channelId: channelId,
+              messageIds: messageIds.toSet(),
+            ),
+  );
+});
+
+final loadReadMarkerUseCaseProvider = Provider<LoadReadMarkerUseCase>((ref) {
+  return LoadReadMarkerUseCase(ref.watch(messageExtrasRepositoryProvider));
+});
+
+final loadMessagesAfterUseCaseProvider = Provider<LoadMessagesAfterUseCase>((
+  ref,
+) {
+  return LoadMessagesAfterUseCase(ref.watch(messageExtrasRepositoryProvider));
+});
+
+final loadUnreadMentionsUseCaseProvider = Provider<LoadUnreadMentionsUseCase>((
+  ref,
+) {
+  return LoadUnreadMentionsUseCase(ref.watch(messageExtrasRepositoryProvider));
+});
+
+final hideMessagesUseCaseProvider = Provider<HideMessagesUseCase>((ref) {
+  return HideMessagesUseCase(ref.watch(messageExtrasRepositoryProvider));
+});
+
+final forwardMessagesUseCaseProvider = Provider<ForwardMessagesUseCase>((ref) {
+  return ForwardMessagesUseCase(ref.watch(messageExtrasRepositoryProvider));
+});
+
+final fetchLinkPreviewUseCaseProvider = Provider<FetchLinkPreviewUseCase>((
+  ref,
+) {
+  return FetchLinkPreviewUseCase(ref.watch(messageExtrasRepositoryProvider));
+});
+
+final loadLinkPreviewImageUseCaseProvider =
+    Provider<LoadLinkPreviewImageUseCase>((ref) {
+      return LoadLinkPreviewImageUseCase(
+        ref.watch(messageExtrasRepositoryProvider),
+      );
+    });
 
 final loadThreadUseCaseProvider = Provider<LoadThreadUseCase>((ref) {
   return LoadThreadUseCase(ref.watch(conversationRepositoryProvider));

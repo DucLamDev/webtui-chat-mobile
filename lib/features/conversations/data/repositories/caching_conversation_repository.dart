@@ -365,6 +365,8 @@ final class CachingConversationRepository implements ConversationRepository {
     String? parentId,
     bool silent = false,
     Map<String, Object?> metadata = const {},
+    List<String> mentionedUserIds = const [],
+    bool noLinkPreview = false,
   }) async {
     final result = await _remote.sendMessage(
       workspaceId: workspaceId,
@@ -374,6 +376,8 @@ final class CachingConversationRepository implements ConversationRepository {
       parentId: parentId,
       silent: silent,
       metadata: metadata,
+      mentionedUserIds: mentionedUserIds,
+      noLinkPreview: noLinkPreview,
     );
     if (result case Success<ChatMessage>(value: final message)) {
       await _cacheMessage(
