@@ -4,6 +4,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/security/instance_scope.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/inbox_channel_rules.dart';
 
 final class ConversationCacheDataSource {
   const ConversationCacheDataSource(this._database, this._instanceScope);
@@ -384,7 +385,11 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
     updatedAt:
         _dateTime(json['updatedAt']) ??
         DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-    unreadCount: _int(json['unreadCount']),
+    // Bộ nhớ đệm từ bản app cũ có thể còn số của kênh gốc phiên riêng.
+    unreadCount: channelUnreadCount(
+      _int(json['unreadCount']),
+      privateSessionMode: _bool(json['privateSessionMode']),
+    ),
     favorite: _bool(json['favorite']),
     muted: _bool(json['muted']),
     memberCount: _int(json['memberCount']),

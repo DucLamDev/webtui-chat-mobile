@@ -207,6 +207,42 @@ void main() {
     expect(channels.single.privateSessionMode, isTrue);
   });
 
+  test(
+    'bộ nhớ đệm cũ còn số chưa đọc của kênh gốc phiên riêng: đọc ra 0',
+    () async {
+      final database = AppDatabase(createInMemoryDriftConnection());
+      addTearDown(database.close);
+      final cache = ConversationCacheDataSource(database, _instanceA);
+
+      ConversationSummary channel(String id, {required bool privateSession}) =>
+          ConversationSummary(
+            id: id,
+            workspaceId: 'workspace-1',
+            channelId: id,
+            kind: ConversationKind.channel,
+            title: id,
+            preview: '',
+            updatedAt: DateTime.utc(2026, 10, 18),
+            unreadCount: 58,
+            privateSessionMode: privateSession,
+          );
+      // Bản app cũ lưu nguyên số máy chủ trả (58 tin bot cũ ở Đơn hàng).
+      await cache.saveChannels(
+        workspaceId: 'workspace-1',
+        items: [
+          channel('orders', privateSession: true),
+          channel('team', privateSession: false),
+        ],
+      );
+
+      final channels = await cache.readChannels(workspaceId: 'workspace-1');
+      final byId = {for (final item in channels!) item.id: item};
+
+      expect(byId['orders']!.unreadCount, 0);
+      expect(byId['team']!.unreadCount, 58);
+    },
+  );
+
   test('kênh giữ thời điểm tin cuối khi đọc lại từ bộ nhớ đệm', () async {
     final database = AppDatabase(createInMemoryDriftConnection());
     addTearDown(database.close);
