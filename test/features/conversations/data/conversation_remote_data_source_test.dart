@@ -89,6 +89,51 @@ void main() {
       }
     },
   );
+
+  test(
+    'kênh gốc phiên riêng (Đơn hàng...): không có số chưa đọc, nhóm khác giữ số',
+    () async {
+      // Lỗi 07/12: máy chủ cũ trả 58 tin bot cũ chưa đọc ở kênh Đơn hàng; bấm
+      // vào là mở phiên riêng (kênh khác) nên số không bao giờ mất, tab Tin
+      // nhắn hiện 60 mà không thấy hội thoại nào chưa đọc.
+      final remote = ConversationRemoteDataSource(
+        _FakeApiTransport({
+          'data': {
+            'channels': [
+              {
+                'id': 'orders',
+                'workspace_id': 'workspace-1',
+                'name': 'Đơn hàng',
+                'slug': 'orders',
+                'type': 'public',
+                'updated_at': '2026-10-18T02:52:00Z',
+                'membership_status': 'active',
+                'private_session_mode': true,
+                'is_automation': true,
+                'unread_count': 58,
+              },
+              {
+                'id': 'team',
+                'workspace_id': 'workspace-1',
+                'name': 'Nhóm team',
+                'updated_at': '2026-12-04T09:46:00Z',
+                'membership_status': 'active',
+                'unread_count': 3,
+              },
+            ],
+          },
+        }),
+      );
+
+      final channels = await remote.listChannels(workspaceId: 'workspace-1');
+      final byId = {for (final channel in channels) channel.id: channel};
+
+      expect(byId['orders']!.privateSessionMode, isTrue);
+      expect(byId['orders']!.unreadCount, 0);
+      expect(byId['orders']!.isUnread, isFalse);
+      expect(byId['team']!.unreadCount, 3);
+    },
+  );
 }
 
 void _includedAttachmentTests() {

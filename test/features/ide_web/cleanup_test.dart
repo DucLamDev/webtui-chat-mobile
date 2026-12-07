@@ -225,6 +225,15 @@ void main() {
       },
     );
 
+    test('kết nối lại đúng máy chủ đang lưu: dọn phiên chat, GIỮ dữ liệu '
+        'VPSTTT IDE (không bắt đăng nhập lại mật khẩu + 2FA)', () async {
+      await repository().resetForServerSwitch(sameInstance: true);
+      expect(cleared, 0);
+      expect(store.values[SecureStoreKey.ideWebDevice], 'giữ');
+      await repository().resetForServerSwitch();
+      expect(cleared, 1);
+    });
+
     test('WebView dọn sau cùng, bước trước lỗi vẫn dọn', () async {
       for (final reset in <Future<void> Function(LocalSessionStateRepository)>[
         (r) => r.resetForServerSwitch(),

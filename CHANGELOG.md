@@ -3,7 +3,7 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
-## 1.78.0 · 05/12/2026
+## 1.79.0 · 07/12/2026
 ### Tin nhắn kiểu Zalo / Telegram: vạch tin chưa đọc, nhắc tên có @All, xem trước liên kết, chọn nhiều tin, xoá ở phía mình
 - **Tin chưa đọc**: mở phòng chat tại vạch "Tin nhắn chưa đọc" đặt trước tin chưa đọc đầu tiên. Nút nổi "↓" về tin mới
   nhất (kèm số tin mới), nút "@" nhảy lần lượt tới các tin nhắc tên mình chưa xem. Đang đọc tin cũ thì tin mới tới không
@@ -22,6 +22,66 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   hành bản app này.
 - Thêm test: vạch chưa đọc và nút nhảy, ghép trang tin khi đang ở giữa hội thoại, realtime không chèn lại tin đã ẩn, gợi
   ý @All, tô tên được nhắc, thẻ xem trước và nút ×, chọn nhiều, xoá ở phía mình + Hoàn tác, bộ nhớ đệm khi đổi tài khoản.
+
+## 1.78.4 · 07/12/2026
+### Màn Nghiệp vụ: ô Members hiện đúng số thành viên (trước đây luôn 0)
+- App đọc khoá `members` mà máy chủ không gửi, nên ô Members trong dải số đầu màn Nghiệp vụ luôn hiện 0. Nay app đọc
+  `active_members` (thành viên đang hoạt động, cùng số "tổng" của trang quản trị); máy chủ thiếu trường này thì lấy
+  `members_total`.
+- Hai ô Channels / Messages: máy chủ chat (PR #150) đổi cách đếm cho khớp trang quản trị. Channels không còn tính chat
+  1-1 và phiên riêng với bot. Messages không còn tính nhật ký cuộc gọi, tin bot thông báo, tin kênh nghiệp vụ không ai
+  mở xem được. App giữ nguyên cách đọc hai ô này, số đúng ngay khi máy chủ cập nhật.
+
+## 1.78.3 · 07/12/2026
+### Tab Tin nhắn không còn hiện số chưa đọc "ma" của kênh Đơn hàng / Gia hạn
+- Kênh nghiệp vụ phiên riêng (Đơn hàng, Gia hạn...) bấm vào là mở phiên làm việc riêng của mỗi người, nên tin cũ trong
+  kênh gốc không xem hay đánh dấu đã đọc được. Máy chủ vẫn đếm các tin đó: số đỏ ở tab Tin nhắn hiện 60 trong khi danh
+  sách không có hội thoại nào chưa đọc, và số không bao giờ mất.
+- App nay coi số chưa đọc của các kênh gốc này là 0 ở cả ba chỗ: khi tải danh sách từ máy chủ, khi đọc lại bộ nhớ đệm
+  của bản app cũ và khi có tin mới tức thời. Số đỏ, chip "Chưa đọc" và tab Nghiệp vụ đều theo đó. Nhóm thường, chat 1-1
+  và bot thông báo đếm như cũ. Phía máy chủ sửa cùng lỗi ở PR riêng của kho máy chủ chat.
+
+## 1.78.2 · 07/12/2026
+### VPSTTT IDE: đăng nhập nhanh không còn đơ máy, iPhone ra nền ngắn không phải Face ID lại, mỗi máy một khoá
+- Android: tạo, nạp, ký và xoá khoá Face ID / vân tay của IDE nay chạy ở luồng nền thay vì luồng giao diện. Trước đây
+  trên máy có chip bảo mật riêng (StrongBox), mỗi bước có thể mất vài giây làm màn hình đứng hoặc tối lúc hộp vân tay
+  mở. App ghi thời gian từng bước vào nhật ký máy (thẻ `VpstttIdeKey`, không ghi tên khoá hay dữ liệu) để đo trên máy
+  thật. Mã lỗi trả về trang IDE giữ nguyên.
+- iPhone: ra màn hình chính lúc đang mở VPSTTT IDE thì app xin iOS chạy thêm (thường khoảng 30 giây) để kết nối IDE
+  chưa đứt. Máy chủ IDE đóng phiên 15 giây sau khi kết nối cuối đóng, nên trước đây chỉ rời app vài giây là quay lại
+  phải Face ID / đăng nhập lại. Hết giờ iOS cho, quay lại app hoặc đóng trang IDE thì app trả lại ngay. Cần thử trên
+  iPhone thật.
+- Mỗi máy chỉ giữ một khoá đăng nhập nhanh cho mỗi tài khoản: bật đăng nhập nhanh lại (khoá mới tạo xong) thì app xoá
+  các khoá Face ID / vân tay cũ trong máy. Trước đây khoá cũ còn lại, trang IDE lần lượt thử từng khoá đã bị máy chủ
+  thu hồi nên hiện nhiều lần thẻ "đăng nhập lại". Khoá cũ xoá hỏng thì lần bật sau xoá tiếp.
+
+## 1.78.1 · 05/12/2026
+### Sửa CI đỏ sau bản 1.78.0 (định dạng mã test)
+- Hai tệp test phần VPSTTT IDE chưa đúng định dạng `dart format` của bản Flutter CI dùng (3.44.9), nên bước kiểm mã
+  trên nhánh chính báo đỏ và chưa dựng được bản cài mới. Chỉ định dạng lại, không đổi nội dung bài kiểm.
+
+## 1.78.0 · 05/12/2026
+### VPSTTT IDE: lỗi tạm thời không còn bắt đăng nhập lại bằng mật khẩu + mã 2 lớp
+- Trước đây nhiều lỗi chỉ thoáng qua vẫn làm app xoá phiên IDE trong máy, người dùng phải gõ lại mật khẩu và mã 2 lớp:
+  phiên mở IDE hết hạn, máy chủ chat chập chờn khi kiểm công tắc tắt IDE, máy chủ trả lỗi 403 chung chung, Face ID quét
+  hỏng vài lần, mở app lúc mất mạng rồi nối lại đúng máy chủ cũ.
+- Nay app chỉ xoá phiên IDE khi thật sự mất quyền: đăng xuất, đổi tài khoản, đổi sang máy chủ khác, máy chủ báo rõ tài
+  khoản không còn được dùng IDE, hoặc khoá Face ID trong máy đã hỏng hẳn.
+- Face ID quét hỏng: app báo "Phiên IDE vẫn giữ nguyên, thử lại nhé" thay vì tự xoá khoá. Có thêm nút **Đăng nhập lại
+  bằng mật khẩu** (hỏi xác nhận trước) cho ai muốn chủ động làm lại.
+- Phần máy:
+  - Android: lỗi đọc thông tin khoá trong chốc lát được báo là "tạm thời", không còn bị coi là khoá hỏng.
+  - iPhone: máy không đọc được trạng thái Face ID, máy vừa khởi động lại chưa mở khoá, hoặc vừa lên iOS 18 không còn
+    làm khoá bị coi là hỏng / bị xoá.
+
+## 1.77.2 · 05/12/2026
+### VPSTTT IDE: app nằm nền lâu rồi mở lại không còn bắt đăng nhập lại
+- Trước đây, khi điện thoại tự tắt trang IDE để lấy bộ nhớ (hay gặp khi app nằm nền qua đêm) hoặc trang không tải lại
+  được, app coi như phiên đã hết hạn và xoá sạch phiên IDE trên máy, nên người dùng phải đăng nhập lại mật khẩu + mã 2
+  lớp.
+- Nay app giữ nguyên phiên IDE và tự mở lại trang: đang xem thì mở lại ngay, app đang ở nền thì mở lại khi quay vào. Nếu
+  trang lại bị tắt ngay trong vòng 1 phút, app thôi tự mở và hiện nút "Thử lại". Phiên hết hạn thật vẫn đăng nhập lại như
+  trước.
 
 ## 1.77.1 · 05/12/2026
 ### VPSTTT IDE: quét Face ID / vân tay trục trặc một lần không còn làm mất phiên IDE

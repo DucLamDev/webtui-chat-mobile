@@ -196,25 +196,94 @@ void main() {
       },
     );
 
-    test('key_invalid được nhớ; xoay khoá: tạo mới rồi xoá cũ', () async {
-      final old = await create(IdeWebKeyPurpose.biometric);
-      chip.signError = 'key_invalid';
-      Future<String> sign() => keys.sign(
-        owner: testOwner,
-        keyId: old.keyId,
-        origin: testOrigin,
-        challenge: testChallenge,
-      );
-      await expectLater(sign(), keyError('key_invalid'));
-      chip.signError = null;
-      await expectLater(sign(), keyError('key_invalid'));
-      expect((await keys.status(testOwner)).single.usable, isFalse);
-      expect(await keys.hint(testOwner, IdeWebKeyPurpose.biometric), isNull);
-      final fresh = await create(IdeWebKeyPurpose.biometric);
-      await keys.delete(testOwner, old.keyId);
-      final status = await keys.status(testOwner);
-      expect(status.single.key.keyId, fresh.keyId);
-      expect(status.single.usable, isTrue);
+    test(
+      'key_invalid được nhớ; xoay khoá: tạo mới thì khoá cũ tự xoá',
+      () async {
+        final old = await create(IdeWebKeyPurpose.biometric);
+        chip.signError = 'key_invalid';
+        Future<String> sign() => keys.sign(
+          owner: testOwner,
+          keyId: old.keyId,
+          origin: testOrigin,
+          challenge: testChallenge,
+        );
+        await expectLater(sign(), keyError('key_invalid'));
+        chip.signError = null;
+        await expectLater(sign(), keyError('key_invalid'));
+        expect((await keys.status(testOwner)).single.usable, isFalse);
+        expect(await keys.hint(testOwner, IdeWebKeyPurpose.biometric), isNull);
+        final fresh = await create(IdeWebKeyPurpose.biometric);
+        // Khoá cũ đã tự xoá khi bật khoá mới: trang xoá nữa thì nhận key_missing
+        // (trang IDE bỏ qua lỗi này khi tự dọn khoá).
+        await expectLater(
+          keys.delete(testOwner, old.keyId),
+          keyError('key_missing'),
+        );
+        final status = await keys.status(testOwner);
+        expect(status.single.key.keyId, fresh.keyId);
+        expect(status.single.usable, isTrue);
+        expect(chip.keys.keys.single, endsWith(fresh.keyId));
+      },
+    );
+
+    test('mỗi máy một khoá sinh trắc: bật khoá mới thì xoá khoá cũ', () async {
+      final first = await create(IdeWebKeyPurpose.biometric);
+      final possession = await create();
+      final second = await create(IdeWebKeyPurpose.biometric);
+      final ids = [for (final s in await keys.status(testOwner)) s.key.keyId];
+      expect(ids, unorderedEquals([possession.keyId, second.keyId]));
+      expect(chip.keys, hasLength(2));
+      expect(chip.deleted.single, endsWith(first.keyId));
+      expect(chip.keys.keys.any((a) => a.endsWith(first.keyId)), isFalse);
+    });
+
+    test(
+      'xoá khoá cũ hỏng: khoá mới vẫn dùng được, lần sau xoá tiếp',
+      () async {
+        final first = await create(IdeWebKeyPurpose.biometric);
+        chip.deleteFails = true;
+        final second = await create(IdeWebKeyPurpose.biometric);
+        expect(await keys.status(testOwner), hasLength(2));
+        chip.deleteFails = false;
+        final third = await create(IdeWebKeyPurpose.biometric);
+        final status = await keys.status(testOwner);
+        expect(status.single.key.keyId, third.keyId);
+        expect(chip.keys.keys.single, endsWith(third.keyId));
+        expect(
+          chip.deleted.where(
+            (a) => a.endsWith(first.keyId) || a.endsWith(second.keyId),
+          ),
+          hasLength(2),
+        );
+      },
+    );
+
+    test('kho lỗi lúc xoá khoá cũ: khoá mới vẫn trả về, dùng được', () async {
+      final first = await create(IdeWebKeyPurpose.biometric);
+      // Chỉ hỏng lần ghi bỏ khoá cũ (bản ghi không còn khoá đầu).
+      store.rejectWrite = (record) =>
+          record.keys.length > 1 &&
+          !record.keys.any((k) => k.keyId == first.keyId);
+      final second = await create(IdeWebKeyPurpose.biometric);
+      store.rejectWrite = null;
+      final ids = [for (final s in await keys.status(testOwner)) s.key.keyId];
+      expect(ids, contains(second.keyId));
+      expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
+      expect(chip.armed.single, endsWith(second.keyId));
+    });
+
+    test('khoá sinh trắc đang chờ quét không bị lượt bật khác xoá', () async {
+      final gate = chip.createGate = Completer<void>();
+      final first = create(IdeWebKeyPurpose.biometric);
+      await settle();
+      chip.createGate = null;
+      final second = await create(IdeWebKeyPurpose.biometric);
+      expect(chip.deleted, isEmpty);
+      // Lượt đầu xong sau cùng: khoá của nó là khoá mới nhất, xoá khoá lượt hai.
+      gate.complete();
+      final kept = await first;
+      expect(chip.deleted.single, endsWith(second.keyId));
+      expect((await keys.status(testOwner)).single.key.keyId, kept.keyId);
     });
 
     test('khoá tạo dở của lần trước bị dọn, không chiếm chỗ', () async {
@@ -268,7 +337,9 @@ void main() {
 
       test('dùng khoá sinh trắc mới nhất của đúng người', () async {
         final old = await create(b);
+        chip.deleteFails = true; // giữ khoá cũ như dữ liệu của bản app trước
         final newest = await create(b);
+        chip.deleteFails = false;
         await create();
         expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
         expect(chip.armed, [aliasOf(newest.keyId)]);
@@ -278,7 +349,9 @@ void main() {
 
       test('khoá hỏng: đánh dấu hỏng, lần sau dùng khoá khác', () async {
         final old = await create(b);
+        chip.deleteFails = true; // giữ khoá cũ như dữ liệu của bản app trước
         final newest = await create(b);
+        chip.deleteFails = false;
         chip.armResult = IdeWebArmResult.keyInvalid;
         expect(
           await keys.armForEntry(testOwner, 'r'),
@@ -331,6 +404,23 @@ void main() {
             IdeWebArmResult.keyInvalid,
           );
           expect(chip.armed, isEmpty);
+        },
+      );
+
+      test(
+        'đang quét thì khoá bị khoá mới thay: thử khoá mới, không báo hỏng',
+        () async {
+          await create(b);
+          final gate = chip.armGate = Completer<void>();
+          final result = keys.armForEntry(testOwner, 'r');
+          await settle();
+          final fresh = await create(b);
+          chip.armGate = null;
+          gate.complete();
+          expect(await result, IdeWebArmResult.ok);
+          expect(chip.armed, hasLength(2));
+          expect(chip.armed.last, aliasOf(fresh.keyId));
+          expect((await keys.status(testOwner)).single.key.invalid, isFalse);
         },
       );
 
@@ -415,35 +505,44 @@ void main() {
       expect(args['alias'], 'a');
     });
 
-    test(
-      'biometricState: đọc đúng kênh mới, thiếu / lỗi thì coi như không có',
-      () async {
-        List<bool> flags(IdeWebBiometricState s) => [
-          s.available,
-          s.enrolled,
-          s.strong,
-        ];
-        Object? answer;
-        messenger
-          ..setMockMethodCallHandler(channel, (call) async {
-            expect(call.method, 'biometricState');
-            return answer;
-          })
-          // Kênh cũ tính cả sinh trắc yếu: không được hỏi.
-          ..setMockMethodCallHandler(biometric, (call) async => true);
-        answer = {'available': true, 'enrolled': false, 'strong': true};
-        expect(flags(await chip.biometricState()), [true, false, true]);
-        answer = null;
-        expect(flags(await chip.biometricState()), [false, false, false]);
-        messenger.setMockMethodCallHandler(
-          channel,
-          (_) async => throw PlatformException(code: 'failed'),
-        );
-        expect(flags(await chip.biometricState()), [false, false, false]);
-        messenger.setMockMethodCallHandler(channel, null);
-        expect(flags(await chip.biometricState()), [false, false, false]);
-      },
-    );
+    test('biometricState: đọc đúng kênh mới, thiếu thì coi như không có, lỗi '
+        'đọc thì báo failed', () async {
+      List<bool> flags(IdeWebBiometricState s) => [
+        s.available,
+        s.enrolled,
+        s.strong,
+      ];
+      Object? answer;
+      messenger
+        ..setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'biometricState');
+          return answer;
+        })
+        // Kênh cũ tính cả sinh trắc yếu: không được hỏi.
+        ..setMockMethodCallHandler(biometric, (call) async => true);
+      answer = {'available': true, 'enrolled': false, 'strong': true};
+      expect(flags(await chip.biometricState()), [true, false, true]);
+      answer = null;
+      expect(flags(await chip.biometricState()), [false, false, false]);
+      messenger.setMockMethodCallHandler(
+        channel,
+        (_) async => throw PlatformException(code: 'failed'),
+      );
+      // Lỗi đọc chốc lát không được thành "máy không có sinh trắc" (trang IDE
+      // sẽ bỏ Face ID, về form mật khẩu).
+      await expectLater(
+        chip.biometricState(),
+        throwsA(
+          isA<IdeWebKeyException>().having((e) => e.code, 'code', 'failed'),
+        ),
+      );
+      await expectLater(
+        chip.isUsable(IdeWebKeyPurpose.biometric, 'a'),
+        throwsA(isA<IdeWebKeyException>()),
+      );
+      messenger.setMockMethodCallHandler(channel, null);
+      expect(flags(await chip.biometricState()), [false, false, false]);
+    });
 
     test('biometric dùng kênh sẵn có, đổi base64 sang base64url', () async {
       final order = <String>[];

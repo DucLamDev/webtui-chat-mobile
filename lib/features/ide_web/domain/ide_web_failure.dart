@@ -42,6 +42,11 @@ IdeWebFailureKind ideWebFailureKindOf(Failure failure) {
   };
 }
 
+/// `true` chỉ khi máy chủ chat báo rõ người này không còn được dùng IDE
+/// (`IDE_WEB_NOT_ALLOWED`): lúc đó mới được xoá dữ liệu trang IDE trên máy.
+bool ideWebFailureIsRevocation(Failure failure) =>
+    failure.code?.trim().toUpperCase() == 'IDE_WEB_NOT_ALLOWED';
+
 /// Trả lời của cổng `ide.<chat>` cho khung chính; `null` = không phải lỗi.
 IdeWebFailureKind? ideWebFailureKindOfGate(int status, String? gateHeader) {
   switch (gateHeader?.trim().toLowerCase()) {

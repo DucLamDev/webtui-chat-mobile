@@ -21,14 +21,15 @@ String ideConfirmReason() =>
 ///    qua chính khoá đó (không nhận mã mở máy); lần ký đầu của trang ngay sau
 ///    đó không hỏi lại;
 ///  - chưa có khoá: hỏi như cũ (sinh trắc hoặc mã mở máy);
-///  - khoá hỏng thật (đã thêm / xoá vân tay, khuôn mặt): xoá phiên IDE trên
-///    máy rồi mới cho dùng mã mở máy, để mã mở máy chỉ dẫn tới trang đăng nhập
-///    mật khẩu + 2FA, không vào thẳng phiên cũ. Xoá không xong thì không cho qua;
+///  - khoá hỏng thật (máy báo đã thêm / xoá vân tay, khuôn mặt): xoá phiên IDE
+///    trên máy rồi mới cho dùng mã mở máy, để mã mở máy chỉ dẫn tới trang đăng
+///    nhập mật khẩu + 2FA, không vào thẳng phiên cũ. Xoá không xong thì không
+///    cho qua;
 ///  - quét không được vì trục trặc (nhận mặt hỏng, Face ID khoá tạm, máy lỗi,
-///    đọc kho khoá lỗi): lần đầu giữ nguyên phiên, báo thử lại; hỏng lần nữa
-///    trong [failureWindow] thì mới xử như khoá hỏng (lối thoát khi sinh trắc
-///    bị khoá lâu). Trước đây hỏng một lần là mất phiên, người dùng phải đăng
-///    nhập lại bằng mật khẩu + 2FA.
+///    đọc kho khoá lỗi): KHÔNG BAO GIỜ tự xoá phiên, hỏng bao nhiêu lần cũng
+///    vậy. Màn báo [DeviceConfirmResult.biometricFailed]: thử lại, hoặc người
+///    dùng tự chọn [fallback] (xoá phiên rồi đăng nhập lại bằng mật khẩu). Trước
+///    đây hỏng hai lần trong 10 phút là mất phiên.
 final class IdeOwnerGate {
   IdeOwnerGate({
     required IdeDeviceConfirmer plain,
@@ -36,51 +37,28 @@ final class IdeOwnerGate {
     required Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason)
     arm,
     required Future<bool> Function() resetWebSession,
-    DateTime Function()? clock,
-    this.failureWindow = const Duration(minutes: 10),
   }) : _plain = plain,
        _owner = owner,
        _arm = arm,
-       _reset = resetWebSession,
-       _clock = clock ?? DateTime.now;
+       _reset = resetWebSession;
 
   final IdeDeviceConfirmer _plain;
   final Future<IdeWebOwner?> Function() _owner;
   final Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason) _arm;
   final Future<bool> Function() _reset;
-  final DateTime Function() _clock;
-
-  /// Hai lần quét trục trặc cách nhau không quá khoảng này mới tính là liền nhau.
-  final Duration failureWindow;
-
-  /// Lúc quét trục trặc gần nhất mà chưa có lần nào thành sau đó.
-  DateTime? _lastFailure;
 
   Future<DeviceConfirmResult> confirm(String reason) async {
     IdeWebArmResult armed;
     try {
       final owner = await _owner();
-      // Không đọc được người đang đăng nhập: không biết có khoá hay không.
+      // Không đọc được người đang đăng nhập: không biết có khoá hay không, nên
+      // không mời mã mở máy. Như quét trục trặc: thử lại hoặc tự chọn [fallback].
       armed = owner == null
           ? IdeWebArmResult.failed
           : await _arm(owner, reason);
     } on Object {
       armed = IdeWebArmResult.failed;
     }
-    final now = _clock();
-    if (armed == IdeWebArmResult.failed) {
-      final last = _lastFailure;
-      final inARow =
-          last != null &&
-          !now.isBefore(last) &&
-          now.difference(last) <= failureWindow;
-      if (!inARow) {
-        // Giữ phiên: màn IDE hiện "Thử lại", không mời mã mở máy.
-        _lastFailure = now;
-        return DeviceConfirmResult.unavailable;
-      }
-    }
-    _lastFailure = null;
     switch (armed) {
       case IdeWebArmResult.ok:
         return DeviceConfirmResult.ok;
@@ -88,20 +66,32 @@ final class IdeOwnerGate {
         return DeviceConfirmResult.cancelled;
       case IdeWebArmResult.noKey:
         return _plain(reason);
-      case IdeWebArmResult.keyInvalid || IdeWebArmResult.failed:
-        bool cleared;
-        try {
-          cleared = await _reset();
-        } on Object {
-          cleared = false;
-        }
-        if (!cleared) return DeviceConfirmResult.unavailable;
-        return _plain(reason);
+      case IdeWebArmResult.failed:
+        return DeviceConfirmResult.biometricFailed;
+      case IdeWebArmResult.keyInvalid:
+        return _resetThenPlain(reason);
     }
+  }
+
+  /// Người dùng tự chọn "Đăng nhập lại bằng mật khẩu" sau khi quét trục trặc:
+  /// xoá phiên IDE trên máy rồi mới hỏi mã mở máy; trang IDE sau đó là trang
+  /// đăng nhập mật khẩu + 2FA.
+  Future<DeviceConfirmResult> fallback(String reason) =>
+      _resetThenPlain(reason);
+
+  Future<DeviceConfirmResult> _resetThenPlain(String reason) async {
+    bool cleared;
+    try {
+      cleared = await _reset();
+    } on Object {
+      cleared = false;
+    }
+    if (!cleared) return DeviceConfirmResult.resetFailed;
+    return _plain(reason);
   }
 }
 
-final ideDeviceConfirmerProvider = Provider<IdeDeviceConfirmer>((ref) {
+final ideOwnerGateProvider = Provider<IdeOwnerGate>((ref) {
   final service = ref.watch(biometricAuthServiceProvider);
   return IdeOwnerGate(
     plain: (reason) => service.confirmDevice(reason: reason),
@@ -110,8 +100,17 @@ final ideDeviceConfirmerProvider = Provider<IdeDeviceConfirmer>((ref) {
     arm: (owner, reason) =>
         ref.read(ideWebDeviceKeysProvider).armForEntry(owner, reason),
     resetWebSession: () => ref.read(ideWebSessionCleanerProvider).clearAll(),
-  ).confirm;
+  );
 });
+
+final ideDeviceConfirmerProvider = Provider<IdeDeviceConfirmer>(
+  (ref) => ref.watch(ideOwnerGateProvider).confirm,
+);
+
+/// Lối "Đăng nhập lại bằng mật khẩu": xoá phiên IDE trên máy rồi hỏi chủ máy.
+final ideDeviceFallbackProvider = Provider<IdeDeviceConfirmer>(
+  (ref) => ref.watch(ideOwnerGateProvider).fallback,
+);
 
 /// Loại sinh trắc của máy, để nút trên lớp khoá hiện Face ID / vân tay.
 final ideDeviceBiometryProvider = FutureProvider<DeviceBiometry>(
@@ -246,7 +245,10 @@ final ideEntryConfirmProvider = Provider<Future<bool> Function()>((ref) {
         return true;
       case DeviceConfirmResult.cancelled:
         return false;
-      case DeviceConfirmResult.noLock || DeviceConfirmResult.unavailable:
+      case DeviceConfirmResult.noLock ||
+          DeviceConfirmResult.unavailable ||
+          DeviceConfirmResult.biometricFailed ||
+          DeviceConfirmResult.resetFailed:
         confirmation.noteEntryFailure(result);
         return true;
     }

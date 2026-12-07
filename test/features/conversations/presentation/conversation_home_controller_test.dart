@@ -365,6 +365,44 @@ void main() {
     expect(controller.state.channels.single.unreadCount, 1);
   });
 
+  test('kênh gốc phiên riêng: tin realtime không cộng chưa đọc', () async {
+    // Bấm kênh này là mở phiên riêng (kênh khác): tin trong kênh gốc không
+    // đánh dấu đã đọc được nên không được cộng vào số đỏ tab Tin nhắn.
+    final repository = _FakeConversationRepository(
+      channels: [
+        _summary(
+          id: 'orders',
+          channelId: 'orders',
+          kind: ConversationKind.channel,
+          isAutomation: true,
+          privateSessionMode: true,
+          slug: 'orders',
+        ),
+        _summary(id: 'g', channelId: 'g', kind: ConversationKind.channel),
+      ],
+    );
+    final realtime = _FakeRealtimeRepository();
+    final controller = _controller(
+      repository,
+      realtime: realtime,
+      automationEnabled: true,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    realtime.emitMessage('orders', id: 'm-1');
+    realtime.emitMessage('orders', id: 'm-2');
+    realtime.emitMessage('g', id: 'm-3');
+    await Future<void>.delayed(Duration.zero);
+
+    int unread(String channelId) => controller.state.channels
+        .firstWhere((item) => item.channelId == channelId)
+        .unreadCount;
+    expect(unread('orders'), 0);
+    expect(unread('g'), 1);
+    expect(controller.state.unreadBadgeCount(), 1);
+  });
+
   test(
     'dòng phụ chat 1-1: tin bí mật không lộ nội dung, tin rỗng giữ dòng cũ',
     () async {
@@ -801,6 +839,7 @@ ConversationSummary _summary({
   MembershipStatus membership = MembershipStatus.active,
   int unread = 0,
   bool isAutomation = false,
+  bool privateSessionMode = false,
   String? slug,
   DateTime? updatedAt,
 }) {
@@ -818,6 +857,7 @@ ConversationSummary _summary({
         : ChannelVisibility.public,
     membershipStatus: membership,
     isAutomation: isAutomation,
+    privateSessionMode: privateSessionMode,
     slug: slug,
   );
 }

@@ -23,6 +23,7 @@ final class IdeWebViewSession {
     required Future<bool> Function(Uri uri) openExternal,
     required void Function(Uri uri) onAuthFlow,
     required void Function(IdeWebFailureKind kind) onFailed,
+    required void Function() onPageGone,
     required IdeWebScreenStatus Function() status,
   }) : _dispatcher = dispatcher,
        _prompter = prompter,
@@ -31,6 +32,7 @@ final class IdeWebViewSession {
        _openExternal = openExternal,
        _onAuthFlow = onAuthFlow,
        _onFailed = onFailed,
+       _onPageGone = onPageGone,
        _status = status;
 
   final IdeWebView view;
@@ -42,6 +44,9 @@ final class IdeWebViewSession {
   final Future<bool> Function(Uri uri) _openExternal;
   final void Function(Uri uri) _onAuthFlow;
   final void Function(IdeWebFailureKind kind) _onFailed;
+
+  /// Tiến trình trang chết / WebView hỏng: không phải phiên hết hạn.
+  final void Function() _onPageGone;
   final IdeWebScreenStatus Function() _status;
 
   StreamSubscription<IdeWebViewEvent>? _events;
@@ -78,7 +83,7 @@ final class IdeWebViewSession {
       case IdeWebPageFailed(:final kind):
         _onFailed(kind);
       case IdeWebRenderGone():
-        _onFailed(IdeWebFailureKind.expired);
+        _onPageGone();
       case IdeWebCaptureChanged(:final active, :final any):
         mic.onCaptureChanged(active: active, any: any);
       case IdeWebBridgeMessage():
@@ -171,7 +176,8 @@ final class IdeWebViewSession {
       try {
         await mic.resume();
       } on Object {
-        _onFailed(IdeWebFailureKind.expired);
+        // Không tải lại được trang sau khi tạm che: WebView đã hỏng.
+        _onPageGone();
       }
     }
   }

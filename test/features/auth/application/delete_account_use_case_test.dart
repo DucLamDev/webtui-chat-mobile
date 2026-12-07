@@ -225,7 +225,7 @@ final class _FakeSessionStateRepository implements SessionStateRepository {
   }
 
   @override
-  Future<void> resetForServerSwitch() async {}
+  Future<void> resetForServerSwitch({bool sameInstance = false}) async {}
 }
 
 final class _FakeTokenRepository implements AuthTokenRepository {
