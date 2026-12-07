@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.78.3 · 07/12/2026
+### Màn Nghiệp vụ: ô Members hiện đúng số thành viên (trước đây luôn 0)
+- App đọc khoá `members` mà máy chủ không gửi, nên ô Members trong dải số đầu màn Nghiệp vụ luôn hiện 0. Nay app đọc
+  `active_members` (thành viên đang hoạt động, cùng số "tổng" của trang quản trị); máy chủ thiếu trường này thì lấy
+  `members_total`.
+- Hai ô Channels / Messages: máy chủ chat (PR #150) đổi cách đếm cho khớp trang quản trị. Channels không còn tính chat
+  1-1 và phiên riêng với bot. Messages không còn tính nhật ký cuộc gọi, tin bot thông báo, tin kênh nghiệp vụ không ai
+  mở xem được. App giữ nguyên cách đọc hai ô này, số đúng ngay khi máy chủ cập nhật.
+
 ## 1.78.2 · 07/12/2026
 ### VPSTTT IDE: đăng nhập nhanh không còn đơ máy, iPhone ra nền ngắn không phải Face ID lại, mỗi máy một khoá
 - Android: tạo, nạp, ký và xoá khoá Face ID / vân tay của IDE nay chạy ở luồng nền thay vì luồng giao diện. Trước đây
