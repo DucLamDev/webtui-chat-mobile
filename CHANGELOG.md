@@ -3,6 +3,17 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.81.1 · 07/12/2026
+### Sửa test làm hỏng bản dựng TestFlight; ghi bù thay đổi của 1.79.1
+- Test "huỷ lúc trang đang tải" kết thúc khi hẹn giờ 15 giây của màn chờ còn chạy (trang được giữ chạy ngầm để vào lại
+  nhanh, đúng thiết kế). Flutter 3.44.9 của máy dựng coi đó là lỗi nên dừng bản dựng tag `mobile-v1.0.28`. Test nay chờ
+  hẹn giờ hết rồi mới xong. App không đổi gì.
+- Ghi bù 1.79.1 (PR #142, mục nhật ký bị mất khi gộp tay):
+  - Khoá Face ID / vân tay cũ chỉ bị xoá khi khoá mới đã đăng nhập được. Trước đây bật lại hỏng giữa chừng (ví dụ gõ
+    sai mã 2 lớp) làm mất khoá cũ, phải đăng nhập lại bằng mật khẩu.
+  - Hộp hỏi tạo khoá giữ máy nói rõ "vào lại VPSTTT IDE trong 10 phút mà không phải quét Face ID" (Android: "vân tay /
+    khuôn mặt"), nút "Cho phép".
+
 ## 1.81.0 · 07/12/2026
 ### VPSTTT IDE: màn đang mở kiểu cửa sổ lệnh, chữ chạy như terminal
 - Màn chờ khi vào VPSTTT IDE đổi thành một cửa sổ lệnh tối: dòng lệnh `vpsttt ide open` tự gõ ra từng chữ, rồi các bước
