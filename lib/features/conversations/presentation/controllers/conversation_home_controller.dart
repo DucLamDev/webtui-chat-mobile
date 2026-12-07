@@ -551,7 +551,10 @@ final class ConversationHomeController
       final newer = at.isAfter(item.updatedAt);
       return item.copyWith(
         unreadCount: addUnread
-            ? (item.unreadCount + 1).clamp(0, _unreadCountCap).toInt()
+            ? channelUnreadCount(
+                (item.unreadCount + 1).clamp(0, _unreadCountCap).toInt(),
+                privateSessionMode: item.privateSessionMode,
+              )
             : null,
         updatedAt: newer ? at : null,
         lastMessageAt: newer ? at : null,

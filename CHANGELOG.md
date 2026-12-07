@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.78.3 · 07/12/2026
+### Tab Tin nhắn không còn hiện số chưa đọc "ma" của kênh Đơn hàng / Gia hạn
+- Kênh nghiệp vụ phiên riêng (Đơn hàng, Gia hạn...) bấm vào là mở phiên làm việc riêng của mỗi người, nên tin cũ trong
+  kênh gốc không xem hay đánh dấu đã đọc được. Máy chủ vẫn đếm các tin đó: số đỏ ở tab Tin nhắn hiện 60 trong khi danh
+  sách không có hội thoại nào chưa đọc, và số không bao giờ mất.
+- App nay coi số chưa đọc của các kênh gốc này là 0 ở cả ba chỗ: khi tải danh sách từ máy chủ, khi đọc lại bộ nhớ đệm
+  của bản app cũ và khi có tin mới tức thời. Số đỏ, chip "Chưa đọc" và tab Nghiệp vụ đều theo đó. Nhóm thường, chat 1-1
+  và bot thông báo đếm như cũ. Phía máy chủ sửa cùng lỗi ở PR riêng của kho máy chủ chat.
+
 ## 1.78.2 · 07/12/2026
 ### VPSTTT IDE: đăng nhập nhanh không còn đơ máy, iPhone ra nền ngắn không phải Face ID lại, mỗi máy một khoá
 - Android: tạo, nạp, ký và xoá khoá Face ID / vân tay của IDE nay chạy ở luồng nền thay vì luồng giao diện. Trước đây
