@@ -73,17 +73,7 @@ class IdeWebConfirmView extends StatelessWidget {
     return DecoratedBox(
       key: const Key('ide_web_confirm'),
       decoration: BoxDecoration(
-        color: c.background,
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.45),
-          radius: 1.1,
-          colors: [
-            glow.withValues(alpha: dark ? 0.22 : 0.14),
-            glow.withValues(alpha: dark ? 0.05 : 0.03),
-            c.background.withValues(alpha: 0),
-          ],
-          stops: const [0, 0.45, 1],
-        ),
+        gradient: ideWebGlow(glow, background: c.background, dark: dark),
       ),
       // Giới hạn bề ngang đặt ngoài phần cuộn: SliverFillRemaining đo chiều cao
       // nội dung theo bề ngang của nó, đặt bên trong thì đo sai (chữ to bị tràn).

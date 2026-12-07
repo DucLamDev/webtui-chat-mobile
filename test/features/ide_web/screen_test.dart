@@ -32,6 +32,7 @@ import 'package:webtui_chat/features/ide_web/domain/ide_web_launch.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_ports.dart';
 import 'package:webtui_chat/features/ide_web/presentation/screens/ide_web_screen.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_buttons.dart';
+import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_entering_view.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_floating_back.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_mic_chip.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_prompt_sheet.dart';
@@ -829,25 +830,28 @@ void main() {
     testWidgets('màn đang mở che trang tới khi trang tải xong rồi mờ đi', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
       final rig = _Rig()..autoShow = false;
       await rig.open(tester);
       // Trang đã gắn (đang tải) nhưng còn bị che, chưa có nút nổi.
       expect(_key('ide_web_view'), findsOneWidget);
       expect(_key('ide_web_loading'), findsOneWidget);
       expect(_key('ide_web_back'), findsNothing);
-      expect(find.text('Đang tải không gian làm việc…'), findsOneWidget);
-      double bar() => tester
-          .widget<LinearProgressIndicator>(_key('ide_web_loading_progress'))
-          .value!;
-      final before = bar();
+      // Chờ các dòng lệnh gõ xong tới bước tải trang.
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        find.bySemanticsLabel('Đang tải không gian làm việc…'),
+        findsOneWidget,
+      );
+      expect(_key('ide_web_loading_progress'), findsOneWidget);
       rig.view.add(const IdeWebPageProgress(60));
       await rig.pump(tester);
-      expect(bar(), greaterThan(before));
-      expect(bar(), closeTo(0.3 + 0.7 * 0.6, 0.01));
+      expect(find.text('60%'), findsOneWidget);
       // Tiến độ không lùi khi trang chuyển mã nhường chỗ cho trang thật.
       rig.view.add(const IdeWebPageProgress(10));
       await rig.pump(tester);
-      expect(bar(), closeTo(0.3 + 0.7 * 0.6, 0.01));
+      expect(find.text('60%'), findsOneWidget);
+      semantics.dispose();
       rig.view.add(const IdeWebPageShown());
       await rig.pump(tester);
       expect(_key('ide_web_loading'), findsNothing);
@@ -886,11 +890,38 @@ void main() {
       final rig = _Rig()..autoShow = false;
       await rig.open(tester);
       expect(_key('ide_web_loading'), findsOneWidget);
-      // Không còn khung hình nào chờ vẽ: vòng xoay không chạy.
+      // Không còn khung hình nào chờ vẽ: chữ không gõ dần, vòng chờ đứng.
       expect(tester.binding.hasScheduledFrame, isFalse);
       rig.view.add(const IdeWebPageShown());
       await tester.pump();
       expect(_key('ide_web_loading'), findsNothing);
+    });
+
+    testWidgets('màn đang mở: kết nối xong mới có dấu xong và thời gian', (
+      tester,
+    ) async {
+      Widget host(int? percent) => MaterialApp(
+        theme: WebTuiTheme.light(),
+        home: IdeWebEnteringView(onCancel: () {}, percent: percent),
+      );
+      await tester.pumpWidget(host(null));
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      // Chữ đã gõ hết nhưng máy chủ chưa trả lời: vẫn chờ, chưa báo xong.
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      expect(find.textContaining('giây'), findsNothing);
+      await tester.pumpWidget(host(0));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.textContaining('giây'), findsOneWidget);
+      expect(find.text('0%'), findsOneWidget);
+      // Các ô của thanh tiến độ có chiều cao thật (ô rỗng dễ bị cao 0).
+      final cell = find.descendant(
+        of: _key('ide_web_loading_progress'),
+        matching: find.byType(DecoratedBox),
+      );
+      expect(tester.getSize(cell.first).height, 10);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('đang giữ ngầm mà tính năng bị tắt: đóng trang, giữ cookie', (

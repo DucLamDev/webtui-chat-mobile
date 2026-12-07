@@ -3,6 +3,15 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.81.0 · 07/12/2026
+### VPSTTT IDE: màn đang mở kiểu cửa sổ lệnh, chữ chạy như terminal
+- Màn chờ khi vào VPSTTT IDE đổi thành một cửa sổ lệnh tối: dòng lệnh `vpsttt ide open` tự gõ ra từng chữ, rồi các bước
+  hiện lần lượt như máy đang chạy: "Kết nối máy chủ" (vòng chấm xoay, xong thì có dấu ✓ và thời gian thật đã mất), rồi
+  "Tải không gian làm việc" với thanh ô vuông chạy theo tiến độ tải trang thật và số phần trăm.
+- Bước kết nối chỉ báo xong khi máy chủ đã trả lời thật, không giả vờ xong trước.
+- Nền quầng sáng của màn này và lớp khoá Face ID làm mềm hơn (mờ dần nhiều nấc, nền đặc) để hai màn nối nhau liền mạch.
+- Máy bật giảm chuyển động: hiện đủ chữ ngay, không chạy hiệu ứng. Trình đọc màn hình chỉ đọc câu bước gọn.
+
 ## 1.80.0 · 07/12/2026
 ### VPSTTT IDE: màn đang mở mới có hiệu ứng tải, không còn màn trắng
 - Trước đây vào VPSTTT IDE thì app hiện ngay khung trang còn trống (màn trắng / đen) trong lúc trang tải. Nay app hiện

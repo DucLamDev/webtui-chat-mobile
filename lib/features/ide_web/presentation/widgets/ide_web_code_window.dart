@@ -4,6 +4,27 @@ import 'package:flutter/material.dart';
 
 import '../../../../design_system/tokens/webtui_colors.dart';
 
+/// Nền có quầng sáng của lớp khoá và màn đang mở (hai màn nối nhau nên cùng
+/// một nền). Màu đã trộn sẵn với [background] nên nền đặc: `gradient` của
+/// BoxDecoration bỏ qua `color`, quầng trong suốt sẽ để lộ thứ bên dưới thành
+/// một vòng tròn. Mờ dần qua nhiều nấc để mép quầng không thành vạch.
+RadialGradient ideWebGlow(
+  Color glow, {
+  required Color background,
+  required bool dark,
+}) {
+  final peak = dark ? 0.22 : 0.14;
+  return RadialGradient(
+    center: const Alignment(0, -0.45),
+    radius: 1.1,
+    colors: [
+      for (final share in const [1.0, 0.5, 0.22, 0.07, 0.0])
+        Color.alphaBlend(glow.withValues(alpha: peak * share), background),
+    ],
+    stops: const [0, 0.25, 0.5, 0.75, 1],
+  );
+}
+
 /// Màu của cửa sổ mã: luôn tối ở cả nền sáng và nền tối (như màn Terminal).
 abstract final class IdeWebInk {
   static const window = Color(0xFF1A2233);
