@@ -9,6 +9,7 @@ import '../../domain/entities/channel_file.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/collaboration_room.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/inbox_channel_rules.dart';
 import 'message_attachment_remote_data_source.dart';
 
 final class ConversationRemoteDataSource {
@@ -1352,6 +1353,10 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
   );
   final lastMessageBody = stringField(lastMessage, const ['body']).trim();
   final noticeBot = boolField(map, const ['notice_bot', 'noticeBot']);
+  final privateSessionMode = boolField(map, const [
+    'private_session_mode',
+    'privateSessionMode',
+  ]);
   // Nhóm (không phải chat 1-1 / bot thông báo): "Tên: nội dung" như Zalo.
   // Máy chủ cũ không trả tin cuối cho nhóm thì rơi về mô tả nhóm.
   final groupPreview =
@@ -1397,7 +1402,10 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     // Có thời điểm tin cuối thì xếp / hiện giờ theo tin cuối như chat 1-1.
     updatedAt:
         lastMessageAt ?? dateTimeField(map, const ['updated_at', 'updatedAt']),
-    unreadCount: intField(map, const ['unread_count', 'unreadCount']),
+    unreadCount: channelUnreadCount(
+      intField(map, const ['unread_count', 'unreadCount']),
+      privateSessionMode: privateSessionMode,
+    ),
     favorite: boolField(map, const ['is_favorite', 'favorite']),
     muted:
         stringField(map, const ['membership_status', 'membershipStatus']) ==
@@ -1410,10 +1418,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     canManage: boolField(map, const ['can_manage', 'canManage']),
     canLeave: boolField(map, const ['can_leave', 'canLeave']),
     canDelete: boolField(map, const ['can_delete', 'canDelete']),
-    privateSessionMode: boolField(map, const [
-      'private_session_mode',
-      'privateSessionMode',
-    ]),
+    privateSessionMode: privateSessionMode,
     isAutomation: boolField(map, const ['is_automation', 'isAutomation']),
     noticeBot: noticeBot,
     slug: nullableStringField(map, const ['slug']),

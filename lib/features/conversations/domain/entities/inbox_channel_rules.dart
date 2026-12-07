@@ -44,6 +44,16 @@ bool shouldShowChannelInInbox(
   return openChannelId != null && channel.channelId == openChannelId;
 }
 
+/// Số chưa đọc app dùng cho một kênh: kênh gốc phiên riêng của bot
+/// ([ConversationSummary.privateSessionMode], vd Đơn hàng, Gia hạn) luôn 0.
+/// Bấm kênh đó là mở phiên riêng của từng người (một kênh khác), tin cũ trong
+/// kênh gốc không xem / đánh dấu đã đọc được nên số của nó không bao giờ mất
+/// (lỗi 07/12: tab Tin nhắn hiện 60 mà không hội thoại nào chưa đọc). Máy chủ
+/// mới đã trả 0; app vẫn tự bỏ để máy chủ cũ, bộ nhớ đệm cũ và tin realtime
+/// không cộng lại.
+int channelUnreadCount(int count, {required bool privateSessionMode}) =>
+    privateSessionMode ? 0 : count;
+
 /// Gộp chat 1-1 và kênh cho Tin nhắn: bỏ trùng theo `channelId` (bản trong
 /// [directs] được giữ), lọc kênh theo [shouldShowChannelInInbox], rồi xếp theo
 /// [compareInboxConversations].
