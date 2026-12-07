@@ -359,7 +359,17 @@ CronJobSummary _cronJobFromMap(JsonMap map) {
 
 AdminStatsSummary _adminStatsFromMap(JsonMap map) {
   return AdminStatsSummary(
-    members: intField(map, const ['members', 'members_count', 'membersCount']),
+    // Máy chủ gửi `active_members` (thành viên đang hoạt động, cùng số "tổng" của trang quản trị), không có khoá
+    // `members`: trước đây ô Members vì thế luôn 0.
+    members: intField(map, const [
+      'active_members',
+      'members_total',
+      'members',
+      'members_count',
+      'membersCount',
+    ]),
+    // Máy chủ đếm cùng cách trang quản trị: channels = "Tổng số kênh" (không tính chat riêng), messages = tin trò
+    // chuyện (không tính nhật ký cuộc gọi, tin bot thông báo, tin kênh nghiệp vụ phiên riêng không ai mở xem được).
     channels: intField(map, const ['channels', 'channels_count']),
     messages: intField(map, const ['messages', 'messages_count']),
     files: intField(map, const ['files', 'files_count']),
