@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../design_system/tokens/webtui_colors.dart';
@@ -312,47 +313,82 @@ typedef _PromptView = ({
   bool destructive,
 });
 
+_Fact _chipFact() => (
+  icon: Icons.memory_rounded,
+  text: tr(
+    'Máy tạo một khoá nằm trong chip bảo mật, không ai lấy ra được.',
+    'Your phone creates a key inside its security chip. It cannot be taken out.',
+  ),
+);
+
+_Fact _erasedFact() => (
+  icon: Icons.person_off_rounded,
+  text: tr(
+    'Khoá tự xoá khi người khác đăng nhập trên máy này.',
+    'The key is erased when someone else signs in on this phone.',
+  ),
+);
+
+/// Khoá giữ máy: vào lại VPSTTT IDE không cần quét trong 10 phút, tính cố định
+/// từ lần quét sinh trắc gần nhất (máy chủ IDE giữ mốc; vào lại không gia hạn).
+/// Số 10 trùng với máy chủ IDE: đổi thì phải đổi cả hai bên.
+_PromptView _possessionView(String later) {
+  final ios = defaultTargetPlatform == TargetPlatform.iOS;
+  return (
+    title: ios
+        ? tr(
+            'Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét Face ID?',
+            'Re-enter VPSTTT IDE within 10 minutes without Face ID?',
+          )
+        : tr(
+            'Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét vân tay / khuôn mặt?',
+            'Re-enter VPSTTT IDE within 10 minutes without fingerprint or face unlock?',
+          ),
+    subject: null,
+    facts: [
+      (
+        icon: Icons.timer_outlined,
+        text: ios
+            ? tr(
+                'Tính từ lần quét Face ID gần nhất. Quá 10 phút thì quét lại.',
+                'Counted from your last Face ID scan. After 10 minutes you scan again.',
+              )
+            : tr(
+                'Tính từ lần quét vân tay / khuôn mặt gần nhất. Quá 10 phút thì quét lại.',
+                'Counted from your last fingerprint or face unlock. After 10 minutes you scan again.',
+              ),
+      ),
+      _chipFact(),
+      _erasedFact(),
+    ],
+    confirm: tr('Cho phép', 'Allow'),
+    decline: later,
+    destructive: false,
+  );
+}
+
 _PromptView _view(IdeWebPrompt prompt) {
   final later = tr('Để sau', 'Not now');
   final cancel = tr('Huỷ', 'Cancel');
   return switch (prompt) {
-    IdeWebCreateKeyPrompt(:final purpose) => (
+    IdeWebCreateKeyPrompt(purpose: IdeWebKeyPurpose.possession) =>
+      _possessionView(later),
+    IdeWebCreateKeyPrompt() => (
       title: tr(
         'Đăng ký điện thoại này với VPSTTT IDE?',
         'Register this phone with VPSTTT IDE?',
       ),
       subject: null,
       facts: [
+        _chipFact(),
         (
-          icon: Icons.memory_rounded,
+          icon: Icons.fingerprint_rounded,
           text: tr(
-            'Máy tạo một khoá nằm trong chip bảo mật, không ai lấy ra được.',
-            'Your phone creates a key inside its security chip. It cannot be taken out.',
+            'Mỗi lần dùng khoá phải xác nhận bằng vân tay hoặc khuôn mặt.',
+            'Each use needs your fingerprint or face.',
           ),
         ),
-        if (purpose == IdeWebKeyPurpose.biometric)
-          (
-            icon: Icons.fingerprint_rounded,
-            text: tr(
-              'Mỗi lần dùng khoá phải xác nhận bằng vân tay hoặc khuôn mặt.',
-              'Each use needs your fingerprint or face.',
-            ),
-          )
-        else
-          (
-            icon: Icons.verified_user_rounded,
-            text: tr(
-              'Lần sau VPSTTT IDE nhận ra điện thoại này.',
-              'VPSTTT IDE will recognize this phone next time.',
-            ),
-          ),
-        (
-          icon: Icons.person_off_rounded,
-          text: tr(
-            'Khoá tự xoá khi người khác đăng nhập trên máy này.',
-            'The key is erased when someone else signs in on this phone.',
-          ),
-        ),
+        _erasedFact(),
       ],
       confirm: tr('Đăng ký điện thoại', 'Register phone'),
       decline: later,
