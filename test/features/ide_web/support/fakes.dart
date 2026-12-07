@@ -474,6 +474,9 @@ final class FakeIdeWebView implements IdeWebView {
   bool supported = true;
   bool capture = false;
   bool canGoBack = false;
+
+  /// Trang báo tải xong ngay khi mở (tắt để xem / thử màn đang mở).
+  bool autoShow = true;
   Object? openError;
   Object? reloadError;
   Completer<void>? disposeGate;
@@ -498,6 +501,7 @@ final class FakeIdeWebView implements IdeWebView {
   Future<void> open(IdeWebEntry entry) async {
     log.add('open');
     if (openError != null) throw openError!;
+    if (autoShow) add(const IdeWebPageShown());
   }
 
   @override

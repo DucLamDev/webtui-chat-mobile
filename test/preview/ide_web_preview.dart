@@ -20,6 +20,7 @@ import 'package:webtui_chat/features/ide_web/application/ide_web_prompter.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_providers.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_session_cleaner.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_use_cases.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_view.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_device_key.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_host_policy.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_launch.dart';
@@ -57,6 +58,7 @@ final _scenes = <String, FakeIdeWebRepository Function()>{
       _repository(Success(testBrowserLaunch()))..launchGate = Completer<void>(),
   'Chờ trình duyệt': () => _repository(Success(testBrowserLaunch())),
   'Trang IDE': () => _repository(Success(testDirectLaunch())),
+  'Đang tải trang': () => _repository(Success(testDirectLaunch())),
   'Chưa kết nối được': () => _repository(failResult(FailureKind.network)),
   'Mở quá nhiều lần': () => _repository(failResult(FailureKind.rateLimited)),
   'Quản trị tắt': () =>
@@ -119,6 +121,7 @@ class _Menu extends StatelessWidget {
               _Scene(
                 repository: scene.value(),
                 supported: scene.key != 'WebView cũ',
+                pageLoading: scene.key == 'Đang tải trang',
                 owner: _owner(scene.key),
               ),
             ),
@@ -160,11 +163,15 @@ class _Scene extends StatelessWidget {
   const _Scene({
     required this.repository,
     required this.supported,
+    this.pageLoading = false,
     required this.owner,
   });
 
   final FakeIdeWebRepository repository;
   final bool supported;
+
+  /// Trang giả không báo tải xong, dừng ở 45%: xem màn đang mở lúc tải trang.
+  final bool pageLoading;
   final IdeDeviceConfirmer owner;
 
   @override
@@ -200,9 +207,18 @@ class _Scene extends StatelessWidget {
         ),
       ),
       ideWebBrowserProvider.overrideWithValue(FakeBrowser()),
-      ideWebViewFactoryProvider.overrideWithValue(
-        (_) => FakeIdeWebView()..supported = supported,
-      ),
+      ideWebViewFactoryProvider.overrideWithValue((_) {
+        final view = FakeIdeWebView()
+          ..supported = supported
+          ..autoShow = !pageLoading;
+        if (pageLoading) {
+          Timer(
+            const Duration(milliseconds: 300),
+            () => view.add(const IdeWebPageProgress(45)),
+          );
+        }
+        return view;
+      }),
       // Mỗi cảnh một bộ đếm riêng: luôn hỏi khi vào.
       ideDeviceConfirmationProvider.overrideWithValue(IdeDeviceConfirmation()),
       ideDeviceConfirmerProvider.overrideWithValue(owner),

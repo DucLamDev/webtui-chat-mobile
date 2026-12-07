@@ -24,6 +24,7 @@ import 'package:webtui_chat/features/ide_web/application/ide_web_rate_limiter.da
 import 'package:webtui_chat/features/ide_web/application/ide_web_session_cleaner.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_use_cases.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_view.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_view_session.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_device_key.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_failure.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_host_policy.dart';
@@ -82,6 +83,9 @@ final class _Rig {
 
   bool supported = true;
   bool viewThrows = false;
+
+  /// Trang giả báo tải xong ngay khi mở.
+  bool autoShow = true;
   late final markers = MemoryMarkerStore();
   late final cleaner = IdeWebSessionCleaner(data: data, markers: markers);
   late final ProviderContainer container = ProviderContainer(
@@ -134,7 +138,9 @@ final class _Rig {
       externalUrlLauncherProvider.overrideWithValue(launcher),
       ideWebViewFactoryProvider.overrideWithValue((_) {
         if (viewThrows) throw UnsupportedError('WebView');
-        final view = FakeIdeWebView()..supported = supported;
+        final view = FakeIdeWebView()
+          ..supported = supported
+          ..autoShow = autoShow;
         views.add(view);
         return view;
       }),
@@ -818,6 +824,73 @@ void main() {
       await rig.pump(tester);
       expect(find.byType(IdeWebScreen), findsNothing);
       expect(rig.view.log, isNot(contains('dispose')));
+    });
+
+    testWidgets('màn đang mở che trang tới khi trang tải xong rồi mờ đi', (
+      tester,
+    ) async {
+      final rig = _Rig()..autoShow = false;
+      await rig.open(tester);
+      // Trang đã gắn (đang tải) nhưng còn bị che, chưa có nút nổi.
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(_key('ide_web_loading'), findsOneWidget);
+      expect(_key('ide_web_back'), findsNothing);
+      expect(find.text('Đang tải không gian làm việc…'), findsOneWidget);
+      double bar() => tester
+          .widget<LinearProgressIndicator>(_key('ide_web_loading_progress'))
+          .value!;
+      final before = bar();
+      rig.view.add(const IdeWebPageProgress(60));
+      await rig.pump(tester);
+      expect(bar(), greaterThan(before));
+      expect(bar(), closeTo(0.3 + 0.7 * 0.6, 0.01));
+      // Tiến độ không lùi khi trang chuyển mã nhường chỗ cho trang thật.
+      rig.view.add(const IdeWebPageProgress(10));
+      await rig.pump(tester);
+      expect(bar(), closeTo(0.3 + 0.7 * 0.6, 0.01));
+      rig.view.add(const IdeWebPageShown());
+      await rig.pump(tester);
+      expect(_key('ide_web_loading'), findsNothing);
+      expect(_key('ide_web_back'), findsOneWidget);
+      expect(find.text('VPSTTT IDE'), findsNothing);
+    });
+
+    testWidgets('trang không báo tải xong: quá hạn vẫn bỏ màn đang mở', (
+      tester,
+    ) async {
+      final rig = _Rig()..autoShow = false;
+      await rig.open(tester);
+      expect(_key('ide_web_loading'), findsOneWidget);
+      await tester.pump(ideWebRevealTimeout);
+      await rig.pump(tester);
+      expect(_key('ide_web_loading'), findsNothing);
+      expect(_key('ide_web_back'), findsOneWidget);
+    });
+
+    testWidgets('huỷ lúc trang đang tải: về màn trước', (tester) async {
+      final rig = _Rig()..autoShow = false;
+      await rig.open(tester);
+      await tester.tap(_key('ide_web_cancel'));
+      await rig.pump(tester);
+      expect(find.byType(IdeWebScreen), findsNothing);
+    });
+
+    testWidgets('giảm chuyển động: màn đang mở đứng yên, vẫn bỏ được', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final rig = _Rig()..autoShow = false;
+      await rig.open(tester);
+      expect(_key('ide_web_loading'), findsOneWidget);
+      // Không còn khung hình nào chờ vẽ: vòng xoay không chạy.
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      rig.view.add(const IdeWebPageShown());
+      await tester.pump();
+      expect(_key('ide_web_loading'), findsNothing);
     });
 
     testWidgets('đang giữ ngầm mà tính năng bị tắt: đóng trang, giữ cookie', (
