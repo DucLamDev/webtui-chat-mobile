@@ -86,6 +86,15 @@ void main() {
       challenge: testChallenge,
       stillWanted: wanted ?? () => true,
     );
+    Future<String> signWith(String keyId) => keys.sign(
+      owner: testOwner,
+      keyId: keyId,
+      origin: testOrigin,
+      challenge: testChallenge,
+    );
+    Future<List<String>> keptIds() async => [
+      for (final s in await keys.status(testOwner)) s.key.keyId,
+    ];
 
     test('tạo, ký, xoá; alias đúng dạng hợp đồng native', () async {
       final key = await create();
@@ -197,7 +206,7 @@ void main() {
     );
 
     test(
-      'key_invalid được nhớ; xoay khoá: tạo mới thì khoá cũ tự xoá',
+      'key_invalid được nhớ; xoay khoá: khoá mới ký đăng nhập thì khoá cũ tự xoá',
       () async {
         final old = await create(IdeWebKeyPurpose.biometric);
         chip.signError = 'key_invalid';
@@ -213,8 +222,10 @@ void main() {
         expect((await keys.status(testOwner)).single.usable, isFalse);
         expect(await keys.hint(testOwner, IdeWebKeyPurpose.biometric), isNull);
         final fresh = await create(IdeWebKeyPurpose.biometric);
-        // Khoá cũ đã tự xoá khi bật khoá mới: trang xoá nữa thì nhận key_missing
-        // (trang IDE bỏ qua lỗi này khi tự dọn khoá).
+        expect(await keys.status(testOwner), hasLength(2));
+        await signWith(fresh.keyId);
+        // Khoá cũ đã tự xoá khi khoá mới ký đăng nhập: trang xoá nữa thì nhận
+        // key_missing (trang IDE bỏ qua lỗi này khi tự dọn khoá).
         await expectLater(
           keys.delete(testOwner, old.keyId),
           keyError('key_missing'),
@@ -226,64 +237,97 @@ void main() {
       },
     );
 
-    test('mỗi máy một khoá sinh trắc: bật khoá mới thì xoá khoá cũ', () async {
-      final first = await create(IdeWebKeyPurpose.biometric);
-      final possession = await create();
-      final second = await create(IdeWebKeyPurpose.biometric);
-      final ids = [for (final s in await keys.status(testOwner)) s.key.keyId];
-      expect(ids, unorderedEquals([possession.keyId, second.keyId]));
-      expect(chip.keys, hasLength(2));
-      expect(chip.deleted.single, endsWith(first.keyId));
-      expect(chip.keys.keys.any((a) => a.endsWith(first.keyId)), isFalse);
-    });
-
     test(
-      'xoá khoá cũ hỏng: khoá mới vẫn dùng được, lần sau xoá tiếp',
+      'tạo khoá sinh trắc mới (kể cả ký register) không xoá khoá cũ',
       () async {
+        // Bật lại có thể hỏng sau bước tạo khoá (gõ sai mã 2 lớp, máy chủ từ
+        // chối): khoá cũ phải còn dùng được.
         final first = await create(IdeWebKeyPurpose.biometric);
-        chip.deleteFails = true;
         final second = await create(IdeWebKeyPurpose.biometric);
-        expect(await keys.status(testOwner), hasLength(2));
-        chip.deleteFails = false;
-        final third = await create(IdeWebKeyPurpose.biometric);
-        final status = await keys.status(testOwner);
-        expect(status.single.key.keyId, third.keyId);
-        expect(chip.keys.keys.single, endsWith(third.keyId));
-        expect(
-          chip.deleted.where(
-            (a) => a.endsWith(first.keyId) || a.endsWith(second.keyId),
-          ),
-          hasLength(2),
-        );
+        expect(second.proof, isNotEmpty);
+        expect(chip.deleted, isEmpty);
+        expect(await keptIds(), [first.keyId, second.keyId]);
+        expect(await signWith(first.keyId), isNotEmpty);
+        expect(chip.deleted, isEmpty);
       },
     );
 
-    test('kho lỗi lúc xoá khoá cũ: khoá mới vẫn trả về, dùng được', () async {
+    test(
+      'mỗi máy một khoá sinh trắc: khoá mới ký đăng nhập thì xoá khoá cũ',
+      () async {
+        final first = await create(IdeWebKeyPurpose.biometric);
+        final possession = await create();
+        final second = await create(IdeWebKeyPurpose.biometric);
+        await signWith(second.keyId);
+        expect(
+          await keptIds(),
+          unorderedEquals([possession.keyId, second.keyId]),
+        );
+        expect(chip.keys, hasLength(2));
+        expect(chip.deleted.single, endsWith(first.keyId));
+        expect(chip.keys.keys.any((a) => a.endsWith(first.keyId)), isFalse);
+      },
+    );
+
+    test('khoá cũ ký đăng nhập: không xoá khoá tạo sau nó', () async {
       final first = await create(IdeWebKeyPurpose.biometric);
-      // Chỉ hỏng lần ghi bỏ khoá cũ (bản ghi không còn khoá đầu).
-      store.rejectWrite = (record) =>
-          record.keys.length > 1 &&
-          !record.keys.any((k) => k.keyId == first.keyId);
       final second = await create(IdeWebKeyPurpose.biometric);
-      store.rejectWrite = null;
-      final ids = [for (final s in await keys.status(testOwner)) s.key.keyId];
-      expect(ids, contains(second.keyId));
-      expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
-      expect(chip.armed.single, endsWith(second.keyId));
+      final third = await create(IdeWebKeyPurpose.biometric);
+      await signWith(second.keyId);
+      expect(await keptIds(), [second.keyId, third.keyId]);
+      expect(chip.deleted.single, endsWith(first.keyId));
     });
 
-    test('khoá sinh trắc đang chờ quét không bị lượt bật khác xoá', () async {
+    test('khoá giữ máy ký: không xoá khoá nào', () async {
+      await create(IdeWebKeyPurpose.biometric);
+      final possession = await create();
+      await create(IdeWebKeyPurpose.biometric);
+      await signWith(possession.keyId);
+      expect(chip.deleted, isEmpty);
+      expect(await keptIds(), hasLength(3));
+    });
+
+    test('xoá khoá cũ hỏng: chữ ký vẫn trả về, lần ký sau xoá tiếp', () async {
+      final first = await create(IdeWebKeyPurpose.biometric);
+      final second = await create(IdeWebKeyPurpose.biometric);
+      chip.deleteFails = true;
+      expect(await signWith(second.keyId), isNotEmpty);
+      expect(await keptIds(), [first.keyId, second.keyId]);
+      chip.deleteFails = false;
+      await signWith(second.keyId);
+      expect(await keptIds(), [second.keyId]);
+      expect(chip.keys.keys.single, endsWith(second.keyId));
+      expect(chip.deleted.single, endsWith(first.keyId));
+    });
+
+    test(
+      'kho lỗi lúc xoá khoá cũ: chữ ký vẫn trả về, khoá mới dùng được',
+      () async {
+        final first = await create(IdeWebKeyPurpose.biometric);
+        final second = await create(IdeWebKeyPurpose.biometric);
+        // Chỉ hỏng lần ghi bỏ khoá cũ (bản ghi không còn khoá đầu).
+        store.rejectWrite = (record) =>
+            !record.keys.any((k) => k.keyId == first.keyId);
+        expect(await signWith(second.keyId), isNotEmpty);
+        store.rejectWrite = null;
+        expect(await keptIds(), contains(second.keyId));
+        expect(await keys.armForEntry(testOwner, 'r'), IdeWebArmResult.ok);
+        expect(chip.armed.single, endsWith(second.keyId));
+      },
+    );
+
+    test('khoá sinh trắc đang chờ quét không bị khoá khác ký xoá', () async {
       final gate = chip.createGate = Completer<void>();
       final first = create(IdeWebKeyPurpose.biometric);
       await settle();
       chip.createGate = null;
       final second = await create(IdeWebKeyPurpose.biometric);
+      await signWith(second.keyId);
       expect(chip.deleted, isEmpty);
-      // Lượt đầu xong sau cùng: khoá của nó là khoá mới nhất, xoá khoá lượt hai.
       gate.complete();
-      final kept = await first;
-      expect(chip.deleted.single, endsWith(second.keyId));
-      expect((await keys.status(testOwner)).single.key.keyId, kept.keyId);
+      final pending = await first;
+      expect(chip.deleted, isEmpty);
+      expect(await keptIds(), [pending.keyId, second.keyId]);
     });
 
     test('khoá tạo dở của lần trước bị dọn, không chiếm chỗ', () async {
@@ -415,6 +459,7 @@ void main() {
           final result = keys.armForEntry(testOwner, 'r');
           await settle();
           final fresh = await create(b);
+          await signWith(fresh.keyId);
           chip.armGate = null;
           gate.complete();
           expect(await result, IdeWebArmResult.ok);

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1586,6 +1587,57 @@ void main() {
         }
       }
     }
+
+    testWidgets('hộp hỏi khoá giữ máy: nói rõ 10 phút tính từ lần quét', (
+      tester,
+    ) async {
+      Future<void> show(TargetPlatform platform) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: WebTuiTheme.light(),
+              home: IdeWebPromptSheet(
+                prompt: const IdeWebCreateKeyPrompt(
+                  IdeWebKeyPurpose.possession,
+                ),
+                host: testBase.host,
+              ),
+            ),
+          );
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      }
+
+      await show(TargetPlatform.iOS);
+      expect(
+        find.text(
+          'Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét Face ID?',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Tính từ lần quét Face ID gần nhất. Quá 10 phút thì quét lại.',
+        ),
+        findsOneWidget,
+      );
+      await show(TargetPlatform.android);
+      expect(
+        find.text(
+          'Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét vân tay / khuôn mặt?',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Tính từ lần quét vân tay / khuôn mặt gần nhất. Quá 10 phút thì quét lại.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Face ID'), findsNothing);
+    });
 
     testWidgets('hộp xác nhận không tràn ở chữ to', (tester) async {
       tester.view

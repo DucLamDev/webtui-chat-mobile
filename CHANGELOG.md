@@ -3,6 +3,18 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.79.1 · 07/12/2026
+### VPSTTT IDE: bật lại Face ID hỏng giữa chừng không còn làm mất khoá cũ; hộp hỏi khoá giữ máy nói rõ 10 phút
+- **Khoá Face ID / vân tay cũ chỉ bị xoá khi khoá mới đã đăng nhập được.** Bản 1.78.2 xoá khoá cũ ngay lúc tạo khoá mới,
+  trước khi máy chủ IDE nhận khoá mới. Nếu bật lại hỏng ở bước sau (ví dụ gõ sai mã 2 lớp), máy mất khoá cũ mà khoá mới
+  cũng không dùng được, phải đăng nhập lại bằng mật khẩu. Nay tạo khoá mới (kể cả lần ký chứng minh khoá lúc bật) không
+  xoá gì; lần đầu khoá mới ký đăng nhập thành công thì app mới xoá các khoá Face ID tạo trước nó. Khoá tạo sau và khoá giữ
+  máy giữ nguyên; xoá hỏng thì lần ký sau xoá tiếp.
+- **Hộp hỏi tạo khoá giữ máy** (chuẩn bị cho tính năng vào lại IDE không phải quét trong 10 phút, máy chủ IDE đang làm):
+  "Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét Face ID?" (Android: "vân tay / khuôn mặt"), kèm dòng
+  "Tính từ lần quét Face ID gần nhất. Quá 10 phút thì quét lại.", nút "Cho phép". Hộp chỉ hiện khi trang IDE xin tạo khoá
+  giữ máy.
+
 ## 1.79.0 · 07/12/2026
 ### Tin nhắn kiểu Zalo / Telegram: vạch tin chưa đọc, nhắc tên có @All, xem trước liên kết, chọn nhiều tin, xoá ở phía mình
 - **Tin chưa đọc**: mở phòng chat tại vạch "Tin nhắn chưa đọc" đặt trước tin chưa đọc đầu tiên. Nút nổi "↓" về tin mới

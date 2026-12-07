@@ -124,8 +124,8 @@ final class IdeWebDeviceKeys {
       } on Object {
         // Lần ký sau chip vẫn báo key_invalid.
       }
-      // Bản ghi đã mất trong lúc quét: khoá vừa bị khoá mới thay (bật lại đăng
-      // nhập nhanh, [_dropOlderBiometric]), không phải khoá hỏng. Thử khoá mới
+      // Bản ghi đã mất trong lúc quét: khoá vừa bị khoá mới thay (khoá mới ký
+      // đăng nhập, [_dropOlderBiometric]), không phải khoá hỏng. Thử khoá mới
       // nhất một lần thay vì để cổng xoá phiên IDE.
       if (!recorded && retry) {
         return _armForEntry(owner, reason, retry: false);
@@ -177,9 +177,8 @@ final class IdeWebDeviceKeys {
       if (!await _update(owner, key.keyId, (k) => k.copyWith(ready: true))) {
         throw const IdeWebKeyException('cancelled');
       }
-      if (purpose == IdeWebKeyPurpose.biometric) {
-        await _dropOlderBiometric(owner, key.keyId);
-      }
+      // Không xoá khoá cũ ở đây: máy chủ chưa nhận khoá mới (bật có thể hỏng
+      // ở bước sau, ví dụ gõ sai mã 2 lớp). Khoá cũ được dọn ở [sign].
       return IdeWebRegisteredKey(
         keyId: key.keyId,
         publicKey: created.publicKey,
@@ -194,20 +193,28 @@ final class IdeWebDeviceKeys {
     }
   }
 
-  /// Mỗi máy một khoá sinh trắc: bật khoá mới xong thì xoá các khoá sinh trắc
-  /// cũ của [owner]. Trang IDE chỉ nhớ khoá mới nhất (bộ nhớ trang mất khi đăng
-  /// xuất), nên khoá cũ để lại sẽ bị trang chờ lấy ra dùng khi máy chủ đã thu
-  /// hồi, mỗi lần một khoá, mỗi lần một thẻ "đăng nhập lại". Khoá xoá hỏng thì
-  /// giữ bản ghi (lần bật sau xoá tiếp). Không ném lỗi: khoá mới đã tạo xong.
-  Future<void> _dropOlderBiometric(IdeWebOwner owner, String newKeyId) async {
+  /// Mỗi máy một khoá sinh trắc: khoá [signedKeyId] vừa ký đăng nhập thành
+  /// công (máy chủ đã nhận khoá này) thì xoá các khoá sinh trắc tạo TRƯỚC nó
+  /// của [owner]; khoá tạo sau giữ nguyên. Trang IDE chỉ nhớ khoá mới nhất (bộ
+  /// nhớ trang mất khi đăng xuất), nên khoá cũ để lại sẽ bị trang chờ lấy ra
+  /// dùng khi máy chủ đã thu hồi, mỗi lần một khoá, mỗi lần một thẻ "đăng nhập
+  /// lại". Không dọn lúc tạo khoá: bật hỏng thì khoá cũ còn dùng được. Khoá xoá
+  /// hỏng thì giữ bản ghi (lần ký sau xoá tiếp). Không ném lỗi: chữ ký đã có.
+  Future<void> _dropOlderBiometric(
+    IdeWebOwner owner,
+    String signedKeyId,
+  ) async {
     try {
       await _serial.run(() async {
         final keys = await _keysOf(owner);
+        // Khoá thêm vào cuối danh sách theo lúc bắt đầu tạo.
+        final position = keys.indexWhere((key) => key.keyId == signedKeyId);
+        if (position <= 0) return;
         final kept = <IdeWebDeviceKey>[];
         var dropped = false;
-        for (final key in keys) {
-          if (key.purpose != IdeWebKeyPurpose.biometric ||
-              key.keyId == newKeyId ||
+        for (final (index, key) in keys.indexed) {
+          if (index >= position ||
+              key.purpose != IdeWebKeyPurpose.biometric ||
               _creating.contains(key.keyId)) {
             kept.add(key);
             continue;
@@ -222,7 +229,7 @@ final class IdeWebDeviceKeys {
         if (dropped) await _save(owner, kept);
       });
     } on Object {
-      // Kho không đọc / ghi được: khoá cũ còn đó, lần bật sau xoá tiếp.
+      // Kho không đọc / ghi được: khoá cũ còn đó, lần ký sau xoá tiếp.
     }
   }
 
@@ -256,8 +263,9 @@ final class IdeWebDeviceKeys {
     final key = await find(owner, keyId);
     if (key == null) throw const IdeWebKeyException('key_missing');
     if (key.invalid) throw const IdeWebKeyException('key_invalid');
+    final List<int> signature;
     try {
-      final signature = await _chip.sign(
+      signature = await _chip.sign(
         key.purpose,
         _alias(owner, key),
         ideWebUtf8(
@@ -270,13 +278,18 @@ final class IdeWebDeviceKeys {
           ),
         ),
       );
-      return ideWebBase64Url(signature);
     } on IdeWebKeyException catch (error) {
       if (error.code == 'key_invalid') {
         await _update(owner, keyId, (k) => k.copyWith(invalid: true));
       }
       rethrow;
     }
+    // Chỉ lần ký đăng nhập (không phải lần ký `register` lúc tạo khoá): trang
+    // chỉ đăng nhập bằng khoá máy chủ đã nhận.
+    if (key.purpose == IdeWebKeyPurpose.biometric) {
+      await _dropOlderBiometric(owner, key.keyId);
+    }
+    return ideWebBase64Url(signature);
   }
 
   /// Khoá đã đăng ký của đúng người này.
