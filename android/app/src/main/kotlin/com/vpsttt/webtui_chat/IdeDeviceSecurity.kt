@@ -8,6 +8,8 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
@@ -15,6 +17,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.util.Base64
+import android.util.Log
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyFactory
@@ -24,6 +27,8 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -45,7 +50,68 @@ class IdeDeviceSecurity(private val activity: Activity) {
         private const val CONFIRM_REQUEST = 0x1DE5
         // Lần quét ở cổng mở IDE chỉ dùng được cho một lần ký trong thời gian này.
         private const val ARMED_TTL_MS = 60_000L
+        private const val TAG = "VpstttIdeKey"
+        // Keystore (nhất là StrongBox) có thể mất vài giây: không chạy ở luồng giao diện (đơ / đen
+        // màn lúc hộp sinh trắc mở). Một luồng: tạo / ký / xoá của kênh `webtui/biometric` chạy đúng
+        // thứ tự gọi (kênh `webtui/ide_web_keys` có luồng riêng; Dart chờ xong mới gọi tiếp).
+        private val worker: ExecutorService = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "ide-step-key").apply { isDaemon = true }
+        }
     }
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Chạy [work] (Keystore) ở luồng nền rồi gọi [done] ở luồng giao diện, nơi giữ mọi trạng thái của
+     * lớp này và trả kết quả cho Flutter. `null` = lỗi không lường trước (không bao giờ bỏ lửng lời gọi).
+     * Ghi thời gian chờ + chạy vào logcat (không ghi alias / dữ liệu) để đo trên máy thật.
+     */
+    private fun <T> offMain(label: String, work: () -> T, done: (T?) -> Unit) {
+        val started = SystemClock.elapsedRealtime()
+        worker.execute {
+            val value = try {
+                work()
+            } catch (e: Throwable) {
+                Log.w(TAG, "$label: ${e.javaClass.simpleName}")
+                null
+            }
+            Log.i(TAG, "$label: ${SystemClock.elapsedRealtime() - started} ms")
+            main.post { done(value) }
+        }
+    }
+
+    /** Kết quả việc Keystore ở luồng nền. */
+    private sealed class Prep {
+        /** Phép ký đã mở, chờ xác thực sinh trắc. */
+        class Ready(val signature: Signature) : Prep()
+        /** Khoá vừa tạo đạt chính sách; khoá công khai SubjectPublicKeyInfo DER, base64. */
+        class Created(val publicKey: String) : Prep()
+        class Failed(val code: String, val message: String) : Prep()
+    }
+
+    /** Luồng nền: nạp khoá [alias], kiểm chính sách, mở phép ký (chưa xác thực). */
+    private fun prepareSignature(alias: String): Prep = try {
+        val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        val key = store.getKey(alias, null) as? PrivateKey
+        if (key == null) {
+            Prep.Failed("key_missing", "no key")
+        } else {
+            // Khoá cũ (nhận cả mật mã máy, không mất hiệu lực khi đổi sinh trắc): coi như
+            // đã mất hiệu lực, phải gắn lại.
+            when (keyMeetsPolicy(key)) {
+                true -> Prep.Ready(Signature.getInstance("SHA256withECDSA").apply { initSign(key) })
+                false -> Prep.Failed("key_invalid", "key policy outdated")
+                null -> Prep.Failed("unavailable", "key info unreadable")
+            }
+        }
+    } catch (e: KeyPermanentlyInvalidatedException) {
+        Prep.Failed("key_invalid", "key invalidated")
+    } catch (e: Exception) {
+        Prep.Failed("unavailable", e.javaClass.simpleName)
+    }
+
+    /** Activity đã đóng: không mở được hộp sinh trắc. */
+    private fun activityGone() = activity.isFinishing || activity.isDestroyed
 
     /** Phép ký đã được xác thực ở cổng mở IDE ([armStepKey]), chờ lần ký đầu của trang. */
     private class Armed(val alias: String, val signature: Signature, val at: Long)
@@ -121,12 +187,20 @@ class IdeDeviceSecurity(private val activity: Activity) {
             return
         }
         disarm()
-        try {
-            val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-            if (store.containsAlias(alias)) store.deleteEntry(alias)
-            result.success(null)
-        } catch (e: Exception) {
-            result.error("unavailable", e.javaClass.simpleName, null)
+        offMain("deleteStepKey", {
+            try {
+                val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+                if (store.containsAlias(alias)) store.deleteEntry(alias)
+                ""
+            } catch (e: Exception) {
+                e.javaClass.simpleName
+            }
+        }) { failure ->
+            when (failure) {
+                "" -> result.success(null)
+                null -> result.error("unavailable", "unexpected", null)
+                else -> result.error("unavailable", failure, null)
+            }
         }
     }
 
@@ -164,6 +238,17 @@ class IdeDeviceSecurity(private val activity: Activity) {
                 }
             }
         }
+        offMain("createStepKey", { generateChecked(alias) }) { created ->
+            when (created) {
+                is Prep.Created -> result.success(created.publicKey)
+                is Prep.Failed -> result.error(created.code, created.message, null)
+                else -> result.error("unavailable", "unexpected", null)
+            }
+        }
+    }
+
+    /** Luồng nền: tạo khoá [alias] (StrongBox trước, không có thì TEE) rồi kiểm chính sách. */
+    private fun generateChecked(alias: String): Prep {
         try {
             val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
             if (store.containsAlias(alias)) store.deleteEntry(alias)
@@ -179,31 +264,27 @@ class IdeDeviceSecurity(private val activity: Activity) {
                 // Máy chưa đăng ký sinh trắc học: Keystore từ chối tạo khoá gắn sinh trắc
                 // (InvalidAlgorithmParameterException / IllegalStateException).
                 if (e is java.security.InvalidAlgorithmParameterException || e is IllegalStateException) {
-                    result.error("biometricRequired", "no biometric enrolled", null)
-                    return
+                    return Prep.Failed("biometricRequired", "no biometric enrolled")
                 }
                 throw e
             }
             // Khoá phải nằm trong phần cứng an toàn và đúng chính sách; không thì xoá, báo lỗi.
-            when (keyMeetsPolicy(pair.private as PrivateKey)) {
-                true -> {}
+            return when (keyMeetsPolicy(pair.private as PrivateKey)) {
+                // `encoded` của khoá công khai là SubjectPublicKeyInfo DER.
+                true -> Prep.Created(Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))
                 false -> {
                     store.deleteEntry(alias)
-                    result.error("unsupported", "key not in secure hardware", null)
-                    return
+                    Prep.Failed("unsupported", "key not in secure hardware")
                 }
                 // Không đọc được thông tin khoá (Keystore trục trặc): xoá khoá vừa tạo, báo
                 // lỗi tạm để thử lại, không kết luận "máy không hỗ trợ".
                 null -> {
                     store.deleteEntry(alias)
-                    result.error("unavailable", "key info unreadable", null)
-                    return
+                    Prep.Failed("unavailable", "key info unreadable")
                 }
             }
-            // `encoded` của khoá công khai là SubjectPublicKeyInfo DER.
-            result.success(Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP))
         } catch (e: Exception) {
-            result.error("unavailable", e.javaClass.simpleName, null)
+            return Prep.Failed("unavailable", e.javaClass.simpleName)
         }
     }
 
@@ -276,88 +357,92 @@ class IdeDeviceSecurity(private val activity: Activity) {
             return
         }
         // Vừa quét ở cổng mở IDE bằng chính khoá này: ký luôn, không hỏi lần hai.
-        // Phép ký hỏng (Keystore đã bỏ) thì hỏi như thường ở dưới.
-        takeArmed(alias)?.let { ready ->
-            try {
-                ready.update(data)
-                val der = ready.sign()
-                result.success(Base64.encodeToString(der, Base64.NO_WRAP))
-                return
-            } catch (e: Exception) {
-                // Hỏi lại bên dưới.
-            }
-        }
-        val signature = try {
-            val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-            val key = store.getKey(alias, null) as? PrivateKey
-            if (key == null) {
-                result.error("key_missing", "no key", null)
-                return
-            }
-            // Khoá cũ (nhận cả mật mã máy, không mất hiệu lực khi đổi sinh trắc): coi như
-            // đã mất hiệu lực, phải gắn lại.
-            when (keyMeetsPolicy(key)) {
-                true -> {}
-                false -> {
-                    result.error("key_invalid", "key policy outdated", null)
-                    return
-                }
-                null -> {
-                    result.error("unavailable", "key info unreadable", null)
-                    return
-                }
-            }
-            Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            result.error("key_invalid", "key invalidated", null)
-            return
-        } catch (e: Exception) {
-            result.error("unavailable", e.javaClass.simpleName, null)
+        // Phép ký hỏng (Keystore đã bỏ) thì hỏi như thường.
+        val ready = takeArmed(alias)
+        if (ready == null) {
+            promptSign(alias, data, reason, result)
             return
         }
+        offMain("signWithStepKey: ký bằng lần quét ở cổng", { finishSign(ready, data) }) { der ->
+            if (der != null) result.success(der) else promptSign(alias, data, reason, result)
+        }
+    }
+
+    /** Luồng nền: ký [data] bằng phép ký đã xác thực; `null` = không ký được. */
+    private fun finishSign(signature: Signature, data: ByteArray): String? = try {
+        signature.update(data)
+        Base64.encodeToString(signature.sign(), Base64.NO_WRAP)
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Nạp khoá ở luồng nền, hỏi sinh trắc mức mạnh ở luồng giao diện, ký ở luồng nền. */
+    private fun promptSign(alias: String, data: ByteArray, reason: String?, result: MethodChannel.Result) {
+        offMain("signWithStepKey: nạp khoá", { prepareSignature(alias) }) { prep ->
+            when (prep) {
+                is Prep.Ready -> showSignPrompt(prep.signature, data, reason, result)
+                is Prep.Failed -> result.error(prep.code, prep.message, null)
+                else -> result.error("unavailable", "unexpected", null)
+            }
+        }
+    }
+
+    private fun showSignPrompt(
+        signature: Signature,
+        data: ByteArray,
+        reason: String?,
+        result: MethodChannel.Result
+    ) {
         val completed = AtomicBoolean(false)
         val fail: (String) -> Unit = { code ->
             if (completed.compareAndSet(false, true)) result.error(code, code, null)
         }
-        val builder = BiometricPrompt.Builder(activity).setTitle(title(reason))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            builder.setAllowedAuthenticators(STEP_AUTHENTICATORS)
+        // Màn đã đóng trong lúc nạp khoá: không còn chỗ hiện hộp.
+        if (activityGone()) {
+            fail("unavailable")
+            return
         }
-        // Không nhận mật mã máy nên hộp cần nút Huỷ riêng.
-        builder.setNegativeButton("Huỷ", activity.mainExecutor) { _, _ -> fail("cancelled") }
-        builder.build().authenticate(
-            BiometricPrompt.CryptoObject(signature),
-            CancellationSignal(),
-            activity.mainExecutor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
-                    try {
+        try {
+            val builder = BiometricPrompt.Builder(activity).setTitle(title(reason))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(STEP_AUTHENTICATORS)
+            }
+            // Không nhận mật mã máy nên hộp cần nút Huỷ riêng.
+            builder.setNegativeButton("Huỷ", activity.mainExecutor) { _, _ -> fail("cancelled") }
+            builder.build().authenticate(
+                BiometricPrompt.CryptoObject(signature),
+                CancellationSignal(),
+                activity.mainExecutor,
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) {
                         val sig = r.cryptoObject?.signature
                         if (sig == null) {
                             fail("unavailable")
                             return
                         }
-                        sig.update(data)
-                        val der = sig.sign()
-                        if (completed.compareAndSet(false, true)) {
-                            result.success(Base64.encodeToString(der, Base64.NO_WRAP))
+                        offMain("signWithStepKey: ký", { finishSign(sig, data) }) { der ->
+                            if (der == null) {
+                                fail("unavailable")
+                            } else if (completed.compareAndSet(false, true)) {
+                                result.success(der)
+                            }
                         }
-                    } catch (e: Exception) {
-                        fail("unavailable")
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                        fail(
+                            when (errorToResult(errorCode)) {
+                                "cancelled" -> "cancelled"
+                                "notEnrolled" -> "notEnrolled"
+                                else -> "unavailable"
+                            }
+                        )
                     }
                 }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    fail(
-                        when (errorToResult(errorCode)) {
-                            "cancelled" -> "cancelled"
-                            "notEnrolled" -> "notEnrolled"
-                            else -> "unavailable"
-                        }
-                    )
-                }
-            }
-        )
+            )
+        } catch (e: Exception) {
+            fail("unavailable")
+        }
     }
 
     // ---- xác nhận chủ máy trước khi hiện IDE ----
@@ -460,29 +545,27 @@ class IdeDeviceSecurity(private val activity: Activity) {
             result.success("unavailable")
             return
         }
-        val signature = try {
-            val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-            val key = store.getKey(alias, null) as? PrivateKey
-            if (key == null) {
-                result.success("key_missing")
-                return
+        offMain("armStepKey: nạp khoá", { prepareSignature(alias) }) { prep ->
+            when {
+                // Lượt khác (hỏi lượt mới, xác nhận chủ máy, tạo / xoá khoá) đã thay lượt này
+                // trong lúc nạp khoá: không mở hộp nữa.
+                run != armRun -> result.success("cancelled")
+                prep is Prep.Ready -> showArmPrompt(alias, reason, run, prep.signature, result)
+                // key_missing / key_invalid / unavailable như trước.
+                prep is Prep.Failed -> result.success(prep.code)
+                else -> result.success("unavailable")
             }
-            when (keyMeetsPolicy(key)) {
-                true -> {}
-                false -> {
-                    result.success("key_invalid")
-                    return
-                }
-                null -> {
-                    result.success("unavailable")
-                    return
-                }
-            }
-            Signature.getInstance("SHA256withECDSA").apply { initSign(key) }
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            result.success("key_invalid")
-            return
-        } catch (e: Exception) {
+        }
+    }
+
+    private fun showArmPrompt(
+        alias: String,
+        reason: String?,
+        run: Int,
+        signature: Signature,
+        result: MethodChannel.Result
+    ) {
+        if (activityGone()) {
             result.success("unavailable")
             return
         }
