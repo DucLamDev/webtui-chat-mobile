@@ -3,7 +3,7 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
-## 1.78.2 · 07/12/2026
+## 1.78.3 · 07/12/2026
 ### Tab Tin nhắn không còn hiện số chưa đọc "ma" của kênh Đơn hàng / Gia hạn
 - Kênh nghiệp vụ phiên riêng (Đơn hàng, Gia hạn...) bấm vào là mở phiên làm việc riêng của mỗi người, nên tin cũ trong
   kênh gốc không xem hay đánh dấu đã đọc được. Máy chủ vẫn đếm các tin đó: số đỏ ở tab Tin nhắn hiện 60 trong khi danh
@@ -11,6 +11,20 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
 - App nay coi số chưa đọc của các kênh gốc này là 0 ở cả ba chỗ: khi tải danh sách từ máy chủ, khi đọc lại bộ nhớ đệm
   của bản app cũ và khi có tin mới tức thời. Số đỏ, chip "Chưa đọc" và tab Nghiệp vụ đều theo đó. Nhóm thường, chat 1-1
   và bot thông báo đếm như cũ. Phía máy chủ sửa cùng lỗi ở PR riêng của kho máy chủ chat.
+
+## 1.78.2 · 07/12/2026
+### VPSTTT IDE: đăng nhập nhanh không còn đơ máy, iPhone ra nền ngắn không phải Face ID lại, mỗi máy một khoá
+- Android: tạo, nạp, ký và xoá khoá Face ID / vân tay của IDE nay chạy ở luồng nền thay vì luồng giao diện. Trước đây
+  trên máy có chip bảo mật riêng (StrongBox), mỗi bước có thể mất vài giây làm màn hình đứng hoặc tối lúc hộp vân tay
+  mở. App ghi thời gian từng bước vào nhật ký máy (thẻ `VpstttIdeKey`, không ghi tên khoá hay dữ liệu) để đo trên máy
+  thật. Mã lỗi trả về trang IDE giữ nguyên.
+- iPhone: ra màn hình chính lúc đang mở VPSTTT IDE thì app xin iOS chạy thêm (thường khoảng 30 giây) để kết nối IDE
+  chưa đứt. Máy chủ IDE đóng phiên 15 giây sau khi kết nối cuối đóng, nên trước đây chỉ rời app vài giây là quay lại
+  phải Face ID / đăng nhập lại. Hết giờ iOS cho, quay lại app hoặc đóng trang IDE thì app trả lại ngay. Cần thử trên
+  iPhone thật.
+- Mỗi máy chỉ giữ một khoá đăng nhập nhanh cho mỗi tài khoản: bật đăng nhập nhanh lại (khoá mới tạo xong) thì app xoá
+  các khoá Face ID / vân tay cũ trong máy. Trước đây khoá cũ còn lại, trang IDE lần lượt thử từng khoá đã bị máy chủ
+  thu hồi nên hiện nhiều lần thẻ "đăng nhập lại". Khoá cũ xoá hỏng thì lần bật sau xoá tiếp.
 
 ## 1.78.1 · 05/12/2026
 ### Sửa CI đỏ sau bản 1.78.0 (định dạng mã test)

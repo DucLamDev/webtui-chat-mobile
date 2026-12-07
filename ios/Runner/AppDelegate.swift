@@ -1823,9 +1823,41 @@ final class IdeWebHost: NSObject {
   private var captureActive = false
   private var captureAny = false
 
+  /// Ra nền lúc còn trang IDE: xin iOS cho chạy thêm (thường ~30 giây) để kết nối IDE chưa đứt.
+  /// Cockpit huỷ phiên 15 giây sau khi kết nối cuối đóng; app bị treo ngay thì quay lại sau vài
+  /// giây cũng phải Face ID lại. Hết giờ iOS cho hoặc quay lại / đóng trang thì trả ngay.
+  private var keepAlive: UIBackgroundTaskIdentifier = .invalid
+
   init(registrar: FlutterPluginRegistrar?) {
     self.registrar = registrar
     super.init()
+    // Kiểu selector: thông báo vòng đời app luôn tới trên luồng chính; tự gỡ khi đối tượng bị huỷ.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(appDidEnterBackground),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(appWillEnterForeground),
+      name: UIApplication.willEnterForegroundNotification, object: nil)
+  }
+
+  @objc private func appDidEnterBackground() {
+    guard !attachments.isEmpty, keepAlive == .invalid else { return }
+    keepAlive = UIApplication.shared.beginBackgroundTask(withName: "vpsttt-ide-keepalive") {
+      [weak self] in
+      // Hết giờ: phải trả ngay trong hàm này, không thì iOS tắt app.
+      self?.endKeepAlive()
+    }
+  }
+
+  @objc private func appWillEnterForeground() {
+    endKeepAlive()
+  }
+
+  private func endKeepAlive() {
+    guard keepAlive != .invalid else { return }
+    let task = keepAlive
+    keepAlive = .invalid
+    UIApplication.shared.endBackgroundTask(task)
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -1891,6 +1923,8 @@ final class IdeWebHost: NSObject {
     guard let attachment = attachments.removeValue(forKey: id) else { return }
     attachment.dispose()
     refreshCapture()
+    // Không còn trang IDE: không cần giữ app chạy nền nữa.
+    if attachments.isEmpty { endKeepAlive() }
   }
 
   func refreshCapture() {
