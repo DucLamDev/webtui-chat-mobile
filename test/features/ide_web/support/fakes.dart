@@ -222,6 +222,9 @@ final class MemorySecureStore implements SecureKeyValueStore {
 final class MemoryKeyStore implements IdeWebKeyMetadataStore {
   IdeWebKeyRecord? value;
 
+  /// Trả true thì lần ghi đó hỏng (giả lập kho máy lỗi).
+  bool Function(IdeWebKeyRecord record)? rejectWrite;
+
   @override
   Future<void> clear() async => value = null;
 
@@ -229,7 +232,10 @@ final class MemoryKeyStore implements IdeWebKeyMetadataStore {
   Future<IdeWebKeyRecord?> read() async => value;
 
   @override
-  Future<void> write(IdeWebKeyRecord record) async => value = record;
+  Future<void> write(IdeWebKeyRecord record) async {
+    if (rejectWrite?.call(record) ?? false) throw StateError('write failed');
+    value = record;
+  }
 }
 
 final class MemoryMarkerStore implements IdeWebDataMarkerStore {
@@ -323,11 +329,13 @@ final class FakeKeyChip implements IdeWebKeyChip {
   /// Kết quả cổng mở IDE; `null` = ok khi khoá còn trong chip, không thì
   /// keyInvalid.
   IdeWebArmResult? armResult;
+  Completer<void>? armGate;
   final armed = <String>[];
 
   @override
   Future<IdeWebArmResult> arm(String alias, String reason) async {
     armed.add(alias);
+    await armGate?.future;
     return armResult ??
         (keys.containsKey(alias)
             ? IdeWebArmResult.ok

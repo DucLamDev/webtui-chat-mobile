@@ -84,7 +84,14 @@ final class IdeWebDeviceKeys {
   /// trắc đã hỏng thì trả [IdeWebArmResult.keyInvalid] (không hỏi), để cổng xoá
   /// phiên thay vì nhận mã mở máy vào phiên đang sống; trang đăng ký khoá mới
   /// thì cổng dùng lại khoá đó. Không ném lỗi.
-  Future<IdeWebArmResult> armForEntry(IdeWebOwner owner, String reason) async {
+  Future<IdeWebArmResult> armForEntry(IdeWebOwner owner, String reason) =>
+      _armForEntry(owner, reason, retry: true);
+
+  Future<IdeWebArmResult> _armForEntry(
+    IdeWebOwner owner,
+    String reason, {
+    required bool retry,
+  }) async {
     IdeWebDeviceKey? key;
     var hadBroken = false;
     try {
@@ -107,10 +114,21 @@ final class IdeWebDeviceKeys {
     }
     final result = await _chip.arm(_alias(owner, key), reason);
     if (result == IdeWebArmResult.keyInvalid) {
+      var recorded = true;
       try {
-        await _update(owner, key.keyId, (k) => k.copyWith(invalid: true));
+        recorded = await _update(
+          owner,
+          key.keyId,
+          (k) => k.copyWith(invalid: true),
+        );
       } on Object {
         // Lần ký sau chip vẫn báo key_invalid.
+      }
+      // Bản ghi đã mất trong lúc quét: khoá vừa bị khoá mới thay (bật lại đăng
+      // nhập nhanh, [_dropOlderBiometric]), không phải khoá hỏng. Thử khoá mới
+      // nhất một lần thay vì để cổng xoá phiên IDE.
+      if (!recorded && retry) {
+        return _armForEntry(owner, reason, retry: false);
       }
     }
     return result;
@@ -159,6 +177,9 @@ final class IdeWebDeviceKeys {
       if (!await _update(owner, key.keyId, (k) => k.copyWith(ready: true))) {
         throw const IdeWebKeyException('cancelled');
       }
+      if (purpose == IdeWebKeyPurpose.biometric) {
+        await _dropOlderBiometric(owner, key.keyId);
+      }
       return IdeWebRegisteredKey(
         keyId: key.keyId,
         publicKey: created.publicKey,
@@ -170,6 +191,38 @@ final class IdeWebDeviceKeys {
       rethrow;
     } finally {
       _creating.remove(key.keyId);
+    }
+  }
+
+  /// Mỗi máy một khoá sinh trắc: bật khoá mới xong thì xoá các khoá sinh trắc
+  /// cũ của [owner]. Trang IDE chỉ nhớ khoá mới nhất (bộ nhớ trang mất khi đăng
+  /// xuất), nên khoá cũ để lại sẽ bị trang chờ lấy ra dùng khi máy chủ đã thu
+  /// hồi, mỗi lần một khoá, mỗi lần một thẻ "đăng nhập lại". Khoá xoá hỏng thì
+  /// giữ bản ghi (lần bật sau xoá tiếp). Không ném lỗi: khoá mới đã tạo xong.
+  Future<void> _dropOlderBiometric(IdeWebOwner owner, String newKeyId) async {
+    try {
+      await _serial.run(() async {
+        final keys = await _keysOf(owner);
+        final kept = <IdeWebDeviceKey>[];
+        var dropped = false;
+        for (final key in keys) {
+          if (key.purpose != IdeWebKeyPurpose.biometric ||
+              key.keyId == newKeyId ||
+              _creating.contains(key.keyId)) {
+            kept.add(key);
+            continue;
+          }
+          try {
+            await _chip.delete(key.purpose, _alias(owner, key));
+            dropped = true;
+          } on Object {
+            kept.add(key);
+          }
+        }
+        if (dropped) await _save(owner, kept);
+      });
+    } on Object {
+      // Kho không đọc / ghi được: khoá cũ còn đó, lần bật sau xoá tiếp.
     }
   }
 
