@@ -7,6 +7,7 @@ import '../../../../l10n/app_strings.dart';
 import '../controllers/ide_web_controller.dart';
 import 'ide_web_buttons.dart';
 import 'ide_web_code_window.dart';
+import 'ide_web_entering_view.dart';
 
 /// Màn trạng thái của VPSTTT IDE (mọi trạng thái trừ lúc đã mở trang).
 class IdeWebStateView extends StatelessWidget {
@@ -40,15 +41,10 @@ class IdeWebStateView extends StatelessWidget {
       onPressed: onRetry,
     );
     return switch (state) {
-      IdeWebLoading() || IdeWebReady() || IdeWebClosed() => _Frame(
+      // Màn IDE tự đặt màn này tràn cả vùng thanh trạng thái, không thanh trên.
+      IdeWebLoading() || IdeWebReady() || IdeWebClosed() => IdeWebEnteringView(
         key: const Key('ide_web_loading'),
-        mood: IdeWebWindowMood.opening,
-        title: tr('Đang mở VPSTTT IDE…', 'Opening VPSTTT IDE…'),
-        message: tr(
-          'Đang nối tới không gian làm việc của bạn.',
-          'Connecting to your workspace.',
-        ),
-        secondary: cancel,
+        onCancel: onClose,
       ),
       IdeWebWaitingBrowser() => _Frame(
         key: const Key('ide_web_waiting'),

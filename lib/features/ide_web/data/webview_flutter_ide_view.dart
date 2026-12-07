@@ -90,7 +90,10 @@ final class WebViewFlutterIdeView implements IdeWebView {
       NavigationDelegate(
         onNavigationRequest: _onNavigation,
         onPageStarted: _onPageStarted,
-        onPageFinished: _rememberLanding,
+        onPageFinished: _onPageFinished,
+        onProgress: (percent) {
+          if (!_blank) _add(IdeWebPageProgress(percent));
+        },
         onUrlChange: (change) {
           final url = change.url;
           if (url != null && _policy.isInternalText(url)) _mainUrl = url;
@@ -248,11 +251,14 @@ final class WebViewFlutterIdeView implements IdeWebView {
     _requestedUrls.add(url);
   }
 
-  /// Trang đầu tiên tải xong (đã qua các bước chuyển mã).
-  void _rememberLanding(String url) {
-    if (_landingUrl != null || !_policy.isInternalText(url)) return;
+  void _onPageFinished(String url) {
+    if (_blank || !_policy.isInternalText(url)) return;
     final path = Uri.tryParse(url)?.path ?? '';
-    if (path.startsWith('/appchat/') && path != '/appchat/open') {
+    // Trang chuyển mã chưa phải trang IDE: màn chờ của app vẫn che.
+    if (path == '/appchat/open') return;
+    _add(const IdeWebPageShown());
+    // Trang đầu tiên tải xong (đã qua các bước chuyển mã).
+    if (_landingUrl == null && path.startsWith('/appchat/')) {
       _landingUrl = url;
     }
   }

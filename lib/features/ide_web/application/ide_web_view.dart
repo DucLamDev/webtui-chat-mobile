@@ -13,6 +13,18 @@ final class IdeWebPageStarted extends IdeWebViewEvent {
   const IdeWebPageStarted();
 }
 
+/// Tiến độ tải của khung chính (0–100).
+final class IdeWebPageProgress extends IdeWebViewEvent {
+  const IdeWebPageProgress(this.percent);
+
+  final int percent;
+}
+
+/// Một trang IDE thật (sau trang chuyển mã) đã tải xong: bỏ màn chờ được.
+final class IdeWebPageShown extends IdeWebViewEvent {
+  const IdeWebPageShown();
+}
+
 /// Khung chính báo lỗi (HTTP, mạng, chứng chỉ, ra ngoài địa chỉ cho phép).
 final class IdeWebPageFailed extends IdeWebViewEvent {
   const IdeWebPageFailed(this.kind);

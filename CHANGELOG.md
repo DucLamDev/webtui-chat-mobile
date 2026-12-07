@@ -3,17 +3,25 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
-## 1.79.1 · 07/12/2026
-### VPSTTT IDE: bật lại Face ID hỏng giữa chừng không còn làm mất khoá cũ; hộp hỏi khoá giữ máy nói rõ 10 phút
-- **Khoá Face ID / vân tay cũ chỉ bị xoá khi khoá mới đã đăng nhập được.** Bản 1.78.2 xoá khoá cũ ngay lúc tạo khoá mới,
-  trước khi máy chủ IDE nhận khoá mới. Nếu bật lại hỏng ở bước sau (ví dụ gõ sai mã 2 lớp), máy mất khoá cũ mà khoá mới
-  cũng không dùng được, phải đăng nhập lại bằng mật khẩu. Nay tạo khoá mới (kể cả lần ký chứng minh khoá lúc bật) không
-  xoá gì; lần đầu khoá mới ký đăng nhập thành công thì app mới xoá các khoá Face ID tạo trước nó. Khoá tạo sau và khoá giữ
-  máy giữ nguyên; xoá hỏng thì lần ký sau xoá tiếp.
-- **Hộp hỏi tạo khoá giữ máy** (chuẩn bị cho tính năng vào lại IDE không phải quét trong 10 phút, máy chủ IDE đang làm):
-  "Cho phép vào lại VPSTTT IDE trong 10 phút mà không phải quét Face ID?" (Android: "vân tay / khuôn mặt"), kèm dòng
-  "Tính từ lần quét Face ID gần nhất. Quá 10 phút thì quét lại.", nút "Cho phép". Hộp chỉ hiện khi trang IDE xin tạo khoá
-  giữ máy.
+## 1.81.0 · 07/12/2026
+### VPSTTT IDE: màn đang mở kiểu cửa sổ lệnh, chữ chạy như terminal
+- Màn chờ khi vào VPSTTT IDE đổi thành một cửa sổ lệnh tối: dòng lệnh `vpsttt ide open` tự gõ ra từng chữ, rồi các bước
+  hiện lần lượt như máy đang chạy: "Kết nối máy chủ" (vòng chấm xoay, xong thì có dấu ✓ và thời gian thật đã mất), rồi
+  "Tải không gian làm việc" với thanh ô vuông chạy theo tiến độ tải trang thật và số phần trăm.
+- Bước kết nối chỉ báo xong khi máy chủ đã trả lời thật, không giả vờ xong trước.
+- Nền quầng sáng của màn này và lớp khoá Face ID làm mềm hơn (mờ dần nhiều nấc, nền đặc) để hai màn nối nhau liền mạch.
+- Máy bật giảm chuyển động: hiện đủ chữ ngay, không chạy hiệu ứng. Trình đọc màn hình chỉ đọc câu bước gọn.
+
+## 1.80.0 · 07/12/2026
+### VPSTTT IDE: màn đang mở mới có hiệu ứng tải, không còn màn trắng
+- Trước đây vào VPSTTT IDE thì app hiện ngay khung trang còn trống (màn trắng / đen) trong lúc trang tải. Nay app hiện
+  **màn đang mở**: biểu tượng VPSTTT IDE đứng đúng chỗ của lớp mở khoá Face ID (chuyển màn liền mạch), quanh biểu tượng
+  là vòng xoay, bóng biểu tượng sáng lên rồi dịu xuống; dưới là câu bước ("Đang kết nối máy chủ…", rồi "Đang tải không
+  gian làm việc…") và thanh tiến độ đi theo tiến độ tải thật của trang. Có nút "Huỷ" để quay lại.
+- Màn này che trang tới khi trang IDE tải xong rồi mờ dần để lộ trang. Trang không báo tải xong thì sau 15 giây màn vẫn
+  tự bỏ, không bị kẹt. Nút tròn quay lại app chỉ hiện khi trang đã hiện.
+- Máy bật giảm chuyển động: vòng đứng yên, thanh tiến độ không chạy hiệu ứng, màn bỏ ngay không mờ dần.
+- Màn lỗi / chờ đăng nhập / đã tắt giữ như cũ.
 
 ## 1.79.0 · 07/12/2026
 ### Tin nhắn kiểu Zalo / Telegram: vạch tin chưa đọc, nhắc tên có @All, xem trước liên kết, chọn nhiều tin, xoá ở phía mình

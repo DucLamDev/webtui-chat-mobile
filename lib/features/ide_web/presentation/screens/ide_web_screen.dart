@@ -16,8 +16,10 @@ import '../../application/ide_web_device_confirmation.dart';
 import '../../application/ide_web_mic_guard.dart';
 import '../../application/ide_web_prompter.dart';
 import '../../application/ide_web_providers.dart';
+import '../../application/ide_web_view_session.dart';
 import '../controllers/ide_web_controller.dart';
 import '../widgets/ide_web_confirm_view.dart';
+import '../widgets/ide_web_entering_view.dart';
 import '../widgets/ide_web_floating_back.dart';
 import '../widgets/ide_web_prompt_sheet.dart';
 import '../widgets/ide_web_state_view.dart';
@@ -410,6 +412,72 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
     if (pop || ref.read(ideWebControllerProvider) is IdeWebClosed) _pop();
   }
 
+  /// Đang nối tới máy chủ, chưa có trang.
+  static bool _entering(IdeWebState state) =>
+      state is IdeWebLoading || state is IdeWebClosed;
+
+  Widget _page(IdeWebViewSession session) => ValueListenableBuilder<bool>(
+    valueListenable: session.shown,
+    // Bàn phím đo theo màn (thân Scaffold đã trừ phần bàn phím).
+    builder: (_, shown, view) => Stack(
+      children: [
+        Positioned.fill(child: view!),
+        // Màn chờ còn che thì đã có "Huỷ"; nút nổi hiện khi trang đã hiện.
+        if (shown)
+          Positioned.fill(
+            child: IdeWebFloatingBack(
+              onPressed: () => unawaited(_leave()),
+              capturing: session.capturing,
+              // Bàn phím mở: nút không che ô nhập của IDE (Back vẫn dùng được);
+              // chỉ báo thu vẫn hiện.
+              showBack: MediaQuery.viewInsetsOf(context).bottom == 0,
+            ),
+          ),
+      ],
+    ),
+    child: KeyedSubtree(
+      key: const Key('ide_web_view'),
+      child: session.view.build(),
+    ),
+  );
+
+  /// Màn đang mở: một chỗ cố định trong cây cho cả lúc nối máy chủ lẫn lúc trang
+  /// đang tải, để vòng xoay và thanh tiến độ chạy liền, không dựng lại.
+  Widget _cover(IdeWebState state) {
+    final session = switch (state) {
+      IdeWebReady(:final session) when !_locked => session,
+      _ => null,
+    };
+    return ListenableBuilder(
+      listenable: Listenable.merge([session?.shown, session?.progress]),
+      builder: (context, _) {
+        final Widget child;
+        if (_entering(state)) {
+          child = IdeWebEnteringView(
+            key: const Key('ide_web_loading'),
+            onCancel: () => unawaited(_leave()),
+          );
+        } else if (session != null && !session.shown.value) {
+          child = IdeWebEnteringView(
+            key: const Key('ide_web_loading'),
+            percent: session.progress.value,
+            onCancel: () => unawaited(_leave()),
+          );
+        } else {
+          child = const SizedBox.shrink();
+        }
+        return AnimatedSwitcher(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          layoutBuilder: (current, previous) =>
+              Stack(fit: StackFit.expand, children: [...previous, ?current]),
+          child: child,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<IdeWebState>(ideWebControllerProvider, (_, next) {
@@ -436,7 +504,7 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
         // Trang IDE hiện thì bỏ thanh trên cho trang tràn màn; nút quay lại nổi
         // ở góc dưới trái. Lớp khoá chờ chủ máy cũng không có thanh trên (như
         // khoá app của hệ thống): "Quay lại" nằm dưới nút Mở khoá.
-        appBar: state is IdeWebReady || gated
+        appBar: _entering(state) || state is IdeWebReady || gated
             ? null
             : IdeWebTopBar(onClose: () => unawaited(_leave())),
         // Chưa xác nhận chủ máy: không dựng khung native (trang vẫn sống). Lớp
@@ -452,36 +520,28 @@ class _IdeWebScreenState extends ConsumerState<IdeWebScreen>
                 onFallback: () => unawaited(_fallbackOwner()),
                 onClose: () => unawaited(_leave()),
               )
-            : SafeArea(
-                child: switch (state) {
-                  // Lớp khoá đang che: gỡ khung native khỏi cây (trang vẫn sống).
-                  IdeWebReady() when _locked => const SizedBox.expand(),
-                  IdeWebReady(:final session) => Stack(
-                    children: [
-                      Positioned.fill(
-                        child: KeyedSubtree(
-                          key: const Key('ide_web_view'),
-                          child: session.view.build(),
+            : Stack(
+                children: [
+                  Positioned.fill(
+                    child: SafeArea(
+                      child: switch (state) {
+                        // Lớp khoá đang che: gỡ khung native khỏi cây (trang vẫn
+                        // sống).
+                        IdeWebReady() when _locked => const SizedBox.expand(),
+                        IdeWebReady(:final session) => _page(session),
+                        _ when _entering(state) => const SizedBox.expand(),
+                        _ => IdeWebStateView(
+                          state: state,
+                          onRetry: () => unawaited(_controller.open()),
+                          onClose: () => unawaited(_leave()),
                         ),
-                      ),
-                      Positioned.fill(
-                        child: IdeWebFloatingBack(
-                          onPressed: () => unawaited(_leave()),
-                          capturing: session.capturing,
-                          // Bàn phím mở: nút không che ô nhập của IDE (Back vẫn
-                          // dùng được); chỉ báo thu vẫn hiện.
-                          showBack:
-                              MediaQuery.viewInsetsOf(context).bottom == 0,
-                        ),
-                      ),
-                    ],
+                      },
+                    ),
                   ),
-                  _ => IdeWebStateView(
-                    state: state,
-                    onRetry: () => unawaited(_controller.open()),
-                    onClose: () => unawaited(_leave()),
-                  ),
-                },
+                  // Màn đang mở tràn cả vùng thanh trạng thái (như lớp khoá),
+                  // che trang IDE tới khi trang tải xong rồi mờ dần.
+                  Positioned.fill(child: _cover(state)),
+                ],
               ),
       ),
     );
