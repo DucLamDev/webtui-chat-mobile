@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:path/path.dart' as path;
+
+import 'encrypted_media_file.dart';
 
 /// Kho tệp đã tải về máy, dùng chung cho ảnh, ảnh thu nhỏ, video, ghi âm, tệp
 /// và ảnh đại diện: mở lại không phải tải lại từ máy chủ.
@@ -20,20 +25,59 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 ///
 /// Kho không tự chọn thư mục theo máy chủ / tài khoản: nơi gọi truyền đúng tệp
 /// đích (xem `ScopedAttachmentFileStore.cacheFileFor`).
+///
+/// Có [cipher] (bản app thật): tệp trong kho luôn là bản mã
+/// ([MediaFileCipher]), không bao giờ ghi bản rõ dưới [root]. Video, ghi âm,
+/// tệp cần đường dẫn bản rõ (trình phát, app khác) thì được giải ra bản sao
+/// dưới [plainRoot] — thư mục tạm riêng của app:
+/// - bản sao không dùng quá [plainMaxIdle] (1 giờ) bị xoá, tổng vượt
+///   [plainMaxBytes] (512 MB) thì xoá bản cũ nhất ([trimPlaintextCopies],
+///   chạy cùng [trim] — app gọi [scheduleTrim] mỗi 15 phút khi đang mở — và
+///   khi app trở lại từ nền);
+/// - lượt dọn / xoá hết bản sao không chạy chồng lên lượt giải mã / dùng lại
+///   bản sao (khoá bất đồng bộ chung trong kho): không xoá tệp vừa trả cho
+///   nơi gọi, không xoá thư mục ngay trước khi bản giải mã được ghi vào;
+/// - tệp kho bị xoá (hết hạn, dọn dung lượng, hỏng) thì bản sao đi theo;
+/// - xoá hết khi mở app / đóng app ([clearPlaintextCopies]) và khi đăng xuất.
+///
+/// Tải ngầm (`keepPlainCopy: false`) không để lại bản rõ. Chưa có khoá (chưa
+/// gắn, kho tin chưa mở được) thì tải thẳng, không lưu kho. Tệp chữ thường
+/// của bản app cũ còn trong kho bị xoá (tải lại khi cần).
 final class MediaDiskCache {
   MediaDiskCache({
     required Future<Directory> Function() root,
+    Future<Directory> Function()? plainRoot,
+    Future<MediaFileCipher> Function()? cipher,
     this.maxAge = const Duration(days: 7),
     this.maxBytes = 1024 * 1024 * 1024,
     this.trimInterval = const Duration(minutes: 15),
+    this.plainMaxIdle = const Duration(hours: 1),
+    this.plainMaxBytes = 512 * 1024 * 1024,
     DateTime Function()? now,
   }) : assert(maxBytes > 0),
+       assert(plainMaxBytes > 0),
+       assert((cipher == null) == (plainRoot == null)),
        _root = root,
+       _plainRoot = plainRoot,
+       _cipher = cipher,
        _now = now ?? DateTime.now;
 
   final Future<Directory> Function() _root;
+  final Future<Directory> Function()? _plainRoot;
+  final Future<MediaFileCipher> Function()? _cipher;
+
+  bool get _encrypted => _cipher != null;
+
+  /// Đã quét xoá tệp chữ thường của bản app cũ trong lần chạy này chưa.
+  bool _legacySwept = false;
   final Duration maxAge;
   final int maxBytes;
+
+  /// Bản sao bản rõ không dùng quá mức này thì bị xoá.
+  final Duration plainMaxIdle;
+
+  /// Tổng bản sao bản rõ vượt mức này thì xoá bản cũ nhất.
+  final int plainMaxBytes;
 
   /// Khoảng cách tối thiểu giữa hai lần tự dọn ([scheduleTrim]).
   final Duration trimInterval;
@@ -52,6 +96,11 @@ final class MediaDiskCache {
   static final RegExp _partialName = RegExp(r'\.part(-\d+)?$');
 
   final Map<String, Future<Object>> _inFlight = {};
+
+  /// Khoá thư mục bản sao bản rõ: lượt giải mã / dùng lại bản sao chạy chung
+  /// (`shared`, nhiều tệp cùng lúc), lượt dọn / xoá hết chạy riêng
+  /// (`exclusive`).
+  final _SharedExclusiveLock _plainLock = _SharedExclusiveLock();
   Future<void>? _trimming;
   DateTime? _lastTrimStarted;
   int _partCounter = 0;
@@ -65,19 +114,190 @@ final class MediaDiskCache {
   /// Tệp còn dùng được trong kho (và đánh dấu vừa dùng); `null` khi chưa có,
   /// đã quá hạn hoặc sai cỡ ([expectedBytes] > 0) — hai trường hợp sau xoá
   /// luôn tệp cũ.
+  ///
+  /// Kho mã hoá: trả bản sao bản rõ dưới [plainCopyFor] (giải mã nếu chưa
+  /// có), không phải tệp kho. Chưa có khoá / khoá lỗi thì coi như chưa có.
   Future<File?> lookup(File file, {int? expectedBytes}) async {
+    final entry = await _validEntry(file, expectedBytes: expectedBytes);
+    if (entry == null) return null;
+    if (!_encrypted) return entry.file;
+    final cipher = await _tryCipher();
+    if (cipher == null) return null;
+    try {
+      return await _materialize(entry.file, entry.plainLength, cipher);
+    } on MediaFileCorruptException {
+      return null; // Tệp kho hỏng / khoá khác: đã xoá, tải lại.
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// Kho có [file] dùng được không (như [lookup] nhưng không giải mã).
+  Future<bool> contains(File file, {int? expectedBytes}) async =>
+      await _validEntry(file, expectedBytes: expectedBytes) != null;
+
+  /// Chỗ đặt bản sao bản rõ của tệp kho [file]: cùng đường dẫn tương đối
+  /// dưới [plainRoot] (nên xoá theo máy chủ được cùng tệp kho).
+  Future<File> plainCopyFor(File file) async {
+    final plainRoot = _plainRoot;
+    if (plainRoot == null) return file;
+    final root = (await _root()).path;
+    final base = (await plainRoot()).path;
+    final relative = path.relative(file.path, from: root);
+    if (path.isAbsolute(relative) ||
+        relative == '.' ||
+        path.split(relative).contains('..')) {
+      final digest = sha256.convert(file.path.codeUnits).toString();
+      return File(
+        path.join(base, 'other', '$digest${path.extension(file.path)}'),
+      );
+    }
+    return File(path.join(base, relative));
+  }
+
+  /// Xoá mọi bản sao bản rõ (gọi khi app khởi động / đóng). Tệp đang mở ở
+  /// app khác từ lần chạy trước cũng bị xoá: đúng ý, không để bản rõ lại.
+  Future<void> clearPlaintextCopies() async {
+    final plainRoot = _plainRoot;
+    if (plainRoot == null) return;
+    await _plainLock.exclusive(() async {
+      try {
+        final directory = await plainRoot();
+        if (await directory.exists()) await directory.delete(recursive: true);
+      } on FileSystemException {
+        // Lần sau xoá lại.
+      }
+    });
+  }
+
+  /// Dọn bản sao bản rõ: xoá bản không dùng quá [plainMaxIdle], rồi tổng còn
+  /// vượt [plainMaxBytes] thì xoá bản cũ nhất (trừ tệp đang tải dở); cuối
+  /// cùng xoá thư mục rỗng cũ. Lỗi chỉ bỏ qua (lần sau dọn lại).
+  ///
+  /// Chạy riêng (khoá [_plainLock]): không chồng lên lượt giải mã / dùng lại
+  /// bản sao (không xoá tệp vừa trả, không xoá thư mục sắp ghi vào).
+  Future<void> trimPlaintextCopies() async {
+    final plainRoot = _plainRoot;
+    if (plainRoot == null) return;
+    await _plainLock.exclusive(() => _trimPlaintextCopies(plainRoot));
+  }
+
+  Future<void> _trimPlaintextCopies(
+    Future<Directory> Function() plainRoot,
+  ) async {
+    final now = _now();
+    final kept = <_CachedEntry>[];
+    final directories = <Directory>[];
+    var total = 0;
+    try {
+      final root = await plainRoot();
+      if (!await root.exists()) return;
+      await for (final entity in root.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is Directory) {
+          directories.add(entity);
+          continue;
+        }
+        if (entity is! File) continue;
+        final FileStat stat;
+        try {
+          stat = await entity.stat();
+        } on FileSystemException {
+          continue;
+        }
+        if (stat.type != FileSystemEntityType.file) continue;
+        if (now.difference(stat.modified) > plainMaxIdle) {
+          await _deleteQuietly(entity);
+          continue;
+        }
+        total += stat.size;
+        if (!_partialName.hasMatch(entity.path)) {
+          kept.add(_CachedEntry(entity, stat.size, stat.modified));
+        }
+      }
+    } on FileSystemException {
+      // Thư mục vừa bị xoá (đăng xuất...): không còn gì để dọn.
+      return;
+    }
+    if (total > plainMaxBytes) {
+      kept.sort((left, right) => left.modified.compareTo(right.modified));
+      for (final entry in kept) {
+        if (total <= plainMaxBytes) break;
+        if (await _deleteQuietly(entry.file)) total -= entry.size;
+      }
+    }
+    await _deleteEmptyDirectories(directories, now);
+  }
+
+  /// Khoá mã hoá; `null` khi kho không mã hoá, hoặc chưa có khoá (chưa gắn,
+  /// kho tin chưa mở được, lỗi đọc khoá): nơi gọi tải thẳng, không lưu kho.
+  Future<MediaFileCipher?> _tryCipher() async {
+    final load = _cipher;
+    if (load == null) return null;
+    try {
+      return await load();
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<File> _materialize(
+    File cacheFile,
+    int plainLength,
+    MediaFileCipher cipher,
+  ) {
+    return _dedupe<File>('plain:${cacheFile.path}', () async {
+      final target = await plainCopyFor(cacheFile);
+      final reused = await _plainLock.shared(() async {
+        try {
+          if (plainLength > 0 && await target.length() == plainLength) {
+            await _touch(target);
+            return true;
+          }
+        } on FileSystemException {
+          // Chưa có bản sao: giải ra bên dưới.
+        }
+        await target.parent.create(recursive: true);
+        try {
+          await cipher.decryptFile(cacheFile, target);
+        } on MediaFileCorruptException {
+          await _deleteEntry(cacheFile);
+          rethrow;
+        }
+        return false;
+      });
+      // Bản rõ mới: lượt dọn định kỳ giữ đúng hạn 1 giờ / 512 MB (gọi ngoài
+      // khoá: lượt dọn chờ khoá riêng).
+      if (!reused) scheduleTrim();
+      return target;
+    });
+  }
+
+  Future<_ValidEntry?> _validEntry(File file, {int? expectedBytes}) async {
     try {
       final stat = await file.stat();
       if (stat.type != FileSystemEntityType.file) return null;
       final now = _now();
       final idle = now.difference(stat.modified);
+      var plainLength = stat.size;
+      if (_encrypted) {
+        final length = await MediaFileCipher.plaintextLength(file);
+        if (length == null) {
+          // Tệp chữ thường của bản app cũ / tệp hỏng: không dùng, xoá.
+          await _deleteEntry(file);
+          return null;
+        }
+        plainLength = length;
+      }
       final wrongSize =
-          stat.size <= 0 ||
+          plainLength <= 0 ||
           (expectedBytes != null &&
               expectedBytes > 0 &&
-              stat.size != expectedBytes);
+              plainLength != expectedBytes);
       if (idle > maxAge || wrongSize) {
-        await _deleteQuietly(file);
+        await _deleteEntry(file);
         return null;
       }
       if (idle > touchGranularity) {
@@ -87,7 +307,7 @@ final class MediaDiskCache {
           // Không đánh dấu được thì tệp chỉ bị dọn sớm hơn, vẫn dùng được.
         }
       }
-      return file;
+      return _ValidEntry(file, plainLength);
     } on FileSystemException {
       return null;
     }
@@ -95,12 +315,27 @@ final class MediaDiskCache {
 
   /// Trả tệp đã có trong kho; chưa có thì gọi [download] ghi vào [file] (tải
   /// về tệp tạm rồi đổi tên, như `RedirectSafeFileDownloader.download`).
+  ///
+  /// Kho mã hoá: trả bản sao bản rõ. [keepPlainCopy] = false (tải ngầm, nơi
+  /// gọi không cần đường dẫn): chỉ lưu bản mã vào kho, không để lại bản rõ,
+  /// trả tệp kho (bản mã); chưa có khoá thì ném
+  /// [MediaCacheUnavailableException] (không tải).
   Future<File> ensureFile(
     File file, {
     int? expectedBytes,
     required Future<File> Function(File target) download,
+    bool keepPlainCopy = true,
   }) {
+    if (_encrypted && !keepPlainCopy) {
+      return _ensureCachedOnly(file, expectedBytes, download);
+    }
     return _dedupe<File>('file:${file.path}', () async {
+      if (_encrypted) {
+        // Đang có lượt tải ngầm cùng tệp: chờ nó xong rồi giải từ kho, không
+        // tải lại.
+        await _awaitInFlight('cache:${file.path}');
+        return _ensureEncryptedFile(file, expectedBytes, download);
+      }
       final cached = await lookup(file, expectedBytes: expectedBytes);
       if (cached != null) return cached;
       await file.parent.create(recursive: true);
@@ -116,8 +351,77 @@ final class MediaDiskCache {
     });
   }
 
+  /// Kho mã hoá: tải về bản sao bản rõ (thư mục tạm riêng), mã hoá vào kho,
+  /// trả bản sao bản rõ cho trình phát / app khác. Chưa có khoá hoặc ghi kho
+  /// lỗi (đầy bộ nhớ...) vẫn trả tệp đã tải, chỉ là lần sau phải tải lại.
+  Future<File> _ensureEncryptedFile(
+    File file,
+    int? expectedBytes,
+    Future<File> Function(File target) download,
+  ) async {
+    final cached = await lookup(file, expectedBytes: expectedBytes);
+    if (cached != null) return cached;
+    final cipher = await _tryCipher();
+    final plainTarget = await plainCopyFor(file);
+    await plainTarget.parent.create(recursive: true);
+    final downloaded = await download(plainTarget);
+    if (cipher == null) {
+      scheduleTrim();
+      return downloaded;
+    }
+    try {
+      await file.parent.create(recursive: true);
+      await cipher.encryptFile(downloaded, file);
+      _noteWritten(await file.length());
+    } on Object {
+      // Không lưu được vào kho: lần sau tải lại.
+      scheduleTrim();
+    }
+    return downloaded;
+  }
+
+  /// Tải ngầm vào kho mã hoá: bản rõ chỉ nằm trong tệp tạm tên riêng và bị
+  /// xoá ngay sau khi mã hoá (kể cả khi lỗi).
+  Future<File> _ensureCachedOnly(
+    File file,
+    int? expectedBytes,
+    Future<File> Function(File target) download,
+  ) async {
+    // Đang có lượt mở (cần bản rõ) cùng tệp: lượt đó cũng lưu vào kho.
+    await _awaitInFlight('file:${file.path}');
+    return _dedupe<File>('cache:${file.path}', () async {
+      if (await _validEntry(file, expectedBytes: expectedBytes) != null) {
+        return file;
+      }
+      final cipher = await _tryCipher();
+      if (cipher == null) throw const MediaCacheUnavailableException();
+      final plainTarget = await plainCopyFor(file);
+      _partCounter += 1;
+      // Tên riêng: không đụng bản rõ cùng tệp mà nơi khác có thể đang mở.
+      final scratch = File(
+        '${plainTarget.path}.bg-${_now().microsecondsSinceEpoch}'
+        '$_partCounter',
+      );
+      File? downloaded;
+      try {
+        await scratch.parent.create(recursive: true);
+        downloaded = await download(scratch);
+        await file.parent.create(recursive: true);
+        await cipher.encryptFile(downloaded, file);
+        _noteWritten(await file.length());
+        return file;
+      } finally {
+        await _deleteQuietly(scratch);
+        if (downloaded != null && downloaded.path != scratch.path) {
+          await _deleteQuietly(downloaded);
+        }
+      }
+    });
+  }
+
   /// Bytes của một tệp nhỏ (ảnh, ảnh đại diện): đọc từ kho, chưa có thì gọi
-  /// [download] rồi ghi vào kho. Ghi kho lỗi (đầy bộ nhớ...) vẫn trả bytes.
+  /// [download] rồi ghi vào kho. Ghi kho lỗi (đầy bộ nhớ...), chưa có khoá /
+  /// khoá lỗi, mã hoá lỗi: vẫn trả bytes (không lưu kho).
   ///
   /// [isStillCurrent] trả false ngay trước khi ghi (vd. vừa đăng xuất / đổi
   /// máy chủ, thư mục kho của tài khoản vừa bị xoá) thì không ghi, vẫn trả
@@ -129,23 +433,39 @@ final class MediaDiskCache {
     Future<bool> Function()? isStillCurrent,
   }) {
     return _dedupe<Uint8List>('bytes:${file.path}', () async {
-      final cached = await lookup(file);
-      if (cached != null) {
-        try {
-          final length = await cached.length();
-          if (length > 0 && length <= maxBytes) {
-            return await cached.readAsBytes();
+      final cipher = await _tryCipher();
+      // Kho mã hoá mà chưa có khoá: không đọc / ghi kho, chỉ tải.
+      final useCache = !_encrypted || cipher != null;
+      if (useCache) {
+        final cached = await _validEntry(file);
+        if (cached != null &&
+            cached.plainLength > 0 &&
+            cached.plainLength <= maxBytes) {
+          try {
+            final stored = await cached.file.readAsBytes();
+            return cipher == null ? stored : await cipher.decryptBytes(stored);
+          } on FileSystemException {
+            // Tệp vừa bị dọn: tải lại bên dưới.
+          } on MediaFileCorruptException {
+            await _deleteEntry(file);
+          } on Object {
+            // Lỗi giải mã khác (không chạy được isolate...): tải lại, giữ tệp.
           }
-        } on FileSystemException {
-          // Tệp vừa bị dọn / hỏng: tải lại bên dưới.
         }
       }
       final bytes = await download();
-      if (bytes.isNotEmpty &&
+      if (useCache &&
+          bytes.isNotEmpty &&
           bytes.lengthInBytes <= maxBytes &&
           await _stillCurrent(isStillCurrent)) {
-        if (await _writeAtomically(file, bytes)) {
-          _noteWritten(bytes.lengthInBytes);
+        Uint8List? stored;
+        try {
+          stored = cipher == null ? bytes : await cipher.encryptBytes(bytes);
+        } on Object {
+          stored = null; // Mã hoá lỗi: không lưu kho, vẫn trả bytes.
+        }
+        if (stored != null && await _writeAtomically(file, stored)) {
+          _noteWritten(stored.lengthInBytes);
         }
       }
       return bytes;
@@ -170,6 +490,9 @@ final class MediaDiskCache {
     var oldBytes = 0;
     var deletedFiles = 0;
     var deletedBytes = 0;
+    // Lần dọn đầu của mỗi lần chạy: xoá tệp chữ thường của bản app cũ (chưa
+    // mã hoá), không để lại bản rõ trong kho.
+    final sweepLegacy = _encrypted && !_legacySwept;
 
     await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is Directory) {
@@ -186,9 +509,13 @@ final class MediaDiskCache {
       if (stat.type != FileSystemEntityType.file) continue;
       final idle = now.difference(stat.modified);
       final partial = _partialName.hasMatch(entity.path);
-      final expired = partial ? idle > abandonedAge : idle > maxAge;
+      final legacy =
+          sweepLegacy &&
+          !partial &&
+          await MediaFileCipher.plaintextLength(entity) == null;
+      final expired = legacy || (partial ? idle > abandonedAge : idle > maxAge);
       if (expired) {
-        if (await _deleteQuietly(entity)) {
+        if (await _deleteEntry(entity)) {
           deletedFiles += 1;
           deletedBytes += stat.size;
         }
@@ -216,7 +543,7 @@ final class MediaDiskCache {
       });
       for (final entry in old) {
         if (oldBytes <= oldBudget) break;
-        if (await _deleteQuietly(entry.file)) {
+        if (await _deleteEntry(entry.file)) {
           oldBytes -= entry.size;
           deletedFiles += 1;
           deletedBytes += entry.size;
@@ -224,21 +551,12 @@ final class MediaDiskCache {
       }
     }
 
-    // Thư mục sâu nhất trước, để thư mục cha thành rỗng thì xoá được luôn.
-    directories.sort(
-      (left, right) => right.path.length.compareTo(left.path.length),
-    );
-    for (final directory in directories) {
-      try {
-        final stat = await directory.stat();
-        if (now.difference(stat.modified) <= abandonedAge) continue;
-        if (await directory.list(followLinks: false).isEmpty) {
-          await directory.delete();
-        }
-      } on FileSystemException {
-        // Thư mục vừa có tệp mới / đã bị xoá: bỏ qua.
-      }
-    }
+    await _deleteEmptyDirectories(directories, now);
+
+    if (sweepLegacy) _legacySwept = true;
+
+    // Bản sao bản rõ: hạn 1 giờ / 512 MB (xem [trimPlaintextCopies]).
+    await trimPlaintextCopies();
 
     return MediaDiskCacheTrimResult(
       deletedFiles: deletedFiles,
@@ -333,6 +651,61 @@ final class MediaDiskCache {
     }
   }
 
+  /// Xoá thư mục rỗng cũ (không đổi trong [abandonedAge]), sâu nhất trước
+  /// để thư mục cha thành rỗng thì xoá được luôn.
+  Future<void> _deleteEmptyDirectories(
+    List<Directory> directories,
+    DateTime now,
+  ) async {
+    directories.sort(
+      (left, right) => right.path.length.compareTo(left.path.length),
+    );
+    for (final directory in directories) {
+      try {
+        final stat = await directory.stat();
+        if (now.difference(stat.modified) <= abandonedAge) continue;
+        if (await directory.list(followLinks: false).isEmpty) {
+          await directory.delete();
+        }
+      } on FileSystemException {
+        // Thư mục vừa có tệp mới / đã bị xoá: bỏ qua.
+      }
+    }
+  }
+
+  /// Xoá tệp kho [file] cùng bản sao bản rõ của nó (kho mã hoá).
+  Future<bool> _deleteEntry(File file) async {
+    final deleted = await _deleteQuietly(file);
+    if (_plainRoot != null) {
+      try {
+        final plain = await plainCopyFor(file);
+        if (plain.path != file.path) await _deleteQuietly(plain);
+      } on Object {
+        // Không tính được chỗ bản sao: lượt dọn bản rõ sẽ xoá theo hạn.
+      }
+    }
+    return deleted;
+  }
+
+  /// Đánh dấu bản sao bản rõ vừa dùng (tính hạn [plainMaxIdle] lại từ đầu).
+  Future<void> _touch(File file) async {
+    try {
+      await file.setLastModified(_now());
+    } on FileSystemException {
+      // Không đánh dấu được thì bản sao chỉ bị dọn sớm hơn.
+    }
+  }
+
+  Future<void> _awaitInFlight(String key) async {
+    final pending = _inFlight[key];
+    if (pending == null) return;
+    try {
+      await pending;
+    } on Object {
+      // Lượt kia lỗi: nơi gọi tự làm lại.
+    }
+  }
+
   Future<bool> _deleteQuietly(File file) async {
     try {
       await file.delete();
@@ -341,6 +714,15 @@ final class MediaDiskCache {
       return false;
     }
   }
+}
+
+/// Kho mã hoá chưa có khoá (chưa gắn, kho tin chưa mở được): lượt tải ngầm
+/// (`keepPlainCopy: false`) không làm gì.
+final class MediaCacheUnavailableException implements Exception {
+  const MediaCacheUnavailableException();
+
+  @override
+  String toString() => 'MediaCacheUnavailableException';
 }
 
 final class MediaDiskCacheTrimResult {
@@ -353,6 +735,78 @@ final class MediaDiskCacheTrimResult {
   final int deletedFiles;
   final int deletedBytes;
   final int remainingBytes;
+}
+
+final class _ValidEntry {
+  const _ValidEntry(this.file, this.plainLength);
+
+  final File file;
+
+  /// Cỡ bản rõ (kho mã hoá: đọc từ đầu tệp; kho thường: cỡ tệp).
+  final int plainLength;
+}
+
+/// Khoá bất đồng bộ chung / riêng: nhiều lượt `shared` chạy cùng lúc; lượt
+/// `exclusive` chờ mọi lượt `shared` xong và chặn lượt mới tới khi xong. Xếp
+/// hàng theo thứ tự gọi (lượt `shared` gọi sau một lượt `exclusive` đang chờ
+/// thì chờ theo), nên không lượt nào chờ mãi. KHÔNG gọi lồng (lấy khoá trong
+/// lúc đang giữ khoá): có thể kẹt.
+final class _SharedExclusiveLock {
+  int _shared = 0;
+  bool _exclusive = false;
+  final Queue<({bool exclusive, Completer<void> ready})> _waiting = Queue();
+
+  Future<T> shared<T>(Future<T> Function() action) async {
+    if (_exclusive || _waiting.isNotEmpty) {
+      await _wait(exclusive: false);
+    } else {
+      _shared += 1;
+    }
+    try {
+      return await action();
+    } finally {
+      _shared -= 1;
+      _wakeUp();
+    }
+  }
+
+  Future<T> exclusive<T>(Future<T> Function() action) async {
+    if (_exclusive || _shared > 0 || _waiting.isNotEmpty) {
+      await _wait(exclusive: true);
+    } else {
+      _exclusive = true;
+    }
+    try {
+      return await action();
+    } finally {
+      _exclusive = false;
+      _wakeUp();
+    }
+  }
+
+  /// Chờ tới lượt; [_wakeUp] đã tính lượt này vào [_shared] / [_exclusive]
+  /// trước khi báo.
+  Future<void> _wait({required bool exclusive}) {
+    final ready = Completer<void>();
+    _waiting.add((exclusive: exclusive, ready: ready));
+    return ready.future;
+  }
+
+  void _wakeUp() {
+    while (_waiting.isNotEmpty && !_exclusive) {
+      final next = _waiting.first;
+      if (next.exclusive) {
+        if (_shared > 0) return;
+        _waiting.removeFirst();
+        _exclusive = true;
+        next.ready.complete();
+        return;
+      }
+      _waiting.removeFirst();
+      _shared += 1;
+      next.ready.complete();
+    }
+  }
 }
 
 final class _CachedEntry {

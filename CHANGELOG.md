@@ -3,6 +3,33 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.83.0 · 08/12/2026
+### Mã hoá dữ liệu lưu trên điện thoại: kho tin, nháp, hàng chờ gửi và tệp đã tải
+- Kho tin trên máy (tin đã tải, nháp, hàng chờ gửi...) nay được mã hoá (SQLite3MultipleCiphers, ChaCha20-Poly1305).
+  Khoá 32 byte ngẫu nhiên nằm trong kho khoá của máy (iPhone: Keychain chỉ máy này; Android: Keystore, ở vùng riêng
+  tách khỏi phiên đăng nhập), không theo bản sao lưu sang máy khác. Android 12 trở lên: dữ liệu của app cũng không được
+  chép khi sao lưu hay chuyển dữ liệu sang máy mới. Ai chép được thư mục dữ liệu của app (bản sao lưu, công cụ đọc bộ
+  nhớ máy) mà không lấy được khoá trong kho khoá của máy thì không đọc được kho tin.
+- Lần đầu mở bản này, kho tin cũ được chuyển sang dạng mã hoá: chép sang tệp mới, kiểm toàn vẹn và số dòng từng bảng
+  rồi mới thay tệp cũ, nên không mất tin, nháp hay hàng chờ gửi; bị tắt giữa chừng, máy bận, đầy bộ nhớ hay tệp mới
+  chép ra bị lỗi thì giữ nguyên kho cũ và lần sau làm lại. Kho tin cũ bị hỏng không chuyển được thì được cất riêng
+  (vẫn ở dạng chưa mã hoá) và app tạo kho mới.
+- Đọc kho khoá của máy bị lỗi thì app báo lỗi và thử lại lần sau, không xoá kho tin. Riêng Android: 3 lần mở app liên
+  tiếp vẫn không đọc được khoá (kho khoá của máy hỏng) thì xử lý như mất khoá (xem dưới). Mở kho tin lỗi (máy bận, đầy
+  bộ nhớ...) thì app tự mở lại sau 5 giây, rồi giãn dần tới mỗi phút một lần, không phải tắt app.
+- Ảnh, video, ghi âm, tệp đã tải lưu trên máy ở dạng mã hoá. Trong lúc app chạy, tệp vừa mở (để phát hoặc mở bằng app
+  khác) còn ở dạng thường trong thư mục tạm riêng của app; bị xoá sau 1 giờ không dùng (app kiểm mỗi 15 phút khi đang
+  mở và khi trở lại từ nền), khi tổng vượt 512 MB (xoá tệp cũ nhất), khi mở lại app và khi đăng xuất. Tệp đang mở bằng
+  app khác quá 1 giờ có thể bị xoá: khi đó mở lại tệp từ app. Video tải sẵn ở nền không để lại bản thường. Tệp chưa mã
+  hoá của bản cũ bị xoá ở lần dọn đầu tiên, cần thì app tải lại.
+- Ảnh đại diện đã cắt được xoá ngay sau khi tải lên; video đã nén chờ gửi còn sót được xoá khi mở app.
+- Đổi so với trước: tệp chia sẻ (mục Công việc) và âm thanh giải từ ghi âm không còn giữ qua các lần mở app, mở lại thì
+  tải lại. Nếu khoá trong kho khoá của máy mất hẳn (ví dụ khôi phục sang máy mới) thì kho tin cũ không đọc được nữa: tệp
+  được cất riêng (giữ tối đa 2 bản), app tạo kho mới và tải lại từ máy chủ; hàng chờ gửi chưa kịp gửi lúc đó bị mất.
+- Còn lại: ghi âm vừa thu chờ gửi vẫn nằm ở dạng thường trong thư mục tạm của app cho tới khi hệ điều hành dọn (hàng chờ
+  gửi cần tệp này để gửi lại).
+- Đây chưa phải mã hoá đầu cuối: máy chủ vẫn đọc được nội dung tin. Mã hoá đầu cuối làm ở các bước sau.
+
 ## 1.82.0 · 08/12/2026
 ### VPSTTT IDE: vào nhanh hơn (tải sẵn trang, giữ trang khi rời màn), xem số liệu từng lần vào
 - Bấm ô VPSTTT IDE: trang IDE bắt đầu tải ngay trong lúc hộp Face ID / vân tay đang hiện, thay vì chờ quét xong mới

@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 
 import '../../../../core/audio/playable_audio.dart';
 import '../../../../core/security/instance_scope.dart';
+import '../../../../core/storage/media_disk_cache.dart';
 import '../../domain/entities/chat_message.dart';
 import 'attachment_media_cache_keys.dart';
 import 'scoped_attachment_file_store.dart';
@@ -14,13 +15,17 @@ import 'scoped_attachment_file_store.dart';
 /// Tính đúng tệp kho mà widget media đã ghi (cùng hàm đặt khoá trong
 /// `attachment_media_cache_keys.dart`): ảnh gốc, ảnh thu nhỏ, ảnh bìa video,
 /// video, tin thoại + WAV giải mã, tệp (mở bằng app khác / lưu vào thư viện).
-/// Không đụng tệp của tin khác.
+/// Không đụng tệp của tin khác. Xoá cả bản rõ đang mở (bản giải mã) của
+/// từng tệp kho.
 final class AttachmentCacheEvictor {
   const AttachmentCacheEvictor({
     ScopedAttachmentFileStore store = const ScopedAttachmentFileStore(),
-  }) : _store = store;
+    MediaDiskCache? cache,
+  }) : _store = store,
+       _cache = cache;
 
   final ScopedAttachmentFileStore _store;
+  final MediaDiskCache? _cache;
 
   /// Mọi tệp kho có thể có của [attachments] (tệp chưa từng tải thì không có
   /// trên máy, xoá bỏ qua).
@@ -104,6 +109,7 @@ final class AttachmentCacheEvictor {
       apiBaseUri: apiBaseUri,
       attachments: attachments,
     );
+    final cache = _cache ?? attachmentMediaCache;
     var deleted = 0;
     for (final file in files) {
       try {
@@ -111,6 +117,13 @@ final class AttachmentCacheEvictor {
         deleted += 1;
       } on FileSystemException {
         // Chưa từng tải / đã bị dọn: không có gì để xoá.
+      }
+      final plain = await cache.plainCopyFor(file);
+      if (plain.path == file.path) continue;
+      try {
+        await plain.delete();
+      } on FileSystemException {
+        // Chưa từng mở bản rõ: không có gì để xoá.
       }
     }
     return deleted;

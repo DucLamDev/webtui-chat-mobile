@@ -61,6 +61,9 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
   int _imageCacheEpoch = 0;
   StreamSubscription<Uri>? _deepLinkSubscription;
   Timer? _ideWebPrewarm;
+
+  /// Dọn định kỳ kho tệp đã tải (gồm bản rõ quá 1 giờ) khi app đang mở.
+  Timer? _attachmentTrimTimer;
   bool _wasInBackground = false;
   late final AppDeepLinkCoordinator _deepLinkCoordinator;
   late final Listenable _routerChanges;
@@ -97,10 +100,16 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
     _routerChanges = ref.read(appRouterProvider).routerDelegate;
     _routerChanges.addListener(_resumePendingLink);
     Future<void>.microtask(_startDeepLinkHandling);
-    // Dọn kho tệp đã tải (quá 7 ngày không dùng / vượt 1 GB) sau khi app lên.
+    // Kho tệp đã tải lưu bản mã; khoá gốc nằm trong kho tin (DB mã hoá).
+    attachmentMediaCipher.bind(
+      () => ref.read(appDatabaseProvider).mediaCacheKey(),
+    );
+    // Dọn kho tệp đã tải (quá 7 ngày không dùng / vượt 1 GB) sau khi app lên,
+    // rồi mỗi 15 phút khi app đang mở.
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => attachmentMediaCache.scheduleTrim(),
     );
+    _startAttachmentTrimTimer();
     _scheduleIdeWebPrewarm();
   }
 
@@ -110,13 +119,35 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
       // Chỉ khi thật sự từ nền trở lại. Hộp Face ID / thông báo hệ thống chỉ
       // làm app "inactive" rồi "resumed": huỷ Face ID ở cổng IDE không được
       // kéo theo một lượt tải sẵn mới.
-      if (_wasInBackground) _scheduleIdeWebPrewarm();
+      if (_wasInBackground) {
+        _scheduleIdeWebPrewarm();
+        _startAttachmentTrimTimer();
+        // Bản rõ của tệp đã tải không dùng quá 1 giờ: xoá. KHÔNG xoá lúc vào
+        // nền (mở tệp bằng app khác cũng làm app này vào nền).
+        unawaited(trimPlaintextAttachmentCopies());
+      }
       _wasInBackground = false;
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _wasInBackground = true;
       _ideWebPrewarm?.cancel();
+      _attachmentTrimTimer?.cancel();
+    } else if (state == AppLifecycleState.detached) {
+      // App đóng: xoá bản rõ của tệp đã tải (không chắc hệ điều hành báo kịp,
+      // lần mở sau bootstrap xoá lại).
+      unawaited(clearPlaintextAttachmentCopies());
     }
+  }
+
+  /// Mỗi [attachmentTrimPeriod] gọi `scheduleTrim` của kho tệp đã tải (dọn kho
+  /// tệp đã tải và bản rõ không dùng quá 1 giờ). Dừng khi app vào nền, chạy
+  /// lại khi trở lại.
+  void _startAttachmentTrimTimer() {
+    _attachmentTrimTimer?.cancel();
+    _attachmentTrimTimer = Timer.periodic(
+      attachmentTrimPeriod,
+      (_) => attachmentMediaCache.scheduleTrim(),
+    );
   }
 
   /// Tải sẵn trang VPSTTT IDE trên Wi-Fi sau khi app lên / trở lại trước (xem
@@ -235,6 +266,7 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ideWebPrewarm?.cancel();
+    _attachmentTrimTimer?.cancel();
     _deepLinkSubscription?.cancel();
     _routerChanges.removeListener(_resumePendingLink);
     super.dispose();

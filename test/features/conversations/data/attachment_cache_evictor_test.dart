@@ -227,6 +227,61 @@ void main() {
     expect(await otherAccount.exists(), isTrue);
   });
 
+  test('xoá cả bản giải mã đang mở (webtui-open-v1) của tệp kho', () async {
+    final document = attachment(
+      messageId: 'msg-1',
+      fileId: 'f-doc',
+      name: 'bao-cao.pdf',
+      mimeType: 'application/pdf',
+      byteSize: 900,
+    );
+    final other = attachment(
+      messageId: 'msg-2',
+      fileId: 'f-khac',
+      name: 'khac.pdf',
+      mimeType: 'application/pdf',
+      byteSize: 900,
+    );
+    Future<File> openedCopy(File cacheFile) async {
+      final plain = await attachmentMediaCache.plainCopyFor(cacheFile);
+      await plain.parent.create(recursive: true);
+      await plain.writeAsString('bản rõ');
+      return plain;
+    }
+
+    final mine = await cached('file', download('f-doc'), name: 'bao-cao.pdf');
+    final otherFile = await cached(
+      'file',
+      download('f-khac'),
+      name: 'khac.pdf',
+    );
+    final minePlain = await openedCopy(mine);
+    final otherPlain = await openedCopy(otherFile);
+    expect(
+      path.split(path.relative(minePlain.path, from: temp.path)).first,
+      'webtui-open-v1',
+    );
+
+    await const AttachmentCacheEvictor().evict(
+      instanceScope: server,
+      accountKey: account,
+      apiBaseUri: apiBaseUri,
+      attachments: [document],
+    );
+
+    expect(await mine.exists(), isFalse);
+    expect(await minePlain.exists(), isFalse);
+    // Bản rõ của tệp kho đã bị dọn trước đó vẫn bị xoá theo.
+    await otherFile.delete();
+    await const AttachmentCacheEvictor().evict(
+      instanceScope: server,
+      accountKey: account,
+      apiBaseUri: apiBaseUri,
+      attachments: [other],
+    );
+    expect(await otherPlain.exists(), isFalse);
+  });
+
   test('bộ nhớ tệp đính kèm bỏ được mục của một tin', () {
     final memo = MessageAttachmentMemo();
     final key = MessageAttachmentMemo.keyFor(

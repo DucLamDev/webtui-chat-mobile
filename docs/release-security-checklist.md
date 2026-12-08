@@ -22,6 +22,18 @@ Use this checklist before any internal, beta, or production Android release.
 
 - Local cache is scoped by workspace where data is tenant-specific.
 - Clear cache does not delete message drafts or outbox retries.
+- The local database is opened through SQLite3MultipleCiphers (`hooks: user_defines: sqlite3: source: sqlite3mc`);
+  `applyDatabaseKey` refuses to open it when the bundled SQLite is not sqlite3mc.
+- The local database key lives in its own secure-storage namespace with `resetOnError: false`; a keystore read
+  error is surfaced (never treated as "no key"), and unreadable databases are set aside, not deleted. On Android
+  only, a read error on 3 consecutive app launches is treated as a lost key (database set aside, new key).
+- `android/app/src/main/res/xml/data_extraction_rules.xml` excludes all app data from cloud backup and
+  device-to-device transfer (Android 12+), on top of `android:allowBackup="false"`.
+- Downloaded attachments under `webtui-attachments-v2` are stored encrypted. While the app runs, plaintext copies of
+  recently opened files exist in `webtui-open-v1`; they are removed after 1 hour unused, when the total exceeds 512 MB
+  (oldest first), on app start, on exit (when the OS reports it) and on logout. Background video prefetch keeps no
+  plaintext copy.
+- Known gap: just-recorded voice messages waiting in the outbox stay as plaintext files in the app temp directory.
 - Workspace switch resets runtime scoped state.
 - Outbox retry uses `client_message_id`/`Idempotency-Key` to avoid duplicate messages.
 
