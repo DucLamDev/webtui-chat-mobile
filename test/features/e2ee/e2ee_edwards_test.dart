@@ -161,6 +161,20 @@ void main() {
     await expectLater(ed25519Verify(pub, msg, sig), _signature);
   });
 
+  test('R là điểm đơn vị (ghi chuẩn, S = k·a) bị từ chối', () async {
+    // R = điểm đơn vị, S = k·a: [S]B = [k]A = R + [k]A nên bộ kiểm của thư
+    // viện và bộ có nhân cofactor đều nhận, bộ kiểm kiểu libsodium thì không.
+    // Người ký thật không ra R này nên lõi cấm hẳn.
+    final pub = await ed25519PublicKey(seed);
+    final r = edEncode(edIdentity);
+    expect(toHex(r), toHex(identityKey));
+    final s = (edChallenge(r, pub, msg) * edSecret(seed)) % edL;
+    final sig = Uint8List.fromList([...r, ...le32(s)]);
+    expect(cofactoredVerify(pub, msg, sig), isTrue);
+    expect(await _libraryVerify(pub, msg, sig), isTrue);
+    await expectLater(ed25519Verify(pub, msg, sig), _signature);
+  });
+
   test('R là điểm đơn vị ghi không chuẩn bị từ chối', () async {
     final pub = await ed25519PublicKey(seed);
     final r = le32(edP + BigInt.one);

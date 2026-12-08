@@ -270,7 +270,7 @@ Future<void> _verifyEpochFor(
   List<int> sig,
   DeviceKeyLookup lookup,
 ) async {
-  final creator = lookup(e.creatorUserId, e.creatorDeviceId);
+  final creator = _lookupDevice(lookup, e.creatorUserId, e.creatorDeviceId);
   if (creator == null) {
     throw _mismatch('không tìm thấy máy tạo đợt trong danh sách máy đã kiểm');
   }

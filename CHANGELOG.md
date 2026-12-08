@@ -9,13 +9,15 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   Ed25519, trao khoá cho từng máy bằng HPKE, mã hoá tin và tệp bằng AES-256-GCM, danh sách máy, nhật ký thành viên,
   đợt khoá, sao lưu khoá, gói lịch sử, mã khôi phục, ghép máy bằng QR và mã an toàn.
 - Lõi phải khớp từng byte với bản chuẩn: qua dữ liệu thử chính thức của RFC 8032 (Ed25519), RFC 9180 (HPKE) và bộ dữ
-  liệu thử mã hoá đầu cuối v1 gồm các ca đúng và 159 ca tấn công (sửa byte, giả chữ ký, tráo khoá, trả dữ liệu cũ,
-  khoá / chữ ký có thành phần bậc thấp...). Luật kiểm chữ ký chặt hơn RFC 8032 để app, web và máy chủ cùng một kết
-  luận với cùng một chữ ký.
+  liệu thử mã hoá đầu cuối v1 gồm các ca đúng và 160 ca tấn công (sửa byte, giả chữ ký, tráo khoá, trả dữ liệu cũ,
+  khoá / chữ ký có thành phần bậc thấp, chữ ký có R là điểm đơn vị...). Luật kiểm chữ ký chặt hơn RFC 8032 để app, web
+  và máy chủ cùng một kết luận với cùng một chữ ký.
 - Khoá chủ của một người đổi luôn báo lỗi riêng (để giao diện buộc hỏi người dùng so lại mã an toàn), khoá sai độ dài
   bị từ chối, và các hàm chỉ để sinh dữ liệu thử (tự chọn nonce, khoá tạm) tách sang `testing.dart`: mã chạy thật chỉ
   dùng được hàm tự sinh ngẫu nhiên. Kiểm chữ ký Ed25519 luôn qua lõi, không gọi thẳng hàm của thư viện (hàm này nhận
   nhầm một số chữ ký giả; đã có test giữ chặt).
+- Hàm tra khoá máy do phần gọi truyền vào bị lỗi thì lõi báo "không khớp" như bản chuẩn; ghép máy bằng QR chỉ nhận
+  khoá dùng chung đúng 32 byte ở mọi bước.
 - Thêm gói `cryptography` 2.9.0, ghim đúng bản.
 - Chưa có màn hình hay thay đổi cách nhắn tin: người dùng chưa thấy gì khác. Phần nối vào chat làm ở bước sau.
 

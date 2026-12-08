@@ -80,6 +80,14 @@ final class LinkQr {
   final Uint8List psk;
   final Uint8List bundleHash;
 
+  /// psk và băm bộ khoá đúng 32 byte. HPKE chế độ psk chỉ đòi psk tối thiểu
+  /// 32 byte nên phải tự chặn ở mọi chỗ dùng QR, như kiểu [32]byte của bản Go.
+  void _checkKeySizes() {
+    if (psk.length != 32 || bundleHash.length != 32) {
+      throw _malformed('QR sai độ dài khoá');
+    }
+  }
+
   /// "chathub-link:" + base64url (không đệm) của bản ghi.
   String encode() {
     final originBytes = utf8.encode(origin);
@@ -88,9 +96,7 @@ final class LinkQr {
         sessionId.isZero) {
       throw _malformed('QR thiếu địa chỉ hoặc mã phiên');
     }
-    if (psk.length != 32 || bundleHash.length != 32) {
-      throw _malformed('QR sai độ dài khoá');
-    }
+    _checkKeySizes();
     final b = encodeTlv([
       ..._versionFields(),
       _bytesField(_tagQrOrigin, originBytes),
@@ -369,6 +375,7 @@ Future<LinkResponse> _sealLinkResponse(
   LinkSecrets s,
   List<int> ephemeral,
 ) async {
+  qr._checkKeySizes();
   final record = newDevice.encode();
   if (!_bytesEqual(linkBundleHash(record), qr.bundleHash) ||
       !_bytesEqual(h.bundleHash, qr.bundleHash) ||
@@ -423,6 +430,7 @@ openLinkResponse(
   LinkDevice ownDevice,
   LinkResponse resp,
 ) async {
+  qr._checkKeySizes();
   final record = ownDevice.encode();
   if (!_bytesEqual(linkBundleHash(record), qr.bundleHash) ||
       ownDevice.deviceId != self.deviceId ||

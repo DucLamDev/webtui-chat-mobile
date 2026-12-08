@@ -387,10 +387,13 @@ Future<MembershipState> applyMemberships(
     final m = parseMembership(entry.record);
     final Device? actor;
     if (i < anchored) {
-      actor = keys.any(m.actorUserId, m.actorDeviceId);
+      actor = _lookupDevice(keys.any, m.actorUserId, m.actorDeviceId);
     } else {
-      actor = keys.current(m.actorUserId, m.actorDeviceId);
-      if (actor == null && keys.any(m.actorUserId, m.actorDeviceId) != null) {
+      // `current` ném lỗi cũng coi như không có, rồi mới tra `any`: giữ được
+      // phân loại `recordByRemovedDevice`.
+      actor = _lookupDevice(keys.current, m.actorUserId, m.actorDeviceId);
+      if (actor == null &&
+          _lookupDevice(keys.any, m.actorUserId, m.actorDeviceId) != null) {
         throw _mismatch(
           'bản ghi thành viên do máy đã gỡ ký',
           E2eeMismatchReason.recordByRemovedDevice,

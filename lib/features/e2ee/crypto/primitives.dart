@@ -113,6 +113,17 @@ final class SignedRecord {
 /// "không có máy này" — giống Go. Hàm tra ném lỗi sẽ làm mất phân biệt đó.
 typedef DeviceKeyLookup = Device? Function(E2eeId userId, E2eeId deviceId);
 
+/// Gọi hàm tra khoá do bên gọi truyền vào. Hàm đó ném lỗi thì coi như không
+/// tìm thấy máy, để bên gọi báo `mismatch` như bản Go thay vì để lỗi lạ lọt ra
+/// ngoài phân loại lỗi của lõi.
+Device? _lookupDevice(DeviceKeyLookup lookup, E2eeId userId, E2eeId deviceId) {
+  try {
+    return lookup(userId, deviceId);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Hai cách tra khoá máy (đặc tả E2EE v1, mục 5.1): máy đã gỡ vẫn giữ khoá ký
 /// của nó (máy bị trộm) nên mọi thứ mới phải do máy trong danh sách mới nhất ký.
 final class DeviceKeys {
@@ -405,7 +416,7 @@ Future<Uint8List> ed25519Sign(List<int> seed, List<int> message) async {
 
 /// Kiểm chữ ký Ed25519 theo đúng thứ tự của đặc tả E2EE v1, mục 3: độ dài →
 /// khoá A (dạng chuẩn, không bậc thấp, trong nhóm con bậc L) → R (dạng chuẩn,
-/// trong nhóm con bậc L) → S < L → phương trình kiểm của thư viện. Lỗi là
+/// khác điểm đơn vị, trong nhóm con bậc L) → S < L → phương trình kiểm của thư viện. Lỗi là
 /// `signature`.
 ///
 /// Đây là chỗ DUY NHẤT trong lõi được gọi `Ed25519().verify`. Lý do: bộ kiểm

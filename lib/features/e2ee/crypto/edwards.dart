@@ -4,7 +4,7 @@ part of 'e2ee_core.dart';
 // mục 3). Bộ kiểm không nhân cofactor ([S]B = R + [k]A) và có nhân cofactor
 // ([8][S]B = [8]R + [8][k]A) cho kết quả khác nhau khi A hay R có thành phần
 // bậc thấp, nên mọi khoá ký phải ở dạng chuẩn, không bậc thấp, nằm trong nhóm
-// con bậc L, và R cũng ở dạng chuẩn, trong nhóm con bậc L.
+// con bậc L, và R cũng ở dạng chuẩn, khác điểm đơn vị, trong nhóm con bậc L.
 //
 // Tính bằng BigInt (chậm hơn bản hằng thời gian nhưng chỉ chạy trên dữ liệu
 // công khai). Toạ độ mở rộng (X : Y : Z : T) để không phải nghịch đảo ở mỗi
@@ -174,14 +174,19 @@ void _checkSigningKeyUncached(List<int> pub) {
   }
 }
 
-/// Kiểm R (32 byte đầu) của chữ ký: dạng chuẩn và [L]R = điểm đơn vị (cho phép
-/// R là điểm đơn vị). Lỗi là `malformed`.
+/// Kiểm R (32 byte đầu) của chữ ký: dạng chuẩn, khác điểm đơn vị và [L]R =
+/// điểm đơn vị. R = điểm đơn vị (S = k·a) qua phương trình kiểm của một số thư
+/// viện nhưng bị bộ kiểm khác từ chối, người ký thật không bao giờ ra R này nên
+/// cấm hẳn để mọi máy cùng kết luận. Lỗi là `malformed`.
 void _checkSignatureR(List<int> r) {
   final _EdExt p;
   try {
     p = _edDecode(r);
   } on E2eeException catch (e) {
     throw _malformed('${e.message} (R của chữ ký)');
+  }
+  if (p.isIdentity) {
+    throw _malformed('R của chữ ký là điểm đơn vị');
   }
   if (!_edMul(_edL, p).isIdentity) {
     throw _malformed('R của chữ ký có thành phần bậc thấp');

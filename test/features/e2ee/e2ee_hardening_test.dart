@@ -294,6 +294,167 @@ void main() {
     });
   });
 
+  group('ghép máy: psk của QR đúng 32 byte', () {
+    final lv = listOf(doc, 'link').firstWhere((v) => v['eph_priv'] != null);
+
+    LinkQr qrWithPsk(List<int> psk) {
+      final qr = parseLinkQr(strOf(lv, 'qr'));
+      return LinkQr(
+        origin: qr.origin,
+        sessionId: qr.sessionId,
+        psk: psk,
+        bundleHash: qr.bundleHash,
+      );
+    }
+
+    // HPKE chế độ psk nhận psk từ 32 byte trở lên, nên psk dài hơn phải bị
+    // chặn ở lõi chứ không trông vào HPKE.
+    for (final n in [31, 33, 64]) {
+      test('psk $n byte bị chặn khi mở và khi tạo câu trả lời', () async {
+        final qr = qrWithPsk(Uint8List(n)..fillRange(0, n, 7));
+        expect(qr.encode, _malformed);
+        final self = DeviceSecrets(
+          userId: idOf(lv, 'user_id'),
+          deviceId: idOf(lv, 'new_device_id'),
+          dskSeed: hx(lv, 'new_dsk_seed'),
+          dekPrivate: hx(lv, 'new_dek_priv'),
+        );
+        final own = parseLinkDevice(hx(lv, 'device_record'));
+        final resp = LinkResponse(
+          header: hx(lv, 'header'),
+          enc: hx(lv, 'enc'),
+          ciphertext: hx(lv, 'ciphertext'),
+        );
+        await expectLater(openLinkResponse(self, qr, own, resp), _malformed);
+        final good = await openLinkResponse(
+          self,
+          parseLinkQr(strOf(lv, 'qr')),
+          own,
+          resp,
+        );
+        await expectLater(
+          sealLinkResponseWithEphemeral(
+            qr,
+            own,
+            good.header,
+            good.secrets,
+            hx(lv, 'eph_priv'),
+          ),
+          _malformed,
+        );
+      });
+    }
+  });
+
+  group('hàm tra khoá của bên gọi ném lỗi là mismatch', () {
+    Never fail(E2eeId u, E2eeId d) => throw StateError('kho khoá lỗi');
+
+    Future<MembershipState> apply(Json v, DeviceKeys keys) => applyMemberships(
+      idOf(v, 'workspace_id'),
+      idOf(v, 'channel_id'),
+      signedLogOf(listOf(v, 'log')),
+      keys,
+      now: intOf(v, 'now'),
+    );
+
+    test('nhật ký thành viên: cả hai cách tra đều ném lỗi', () async {
+      final v = _named(doc, 'membership', 'nhóm: chỉ có bản ghi đầu');
+      await apply(v, keysFrom(listOf(v, 'devices')));
+      await expectLater(
+        apply(v, DeviceKeys(current: fail, any: fail)),
+        _mismatch,
+      );
+    });
+
+    test(
+      'nhật ký thành viên: `current` ném lỗi vẫn giữ lý do máy đã gỡ',
+      () async {
+        final iv = listOf(
+          doc,
+          'invalid',
+        ).firstWhere((v) => v['expect'] == 'record_by_removed_device');
+        final v = iv['input'] as Json;
+        final base = keysFrom(listOf(v, 'devices'));
+        final keys = DeviceKeys(
+          current: (u, d) => base.current(u, d) ?? fail(u, d),
+          any: base.any,
+        );
+        await expectLater(
+          apply(v, keys),
+          throwsA(
+            isA<E2eeException>()
+                .having((e) => e.kind, 'kind', E2eeErrorKind.mismatch)
+                .having(
+                  (e) => e.reason,
+                  'reason',
+                  E2eeMismatchReason.recordByRemovedDevice,
+                ),
+          ),
+        );
+        // `any` cũng ném lỗi thì chỉ còn là không tìm thấy máy ký.
+        await expectLater(
+          apply(v, DeviceKeys(current: keys.current, any: fail)),
+          throwsA(
+            isA<E2eeException>()
+                .having((e) => e.kind, 'kind', E2eeErrorKind.mismatch)
+                .having((e) => e.reason, 'reason', isNull),
+          ),
+        );
+      },
+    );
+
+    test('đợt khoá trong sao lưu: tra máy tạo đợt ném lỗi', () async {
+      final bv = listOf(doc, 'backup').first;
+      final entry = BackupEntry(
+        header: hx(bv, 'header'),
+        nonce: hx(bv, 'nonce'),
+        ciphertext: hx(bv, 'ciphertext'),
+      );
+      await expectLater(
+        openBackup(
+          hx(bv, 'bk'),
+          idOf(bv, 'bk_id'),
+          idOf(bv, 'user_id'),
+          entry,
+          fail,
+        ),
+        _mismatch,
+      );
+    });
+
+    test('đợt khoá trong gói lịch sử: tra máy tạo đợt ném lỗi', () async {
+      final hv = listOf(doc, 'history').first;
+      await expectLater(
+        openHistory(
+          hx(hv, 'hk'),
+          idOf(hv, 'recipient_user_id'),
+          HistoryBundle(
+            header: hx(hv, 'header'),
+            nonce: hx(hv, 'nonce'),
+            ciphertext: hx(hv, 'ciphertext'),
+          ),
+          fail,
+        ),
+        _mismatch,
+      );
+    });
+  });
+
+  group('tệp đúng bội của khối 64 KiB', () {
+    // Khối đủ cỡ cuối cùng mang cờ khối cuối, không thêm khối rỗng phía sau
+    // (như EncryptFile của bản Go): cỡ bản mã khớp encryptedFileSize.
+    for (final n in [fileChunkSize, 2 * fileChunkSize]) {
+      test('$n byte', () async {
+        final fk = FileKey(key: Uint8List(32), noncePrefix: Uint8List(7));
+        final plain = filePattern(n);
+        final ct = await encryptFileWithKey(fk, plain);
+        expect(ct.length, encryptedFileSize(n));
+        expect(ct.length, n + (n ~/ fileChunkSize) * 16);
+        expect(await decryptFile(fk, ct), plain);
+      });
+    }
+  });
+
   group('API công khai tự sinh khoá', () {
     test('encryptFile mỗi lần một khoá tệp mới', () async {
       final plain = filePattern(100);
