@@ -6,23 +6,59 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../core/security/instance_scope.dart';
+import '../../../../core/storage/encrypted_media_file.dart';
 import '../../../../core/storage/media_disk_cache.dart';
 import '../../../auth/application/use_cases/current_user_id_use_case.dart';
 
 const _cacheRootName = 'webtui-attachments-v2';
 
+/// Thư mục tạm riêng của app cho BẢN RÕ: bản giải mã của tệp kho để phát /
+/// mở bằng app khác, WAV giải từ ghi âm, tệp chia sẻ, tệp theo phiên. Xoá
+/// hết khi app khởi động / đóng ([clearPlaintextAttachmentCopies]) và theo máy
+/// chủ khi đăng xuất ([ScopedAttachmentFileStore.clearScope]).
+const _plainRootName = 'webtui-open-v1';
+
+/// Loại tệp trong "kho đệm lâu dài" nhưng vẫn là bản rõ do nơi khác tự ghi
+/// (không qua [attachmentMediaCache]): đặt dưới [_plainRootName] để không
+/// bao giờ nằm lâu trên máy ở dạng thường. Mất khi mở lại app, tạo lại được.
+const _plaintextCachePurposes = {'playable-audio', 'shared-files'};
+
 /// Tên thư mục kho đệm lâu dài trong thư mục của máy chủ. Không trùng được
 /// thư mục theo phiên (tên băm sha256 64 ký tự).
 const _mediaCacheDirectoryName = 'cache';
 
-/// Kho đệm dùng chung của app cho mọi tệp dưới `webtui-attachments-v2` (kể cả
-/// thư mục theo phiên của các lần mở app trước): giữ tối đa 7 ngày kể từ lần
-/// dùng cuối, tổng tối đa 1 GB, xoá tệp lâu không dùng nhất trước.
+/// Khoá mã hoá kho tệp đã tải: app gắn khi khởi động
+/// (`attachmentMediaCipher.bind(appDatabase.mediaCacheKey)`).
+final MediaCacheCipherSource attachmentMediaCipher = MediaCacheCipherSource();
+
+/// Kho đệm dùng chung của app cho mọi tệp dưới `webtui-attachments-v2`: giữ
+/// tối đa 7 ngày kể từ lần dùng cuối, tổng tối đa 1 GB, xoá tệp lâu không
+/// dùng nhất trước. Tệp trong kho luôn là bản mã; bản rõ để phát / mở chỉ
+/// nằm dưới `webtui-open-v1` (xem [MediaDiskCache]).
 final MediaDiskCache attachmentMediaCache = MediaDiskCache(
   root: () async => Directory(
     path.join((await getTemporaryDirectory()).path, _cacheRootName),
   ),
+  plainRoot: _plainRoot,
+  cipher: attachmentMediaCipher.load,
 );
+
+Future<Directory> _plainRoot() async =>
+    Directory(path.join((await getTemporaryDirectory()).path, _plainRootName));
+
+/// Xoá mọi bản rõ của tệp đã tải (bản giải mã, WAV, tệp chia sẻ, tệp theo
+/// phiên). Gọi khi app khởi động và khi app đóng.
+Future<void> clearPlaintextAttachmentCopies() =>
+    attachmentMediaCache.clearPlaintextCopies();
+
+/// Khoảng cách giữa hai lần app tự dọn kho tệp đã tải khi đang mở (bằng
+/// `MediaDiskCache.trimInterval`).
+const attachmentTrimPeriod = Duration(minutes: 15);
+
+/// Dọn bản rõ không dùng quá 1 giờ / vượt 512 MB (xem
+/// [MediaDiskCache.trimPlaintextCopies]). Gọi khi app trở lại từ nền.
+Future<void> trimPlaintextAttachmentCopies() =>
+    attachmentMediaCache.trimPlaintextCopies();
 
 /// Khoá tài khoản cho kho đệm lâu dài: mã người dùng (`sub`) trong access
 /// token. Không đọc được thì dùng thế hệ phiên: kho khi đó chỉ dùng lại được
@@ -44,6 +80,8 @@ final class ScopedAttachmentFileStore {
   /// Khác [directoryFor] (đổi mỗi lần mở app): tệp đã tải dùng lại được tới 7
   /// ngày. Vẫn nằm dưới thư mục của máy chủ nên [clearScope] (đăng xuất / đổi
   /// máy chủ / thu hồi phiên) xoá luôn; mỗi tài khoản một thư mục riêng.
+  /// Riêng `playable-audio`, `shared-files` (bản rõ do nơi khác ghi) nằm dưới
+  /// gốc bản rõ, mất khi mở lại app.
   Future<Directory> cacheDirectoryFor({
     required InstanceScope instanceScope,
     required String accountKey,
@@ -107,6 +145,26 @@ final class ScopedAttachmentFileStore {
     );
   }
 
+  /// Xoá bản rõ đang mở của một tài khoản (Thiết lập > xoá kho trên máy).
+  Future<void> clearAccountPlaintextCopies({
+    required InstanceScope instanceScope,
+    required String accountKey,
+  }) async {
+    final root = await getTemporaryDirectory();
+    final account = scopedMediaCacheAccountDirectoryRelativePath(
+      instanceScope: instanceScope,
+      accountKey: accountKey,
+    );
+    final target = Directory(
+      path.join(
+        root.path,
+        _plainRootName,
+        path.relative(account, from: _cacheRootName),
+      ),
+    );
+    if (await target.exists()) await target.delete(recursive: true);
+  }
+
   Future<File> fileFor({
     required InstanceScope instanceScope,
     required String sessionGeneration,
@@ -151,19 +209,22 @@ final class ScopedAttachmentFileStore {
     );
   }
 
+  /// Xoá mọi tệp của một máy chủ: kho bản mã và bản rõ đang mở.
   Future<void> clearScope(InstanceScope? instanceScope) async {
     if (instanceScope == null) return;
     final root = await getTemporaryDirectory();
-    final cacheRoot = Directory(path.join(root.path, _cacheRootName));
-    final target = Directory(
-      path.join(cacheRoot.path, _scopeDirectory(instanceScope)),
-    );
-    if (path.equals(
-          path.dirname(path.normalize(target.path)),
-          path.normalize(cacheRoot.path),
-        ) &&
-        await target.exists()) {
-      await target.delete(recursive: true);
+    for (final rootName in const [_cacheRootName, _plainRootName]) {
+      final cacheRoot = Directory(path.join(root.path, rootName));
+      final target = Directory(
+        path.join(cacheRoot.path, _scopeDirectory(instanceScope)),
+      );
+      if (path.equals(
+            path.dirname(path.normalize(target.path)),
+            path.normalize(cacheRoot.path),
+          ) &&
+          await target.exists()) {
+        await target.delete(recursive: true);
+      }
     }
   }
 }
@@ -199,13 +260,19 @@ String scopedMediaCacheDirectoryRelativePath({
   required String purpose,
 }) {
   final normalizedPurpose = _normalizedPurpose(purpose);
-  return path.join(
-    scopedMediaCacheAccountDirectoryRelativePath(
-      instanceScope: instanceScope,
-      accountKey: accountKey,
-    ),
-    normalizedPurpose,
+  final account = scopedMediaCacheAccountDirectoryRelativePath(
+    instanceScope: instanceScope,
+    accountKey: accountKey,
   );
+  if (_plaintextCachePurposes.contains(normalizedPurpose)) {
+    // Cùng đường dẫn nhưng dưới gốc bản rõ (xoá khi mở lại app).
+    return path.join(
+      _plainRootName,
+      path.relative(account, from: _cacheRootName),
+      normalizedPurpose,
+    );
+  }
+  return path.join(account, normalizedPurpose);
 }
 
 /// `webtui-attachments-v2/<máy chủ>/cache/<tài khoản>`: mọi loại tệp trong kho
@@ -246,7 +313,9 @@ String scopedMediaCacheFileName({
   return '$digest${_safeExtension(originalName)}';
 }
 
-/// `webtui-attachments-v2/<máy chủ>/<phiên>/<purpose>` (tên băm, không lộ mã).
+/// `webtui-open-v1/<máy chủ>/<phiên>/<purpose>` (tên băm, không lộ mã). Tệp
+/// theo phiên là bản rõ do nơi khác ghi nên nằm dưới gốc bản rõ: mất khi mở
+/// lại app (thế hệ phiên cũng đổi mỗi lần khởi động).
 String scopedAttachmentDirectoryRelativePath({
   required InstanceScope instanceScope,
   required String sessionGeneration,
@@ -262,7 +331,7 @@ String scopedAttachmentDirectoryRelativePath({
     );
   }
   return path.join(
-    _cacheRootName,
+    _plainRootName,
     _scopeDirectory(instanceScope),
     sha256.convert(utf8.encode(normalizedGeneration)).toString(),
     normalizedPurpose,

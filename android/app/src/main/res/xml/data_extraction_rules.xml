@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12 trở lên: không chép dữ liệu của app sang đâu cả, kể cả sao lưu đám
+  mây lẫn chuyển máy cũ sang máy mới (device-to-device; allowBackup="false" không
+  chặn được kiểu này). Khoá Keystore không bao giờ theo sang máy khác: chép kho
+  tin đã mã hoá và tệp lưu khoá sang thì máy mới không đọc được khoá mà kho cũ
+  vẫn nằm đó.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

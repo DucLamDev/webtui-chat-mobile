@@ -48,6 +48,9 @@ dependencies:
   path_provider: ^2.1.6
   path: ^1.9.1
   flutter_secure_storage: ^10.3.1
+  # Mã hoá tệp đã tải trên máy (ChaCha20-Poly1305 theo khối 64 KiB, xem
+  # lib/core/storage/encrypted_media_file.dart). Thuần Dart, đã có trong lock.
+  pointycastle: ^4.0.0
   uuid: ^4.6.0
   crypto: ^3.0.7
   image_picker: ^1.2.3
@@ -104,7 +107,6 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  pointycastle: ^4.0.0
 
 # Chỉ thay phần Linux của hai gói, để bản Linux chạy thử trên Dev VPS
 # (`vpsttt-app run`) dựng được: máy dev thiếu GStreamer / libsecret dev và
@@ -116,6 +118,14 @@ dependency_overrides:
     path: tool/linux_preview/audioplayers_linux
   flutter_secure_storage_linux:
     path: tool/linux_preview/flutter_secure_storage_linux
+
+# Kho tin trên máy (drift) mở bằng SQLite3MultipleCiphers thay SQLite thường:
+# tệp DB được mã hoá (ChaCha20-Poly1305, khoá trong kho khoá của máy). Xem
+# lib/core/database/encrypted_database.dart.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

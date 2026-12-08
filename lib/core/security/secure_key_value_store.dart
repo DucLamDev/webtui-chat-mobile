@@ -36,12 +36,31 @@ enum SecureStoreKey {
   // xoá khi người khác đăng nhập hoặc xoá tài khoản.
   ideWebDevice('ide_web_device_v1'),
   // WebView của VPSTTT IDE đang giữ dữ liệu của ai / đang chờ xoá.
-  ideWebViewData('ide_web_view_data_v1');
+  ideWebViewData('ide_web_view_data_v1'),
+  // Khoá mã hoá kho tin trên máy (DB drift, xem
+  // lib/core/database/encrypted_database.dart). KHÔNG xoá khi đăng xuất: DB
+  // dùng chung cho mọi máy chủ / tài khoản, mất khoá là mất cả hàng chờ gửi.
+  // Chỉ đọc / ghi qua [localDatabaseKeySecureStorage] (kho riêng).
+  localDatabaseKey('local_database_key_v1');
 
   const SecureStoreKey(this.value);
 
   final String value;
 }
+
+/// Kho khoá RIÊNG cho [SecureStoreKey.localDatabaseKey], tách khỏi kho token:
+/// - Android: vùng tên riêng (dữ liệu, khoá Keystore, cấu hình riêng) nên
+///   lỗi đọc kho token không kéo theo khoá DB; `resetOnError: false` nên lỗi
+///   giải mã là ngoại lệ (app báo lỗi, không xoá) thay vì plugin tự xoá sạch
+///   kho rồi trả "không có khoá" (sẽ làm mất kho tin, nháp, hàng chờ gửi).
+/// - iPhone: Keychain không tự xoá khi lỗi; chế độ truy cập đặt theo khoá
+///   trong [FlutterSecureKeyValueStore].
+const localDatabaseKeySecureStorage = FlutterSecureStorage(
+  aOptions: AndroidOptions(
+    resetOnError: false,
+    storageNamespace: 'webtui_local_database_v1',
+  ),
+);
 
 abstract interface class SecureKeyValueStore {
   Future<String?> read(SecureStoreKey key);
@@ -61,10 +80,18 @@ final class FlutterSecureKeyValueStore implements SecureKeyValueStore {
     accessibility: KeychainAccessibility.unlocked_this_device,
   );
 
+  /// Khoá DB: đọc được từ lần mở khoá máy đầu tiên sau khi bật máy, kể cả
+  /// lúc máy đang khoá (push / cuộc gọi đến đánh thức app vẫn mở được kho
+  /// tin); chỉ ở máy này, không theo bản sao lưu sang máy khác.
+  static const _localDatabaseIos = IOSOptions(
+    accessibility: KeychainAccessibility.first_unlock_this_device,
+  );
+
   static IOSOptions? _iosOptions(SecureStoreKey key) => switch (key) {
     SecureStoreKey.legacyIdeDevice ||
     SecureStoreKey.ideWebPending ||
     SecureStoreKey.ideWebDevice => _ideDeviceIos,
+    SecureStoreKey.localDatabaseKey => _localDatabaseIos,
     _ => null,
   };
 
