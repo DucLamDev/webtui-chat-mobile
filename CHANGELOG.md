@@ -3,6 +3,23 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.81.3 · 08/12/2026
+### iPhone: nhận cuộc gọi khi app đang tắt không còn bị trắng màn hình
+- Lỗi: app đã tắt hẳn, có người gọi tới lúc iPhone đang khoá. iPhone mở app ở nền để đổ chuông, nhưng lúc máy khoá thì
+  dữ liệu đăng nhập lưu trong máy chưa đọc được. Bước mở app gặp lỗi đó là dừng hẳn, không bao giờ vẽ màn hình: bấm
+  Nghe, mở khoá, vào app chỉ thấy màn trắng (tới khi tắt hẳn app), người gọi vẫn nghe đổ chuông. Cuộc gọi tới lúc máy
+  khoá mà không nghe cũng làm lần mở app sau bị trắng.
+- Nay app chờ máy mở khoá rồi mới đọc dữ liệu đăng nhập. Mở khoá xong app hiện bình thường và vào cuộc gọi đã bấm Nghe
+  (nếu người gọi chưa tắt máy).
+- Bấm Nghe trước khi app kịp sẵn sàng (iPhone không giữ lại lần bấm này): app đọc lại từ cuộc gọi đang có trên máy nên
+  vẫn vào cuộc gọi.
+- App đang chạy nền, bấm Nghe / Từ chối trên màn khoá: app chờ mở khoá rồi mới báo máy chủ. Trước đây app thử lại 4 lần
+  trong khoảng 75 giây rồi thôi, mở khoá muộn hơn thì cuộc gọi không nối.
+- Lỗi khác khi đọc dữ liệu lúc mở app (cả Android): hiện màn "Chưa mở được ứng dụng" có nút Thử lại, tự thử lại khi
+  quay lại app, thay vì màn trắng.
+- Chưa đổi: máy còn khoá thì app chưa nối được cuộc gọi, phải mở khoá máy, vì dữ liệu đăng nhập vẫn chỉ đọc được khi máy
+  mở khoá.
+
 ## 1.81.2 · 08/12/2026
 ### iPhone: không còn bị bắt đăng nhập lại VPSTTT IDE bằng mật khẩu + mã 2 lớp khi khoá Face ID vẫn tốt
 - Trước khi dùng khoá Face ID của VPSTTT IDE, app so "dấu Face ID" của máy với dấu lưu lúc tạo khoá. iOS (nhất là từ

@@ -249,6 +249,79 @@ void main() {
     expect(action.serverBaseUrl, 'https://chat.example.com');
   });
 
+  // iPhone: plugin bỏ sự kiện Nghe khi Dart chưa nghe (app đã tắt, push VoIP
+  // mở app, người dùng bấm Nghe trên màn khoá trước khi Dart kịp chạy).
+  Map<String, dynamic> activeIncomingCall({
+    bool isAccepted = true,
+    String eventType = 'call_invite',
+    String? serverBaseUrl = 'https://server-a.example',
+  }) {
+    return CallKitParams(
+      id: 'call-123',
+      isAccepted: isAccepted,
+      extra: {
+        'call_id': 'call-123',
+        'workspace_id': 'workspace-1',
+        'channel_id': 'channel-1',
+        'event_type': eventType,
+        'instance_id': _instanceAId,
+        'server_base_url': ?serverBaseUrl,
+      },
+    ).toJson();
+  }
+
+  test('iPhone: lần bấm Nghe bị mất sự kiện được dựng lại từ cuộc gọi gốc, '
+      'cùng mã với sự kiện thật', () {
+    final restored = NativeIncomingCallService.acceptedActionFromActiveCall(
+      activeIncomingCall(),
+    );
+    final fromEvent = NativeIncomingCallService.actionFromCallkitEvent(
+      CallEventActionCallAccept(CallKitParams.fromJson(activeIncomingCall())),
+    );
+
+    expect(restored, isNotNull);
+    expect(restored!.type, NativeIncomingCallActionType.accept);
+    expect(restored.target.callId, 'call-123');
+    expect(restored.target.workspaceId, 'workspace-1');
+    expect(restored.target.channelId, 'channel-1');
+    expect(restored.serverBaseUrl, 'https://server-a.example');
+    expect(
+      restored.actionId,
+      fromEvent!.actionId,
+      reason: 'trùng sự kiện thật thì gộp làm một, không mở màn gọi hai lần',
+    );
+  });
+
+  test('chỉ dựng lại cuộc gọi ĐẾN đã bấm Nghe và đủ dữ liệu máy chủ', () {
+    expect(
+      NativeIncomingCallService.acceptedActionFromActiveCall(
+        activeIncomingCall(isAccepted: false),
+      ),
+      isNull,
+      reason: 'còn đổ chuông: chưa ai bấm Nghe',
+    );
+    expect(
+      NativeIncomingCallService.acceptedActionFromActiveCall(
+        activeIncomingCall(eventType: 'call_started'),
+      ),
+      isNull,
+      reason: 'cuộc gọi đi của chính máy này',
+    );
+    expect(
+      NativeIncomingCallService.acceptedActionFromActiveCall(
+        activeIncomingCall(serverBaseUrl: null),
+      ),
+      isNull,
+      reason: 'thiếu máy chủ: đóng an toàn',
+    );
+    expect(
+      NativeIncomingCallService.acceptedActionFromActiveCall(
+        activeIncomingCall(eventType: 'group_call_invite'),
+      )?.type,
+      NativeIncomingCallActionType.accept,
+    );
+  });
+
   test('ringing event yields the call target to prepare realtime early', () {
     final target = NativeIncomingCallService.ringingTargetFromCallkitEvent(
       const CallEventActionCallIncoming(
