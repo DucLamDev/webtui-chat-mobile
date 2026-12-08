@@ -150,6 +150,7 @@ final class NativeIncomingCallService {
   static StreamSubscription<CallEvent?>? _subscription;
   static bool _permissionsRequested = false;
   static bool _pendingRestoreStarted = false;
+  static bool _acceptedRestoreStarted = false;
   static bool _backgroundHandlerRegistered = false;
 
   static Stream<NativeIncomingCallAction> get actions {
@@ -254,6 +255,54 @@ final class NativeIncomingCallService {
       _pendingRestoreStarted = true;
       unawaited(_restorePendingActions());
     }
+    if (Platform.isIOS && !_acceptedRestoreStarted) {
+      _acceptedRestoreStarted = true;
+      unawaited(_restoreAcceptedCalls());
+    }
+  }
+
+  /// iPhone: plugin CallKit bỏ sự kiện khi Dart chưa nghe (không lưu lại như
+  /// Android). App đã tắt, push VoIP mở app, người dùng bấm Nghe trước khi Dart
+  /// kịp nghe thì sự kiện Nghe mất, nhưng cuộc gọi gốc vẫn còn với cờ
+  /// `isAccepted`. Dựng lại hành động Nghe từ đó; trùng với sự kiện thật thì
+  /// [_emit] bỏ qua vì cùng mã hành động. Gọi sau khi đã đăng ký nghe sự kiện
+  /// nên lần bấm Nghe nào cũng tới app theo ít nhất một trong hai đường.
+  static Future<void> _restoreAcceptedCalls() async {
+    try {
+      final calls = await FlutterCallkitIncoming.activeCalls();
+      for (final call in calls) {
+        final action = acceptedActionFromActiveCall(call.toJson());
+        if (action != null) _emit(action);
+      }
+    } on Object {
+      // Không đọc được cuộc gọi gốc: còn đường sự kiện bình thường.
+    }
+  }
+
+  /// Hành động Nghe cho cuộc gọi ĐẾN (JSON từ `activeCalls`) mà người dùng đã
+  /// bấm Nghe trên CallKit (`isAccepted`). Chỉ dùng lúc tiến trình vừa mở, khi
+  /// app chưa thể tự xử lý lần Nghe nào. `null` với cuộc gọi đi / chưa nghe /
+  /// thiếu dữ liệu.
+  static NativeIncomingCallAction? acceptedActionFromActiveCall(
+    Map<String, dynamic> body,
+  ) {
+    final raw = _stringObjectMap(body);
+    if (raw['isAccepted'] != true) return null;
+    final extra = _stringObjectMap(raw['extra']);
+    final eventType = _firstStringValue(
+      extra['event_type'],
+      raw['event_type'],
+    )?.toLowerCase();
+    if (eventType != 'call_invite' && eventType != 'group_call_invite') {
+      return null;
+    }
+    final callId = raw['id']?.toString().trim() ?? '';
+    if (callId.isEmpty) return null;
+    return _actionFromCallkitBody(
+      NativeIncomingCallActionType.accept,
+      body,
+      callId,
+    );
   }
 
   static Future<void> registerBackgroundActionHandler() async {
@@ -841,6 +890,16 @@ final class NativeIncomingCallService {
     if (actionType == null || fallbackCallId == null) {
       return null;
     }
+    return _actionFromCallkitBody(actionType, body, fallbackCallId);
+  }
+
+  /// Dựng hành động từ dữ liệu cuộc gọi của plugin (sự kiện hoặc `activeCalls`);
+  /// thiếu workspace / instance / máy chủ hợp lệ thì `null` (đóng an toàn).
+  static NativeIncomingCallAction? _actionFromCallkitBody(
+    NativeIncomingCallActionType actionType,
+    Map<String, dynamic>? body,
+    String fallbackCallId,
+  ) {
     final target = _targetFromCallkitBody(body);
     final instanceId = _normalizedInstanceId(target?.instanceId);
     final raw = _stringObjectMap(body);

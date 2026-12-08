@@ -17,6 +17,7 @@ import '../../../../core/notifications/scoped_local_notification_service.dart';
 import '../../../../core/platform/chat_share_intent_service.dart';
 import '../../../../core/security/active_call_tracker.dart';
 import '../../../../core/security/instance_scope.dart';
+import '../../../../core/security/protected_data_gate.dart';
 import '../../../../design_system/components/webtui_components.dart';
 import '../../../../design_system/icons/webtui_icons.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
@@ -1512,6 +1513,11 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
   ) async {
     if (!_nativeCallActionsInFlight.add(action.actionId)) return;
     try {
+      // iPhone còn khoá (bấm Nghe / Từ chối trên màn khoá): mọi lệnh gọi máy
+      // chủ cần mã đăng nhập trong keychain đang khoá. Chờ mở khoá rồi mới xử
+      // lý, không đốt hết các lượt thử lại (khoảng 75 giây) rồi bỏ lần Nghe.
+      await const ProtectedDataGate().waitUntilAvailable();
+      if (!mounted) return;
       final activeInstance = ref
           .read(activeServerDiscoveryProvider)
           ?.instanceScope;

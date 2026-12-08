@@ -12,12 +12,14 @@ import '../core/notifications/native_incoming_call_service.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../core/notifications/scoped_local_notification_service.dart';
 import '../core/platform/native_instance_binding_service.dart';
+import '../core/security/protected_data_gate.dart';
 import '../core/security/secure_key_value_store.dart';
 import '../core/security/server_account_registry.dart';
 import 'app.dart';
 import 'flavor/app_config.dart';
 import 'flavor/app_flavor.dart';
 import 'providers/foundation_providers.dart';
+import 'startup_failure_app.dart';
 
 Future<void> bootstrap({required AppFlavor flavor}) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,12 +29,73 @@ Future<void> bootstrap({required AppFlavor flavor}) async {
     clearPendingTaps: false,
   );
   configureFirebaseBackgroundMessaging();
+  // Nghe sự kiện CallKit trước mọi lệnh keychain: push VoIP mở app lúc máy
+  // khoá thì bấm Nghe trên màn khoá vẫn phải tới được app trong lúc chờ mở khoá.
   NativeIncomingCallService.ensureStarted();
-  await NativeIncomingCallService.registerBackgroundActionHandler();
+  try {
+    await NativeIncomingCallService.registerBackgroundActionHandler();
+  } on Object catch (error) {
+    // Android: hành động gốc vẫn lưu bền, app phát lại khi mở; không được vì
+    // lỗi này mà đứng ở màn khởi động.
+    RedactingLogger().warning('Chưa đăng ký được xử lý cuộc gọi nền', {
+      'error': error.runtimeType,
+    });
+  }
   // Push setup is not required to draw the first frame. The notification
   // service awaits the same idempotent initializer before it reads a token.
   unawaited(ensureFirebaseRuntime());
+  await launchApp(flavor: flavor);
+}
 
+/// Đọc phiên đã lưu rồi dựng app ([show] = `runApp`; test thay để bắt widget
+/// gốc). Không bao giờ để app đứng mãi ở màn khởi động (trắng): iPhone đang
+/// khoá thì chờ mở khoá rồi mới đọc keychain (lỗi cũ: push VoIP mở app lúc máy
+/// khoá, lệnh keychain đầu tiên ném lỗi nên `runApp` không bao giờ chạy); lỗi
+/// khác thì hiện màn báo lỗi có nút Thử lại.
+@visibleForTesting
+Future<void> launchApp({
+  required AppFlavor flavor,
+  void Function(Widget app) show = runApp,
+  ProtectedDataGate gate = const ProtectedDataGate(),
+}) async {
+  final _LaunchState launch;
+  try {
+    launch = await gate.run(() => _readLaunchState(flavor, gate));
+  } on Object catch (error) {
+    RedactingLogger().warning('Không đọc được phiên đã lưu lúc mở app', {
+      'error': error.runtimeType,
+    });
+    show(
+      StartupFailureApp(
+        onRetry: () => launchApp(flavor: flavor, show: show, gate: gate),
+      ),
+    );
+    return;
+  }
+  show(
+    ProviderScope(
+      overrides: [
+        appConfigProvider.overrideWithValue(launch.config),
+        initialServerDiscoveryProvider.overrideWithValue(
+          launch.initialDiscovery,
+        ),
+      ],
+      child: const WebTuiChatApp(),
+    ),
+  );
+}
+
+typedef _LaunchState = ({
+  AppConfig config,
+  SelfHostedServerDiscovery? initialDiscovery,
+});
+
+/// Chạy lại được an toàn: lỗi đọc keychain ném ra ngoài (không trả `null`), nên
+/// chỉ dữ liệu đọc được mà sai / bản cũ mới bị xoá như trước.
+Future<_LaunchState> _readLaunchState(
+  AppFlavor flavor,
+  ProtectedDataGate gate,
+) async {
   var config = AppConfig.fromFlavor(flavor);
   const secureStorage = FlutterSecureStorage();
   const secureStore = FlutterSecureKeyValueStore(secureStorage);
@@ -106,6 +169,9 @@ Future<void> bootstrap({required AppFlavor flavor}) async {
         );
         initialDiscovery = liveDiscovery;
       } on Object {
+        // Máy khoá lại giữa chừng (keychain ghi / đọc lỗi): để [gate] chờ mở
+        // khoá rồi chạy lại cả bước, không mở app mất phiên chỉ vì lần này.
+        if (!await gate.isAvailable()) rethrow;
         // Keep the signed snapshot/account record for a later retry, but do not
         // expose its tokens or construct authenticated providers in this run.
         initialDiscovery = null;
@@ -117,16 +183,7 @@ Future<void> bootstrap({required AppFlavor flavor}) async {
     await _clearStoredServer(secureStorage);
     await nativeInstanceBinding.clear();
   }
-
-  runApp(
-    ProviderScope(
-      overrides: [
-        appConfigProvider.overrideWithValue(config),
-        initialServerDiscoveryProvider.overrideWithValue(initialDiscovery),
-      ],
-      child: const WebTuiChatApp(),
-    ),
-  );
+  return (config: config, initialDiscovery: initialDiscovery);
 }
 
 Future<void> _clearStoredServer(FlutterSecureStorage storage) async {
