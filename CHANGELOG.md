@@ -3,6 +3,18 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.84.0 · 08/12/2026
+### Lõi mã hoá đầu cuối cho app (chưa bật cho người dùng)
+- Thêm phần lõi mã hoá đầu cuối viết bằng Dart (`lib/features/e2ee/crypto`): tạo và kiểm khoá, ký / kiểm chữ ký
+  Ed25519, trao khoá cho từng máy bằng HPKE, mã hoá tin và tệp bằng AES-256-GCM, danh sách máy, nhật ký thành viên,
+  đợt khoá, sao lưu khoá, gói lịch sử, mã khôi phục, ghép máy bằng QR và mã an toàn.
+- Lõi phải khớp từng byte với bản chuẩn: qua dữ liệu thử chính thức của RFC 8032 (Ed25519), RFC 9180 (HPKE) và bộ dữ
+  liệu thử mã hoá đầu cuối v1 gồm các ca đúng và 159 ca tấn công (sửa byte, giả chữ ký, tráo khoá, trả dữ liệu cũ,
+  khoá / chữ ký có thành phần bậc thấp...). Luật kiểm chữ ký chặt hơn RFC 8032 để app, web và máy chủ cùng một kết
+  luận với cùng một chữ ký.
+- Thêm gói `cryptography` 2.9.0, ghim đúng bản.
+- Chưa có màn hình hay thay đổi cách nhắn tin: người dùng chưa thấy gì khác. Phần nối vào chat làm ở bước sau.
+
 ## 1.82.0 · 08/12/2026
 ### VPSTTT IDE: vào nhanh hơn (tải sẵn trang, giữ trang khi rời màn), xem số liệu từng lần vào
 - Bấm ô VPSTTT IDE: trang IDE bắt đầu tải ngay trong lúc hộp Face ID / vân tay đang hiện, thay vì chờ quét xong mới
