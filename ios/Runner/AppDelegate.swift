@@ -1006,6 +1006,13 @@ enum IdeDeviceSecurity {
     return true
   }
 
+  /// Lượt quét [run] còn là lượt hiện hành không (chưa bị lượt mới / tạo / xoá khoá thay).
+  private static func isCurrentRun(_ run: Int) -> Bool {
+    armedLock.lock()
+    defer { armedLock.unlock() }
+    return run == armRun
+  }
+
   /// Lấy (và bỏ) ngữ cảnh đã quét của [alias] nếu còn hạn; một lần dùng. Đo bằng cả đồng hồ
   /// đơn điệu lẫn giờ thật (đổi giờ máy không kéo dài được hạn).
   private static func takeArmed(_ alias: String) -> LAContext? {
@@ -1037,10 +1044,6 @@ enum IdeDeviceSecurity {
     }
     let finish: (String) -> Void = { value in DispatchQueue.main.async { result(value) } }
     DispatchQueue.global(qos: .userInitiated).async {
-      if let problem = stepKeyBiometryProblem(alias) {
-        finish(problem)
-        return
-      }
       var item: CFTypeRef?
       let status = SecItemCopyMatching(
         [
@@ -1053,21 +1056,18 @@ enum IdeDeviceSecurity {
         finish(status == errSecItemNotFound ? "key_missing" : "unavailable")
         return
       }
-      // Điều kiện mở khoá của chính khoá; hệ thống không trả thì dựng lại đúng điều kiện lúc tạo.
-      var access: SecAccessControl?
-      if let value = attributes[kSecAttrAccessControl as String],
-        CFGetTypeID(value as CFTypeRef) == SecAccessControlGetTypeID()
-      {
-        access = (value as! SecAccessControl)
-      } else {
-        access = SecAccessControlCreateWithFlags(
-          kCFAllocatorDefault,
-          kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-          [.privateKeyUsage, .biometryCurrentSet],
-          nil
-        )
+      let check = stepKeyCheck(alias, attributes: attributes)
+      switch check {
+      case .unknown:
+        finish("unavailable")
+        return
+      case .invalid:
+        finish("key_invalid")
+        return
+      case .matches, .unverified:
+        break
       }
-      guard let access = access else {
+      guard let access = stepKeyAccess(attributes) else {
         finish("unavailable")
         return
       }
@@ -1082,6 +1082,17 @@ enum IdeDeviceSecurity {
       context.evaluateAccessControl(access, operation: .useKeySign, localizedReason: reason) {
         success, error in
         if success {
+          // Dấu sinh trắc lệch / mất: chỉ chip biết khoá còn hiệu lực không (khoá gắn
+          // .biometryCurrentSet, thêm / xoá sinh trắc là chip từ chối ký). Ký thử bằng chính
+          // lần quét này, không hỏi lại.
+          if case .unverified = check {
+            if let problem = probeSign(tag: tag, context: context) {
+              context.invalidate()
+              finish(isCurrentRun(run) ? problem : "cancelled")
+              return
+            }
+            if isCurrentRun(run) { rememberBiometry(alias) }
+          }
           let value = Armed(
             alias: alias, context: context, uptime: ProcessInfo.processInfo.systemUptime,
             wall: Date())
@@ -1096,12 +1107,12 @@ enum IdeDeviceSecurity {
         switch (error as? LAError)?.code {
         case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
           finish("cancelled")
+        // Không nhận ra khuôn mặt / vân tay, khoá tạm vì sai nhiều lần: lỗi tạm, giữ khoá.
+        case .authenticationFailed?, .biometryLockout?, .notInteractive?:
+          finish("unavailable")
         default:
-          var changed = false
-          if case .current(_?) = biometryState() {
-            changed = stepKeyBiometryProblem(alias) == "key_invalid"
-          }
-          finish(changed ? "key_invalid" : "unavailable")
+          finish(
+            isCurrentRun(run) ? stepKeyCheck(alias, attributes: attributes).failedKeyCode : "cancelled")
         }
       }
     }
@@ -1213,31 +1224,203 @@ enum IdeDeviceSecurity {
     }
   }
 
-  /// Khoá xác nhận [alias] còn khớp bộ sinh trắc học lúc tạo không: `nil` = khớp, dùng được;
-  /// `unavailable` = chưa biết được (lỗi tạm, khoá tạm vì sai nhiều lần, UserDefaults chưa đọc
-  /// được), giữ khoá; `key_invalid` = đã thêm / xoá vân tay, khuôn mặt (hoặc mất hẳn dấu lúc tạo).
-  private static func stepKeyBiometryProblem(_ alias: String) -> String? {
+  /// Nhãn Keychain gắn cho khoá xác nhận tạo với `.biometryCurrentSet` (từ bản này). Khoá đời cũ
+  /// (`.userPresence`, nhận cả mật mã máy) không có nhãn này và cũng không có dấu sinh trắc.
+  private static let currentSetLabel = "webtui.ide_step.biometry_current_set"
+
+  /// Dấu sinh trắc đã lưu của khoá xác nhận so với bộ sinh trắc học hiện tại.
+  ///
+  /// Dấu chỉ là gợi ý: hệ thống có thể đổi dấu (nhất là từ iOS 18, khi lên bản iOS mới) dù không
+  /// thêm / xoá khuôn mặt, vân tay. Khoá gắn `.biometryCurrentSet` nên chip Secure Enclave mới là
+  /// nơi quyết khoá còn hiệu lực: dấu lệch / mất thì cho quét rồi ký thử, không bỏ khoá ngay (bỏ
+  /// nhầm là người dùng phải đăng nhập lại IDE bằng mật khẩu + mã 2 lớp).
+  private enum StepKeyCheck {
+    /// Khớp dấu lúc tạo.
+    case matches
+    /// Chưa biết được (lỗi tạm, khoá tạm vì sai nhiều lần, UserDefaults chưa đọc được): giữ khoá.
+    case unknown
+    /// Dấu lệch hoặc mất nhưng khoá gắn `.biometryCurrentSet`: để chip quyết bằng một lần ký.
+    case unverified
+    /// Máy không còn sinh trắc học / mật mã, hoặc khoá đời cũ (nhận mật mã máy): mất hiệu lực.
+    case invalid
+
+    /// Mã trả về khi chip / hộp quét đã từ chối thật (không phải huỷ, không phải lỗi tạm).
+    var failedKeyCode: String {
+      switch self {
+      case .invalid, .unverified: return "key_invalid"
+      case .matches, .unknown: return "unavailable"
+      }
+    }
+  }
+
+  private static func stepKeyCheck(_ alias: String, attributes: [String: Any]?) -> StepKeyCheck {
     let saved: Data
     switch IdeInstallMarker.savedData(forKey: domainStateKey(alias)) {
     case .found(let data):
       saved = data
     case .unknown:
-      return "unavailable"
+      return .unknown
     case .missing:
-      return "key_invalid"
+      // Dấu chỉ được lưu từ khi khoá gắn `.biometryCurrentSet`: không dấu, không nhãn = khoá đời cũ.
+      let label = attributes?[kSecAttrLabel as String] as? String
+      return label == currentSetLabel ? .unverified : .invalid
     }
     switch biometryState() {
     case .current(let now?):
       switch biometryMatches(saved: saved, now: now, alias: alias) {
-      case true?: return nil
-      case false?: return "key_invalid"
-      case nil: return "unavailable"
+      case true?: return .matches
+      case false?: return .unverified
+      case nil: return .unknown
       }
     case .current(.none), .unavailable, .noHardware:
-      return "unavailable"
-    default:
-      return "key_invalid"
+      return .unknown
+    case .noPasscode, .notEnrolled:
+      return .invalid
     }
+  }
+
+  /// Thuộc tính Keychain của khoá xác nhận (không cần quét) kèm mã trạng thái của Keychain.
+  private static func stepKeyAttributes(_ tag: Data) -> (status: OSStatus, attributes: [String: Any]?) {
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(
+      [
+        kSecClass as String: kSecClassKey,
+        kSecAttrApplicationTag as String: tag,
+        kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+        kSecReturnAttributes as String: true,
+      ] as CFDictionary, &item)
+    return (status, status == errSecSuccess ? item as? [String: Any] : nil)
+  }
+
+  /// Điều kiện mở khoá của chính khoá; hệ thống không trả thì dựng lại đúng điều kiện lúc tạo.
+  private static func stepKeyAccess(_ attributes: [String: Any]) -> SecAccessControl? {
+    if let value = attributes[kSecAttrAccessControl as String],
+      CFGetTypeID(value as CFTypeRef) == SecAccessControlGetTypeID()
+    {
+      return (value as! SecAccessControl)
+    }
+    return SecAccessControlCreateWithFlags(
+      kCFAllocatorDefault,
+      kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+      [.privateKeyUsage, .biometryCurrentSet],
+      nil
+    )
+  }
+
+  /// Lỗi tạm, không nói gì về hiệu lực của khoá: không nhận ra khuôn mặt / vân tay, sinh trắc khoá
+  /// tạm vì sai nhiều lần, không được hỏi lúc này, máy vừa khoá / app vừa ra nền. Xét cả lỗi gốc
+  /// (lỗi của chip có thể bọc lỗi LAError).
+  private static func isTransientKeyError(_ error: NSError?) -> Bool {
+    guard let error = error else { return false }
+    if error.domain == LAError.errorDomain,
+      error.code == LAError.authenticationFailed.rawValue
+        || error.code == LAError.biometryLockout.rawValue
+        || error.code == LAError.notInteractive.rawValue
+    {
+      return true
+    }
+    if error.domain == NSOSStatusErrorDomain, error.code == Int(errSecInteractionNotAllowed) {
+      return true
+    }
+    return isTransientKeyError(error.userInfo[NSUnderlyingErrorKey] as? NSError)
+  }
+
+  /// Ký thử bằng ngữ cảnh vừa quét, không hỏi lại: `nil` = chip ký được, khoá còn hiệu lực;
+  /// `key_missing` = không còn khoá; `unavailable` = lỗi tạm (máy vừa khoá, Keychain bận...);
+  /// `key_invalid` = chip từ chối ký dù vừa quét đúng (bộ sinh trắc học đã đổi).
+  private static func probeSign(tag: Data, context: LAContext) -> String? {
+    let interactionWasBlocked = context.interactionNotAllowed
+    context.interactionNotAllowed = true
+    defer { context.interactionNotAllowed = interactionWasBlocked }
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(
+      [
+        kSecClass as String: kSecClassKey,
+        kSecAttrApplicationTag as String: tag,
+        kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+        kSecReturnRef as String: true,
+        kSecUseAuthenticationContext as String: context,
+      ] as CFDictionary, &item)
+    guard status == errSecSuccess, let item = item else {
+      return status == errSecItemNotFound ? "key_missing" : "unavailable"
+    }
+    let privateKey = item as! SecKey
+    let probe = Data("webtui.ide_step.probe".utf8)
+    var cfError: Unmanaged<CFError>?
+    if SecKeyCreateSignature(
+      privateKey, .ecdsaSignatureMessageX962SHA256, probe as CFData, &cfError) != nil
+    {
+      return nil
+    }
+    _ = cfError?.takeRetainedValue()
+    // Vừa quét đúng mà chip không ký: chỉ coi là lỗi tạm khi máy đang khoá (dữ liệu được bảo vệ
+    // chưa mở). Không dựa vào mã lỗi: chip có thể báo khoá hết hiệu lực bằng chính các mã "tạm"
+    // (cần hỏi lại, không được hỏi), coi là tạm thì người dùng kẹt mãi với khoá chết.
+    return protectedDataAvailable() ? "key_invalid" : "unavailable"
+  }
+
+  /// Máy đã mở khoá (dữ liệu được bảo vệ đọc được) chưa. Đọc trên luồng chính.
+  private static func protectedDataAvailable() -> Bool {
+    if Thread.isMainThread { return UIApplication.shared.isProtectedDataAvailable }
+    return DispatchQueue.main.sync { UIApplication.shared.isProtectedDataAvailable }
+  }
+
+  /// Ký khi dấu sinh trắc lệch / mất mà chưa quét ở cổng: quét theo điều kiện của khoá, ký thử,
+  /// rồi ký thật bằng cùng ngữ cảnh. Lỗi ký không phân biệt được "không nhận ra mặt" với "chip từ
+  /// chối", nên phải quét trước để chỉ báo khoá hết hiệu lực khi chip từ chối sau lần quét đúng.
+  private static func signUnverified(
+    alias: String, tag: Data, data: Data, attributes: [String: Any], reason: String,
+    result: @escaping FlutterResult
+  ) {
+    let fail: (String) -> Void = { code in DispatchQueue.main.async { keyError(code, result) } }
+    guard let access = stepKeyAccess(attributes) else {
+      fail("unavailable")
+      return
+    }
+    let context = LAContext()
+    context.localizedReason = reason
+    // Không hiện nút "Nhập mật mã": khoá chỉ mở bằng sinh trắc học.
+    context.localizedFallbackTitle = ""
+    context.evaluateAccessControl(access, operation: .useKeySign, localizedReason: reason) {
+      success, error in
+      guard success else {
+        switch (error as? LAError)?.code {
+        case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
+          fail("cancelled")
+        case .authenticationFailed?, .biometryLockout?, .notInteractive?:
+          fail("unavailable")
+        default:
+          fail(stepKeyCheck(alias, attributes: attributes).failedKeyCode)
+        }
+        return
+      }
+      if let problem = probeSign(tag: tag, context: context) {
+        context.invalidate()
+        fail(problem)
+        return
+      }
+      rememberBiometry(alias)
+      // Ngữ cảnh không dùng lại được lần hai thì báo lỗi tạm: lần sau dấu đã khớp, ký như thường.
+      guard let signature = signWithArmedContext(tag: tag, data: data, context: context) else {
+        fail("unavailable")
+        return
+      }
+      DispatchQueue.main.async { result(signature.base64EncodedString()) }
+    }
+  }
+
+  /// Chip vừa ký được bằng khoá [alias]: lưu dấu sinh trắc hiện tại để lần sau khỏi ký thử.
+  /// Chỉ ghi khi UserDefaults trong tiến trình đã đọc được dữ liệu (có dấu cũ hoặc dấu bản cài):
+  /// lúc nó đọc ra rỗng (app mở sẵn trước lần mở khoá máy đầu), ghi vào có thể làm tệp plist chỉ
+  /// còn giá trị vừa ghi, mất dấu của các khoá khác.
+  private static func rememberBiometry(_ alias: String) {
+    guard case .current(let now?) = biometryState() else { return }
+    let key = domainStateKey(alias)
+    guard
+      UserDefaults.standard.data(forKey: key) != nil
+        || UserDefaults.standard.bool(forKey: IdeInstallMarker.defaultsKey)
+    else { return }
+    UserDefaults.standard.set(now, forKey: key)
   }
 
   /// Dấu đã lưu lúc tạo khoá có khớp bộ sinh trắc học hiện tại không (`nil` = chưa biết). Khoá tạo
@@ -1336,6 +1519,7 @@ enum IdeDeviceSecurity {
           kSecAttrIsPermanent as String: true,
           kSecAttrApplicationTag as String: tag,
           kSecAttrAccessControl as String: access,
+          kSecAttrLabel as String: currentSetLabel,
         ],
       ]
       #if !targetEnvironment(simulator)
@@ -1367,17 +1551,36 @@ enum IdeDeviceSecurity {
     }
     // Hộp xác nhận chặn luồng gọi, nên ký ở luồng nền.
     DispatchQueue.global(qos: .userInitiated).async {
-      // Bộ sinh trắc học đã đổi từ lúc tạo khoá (hoặc khoá tạo bởi bản cũ, nhận
-      // cả mật mã máy): khoá không dùng được nữa, phải gắn lại.
-      if let problem = stepKeyBiometryProblem(alias) {
-        DispatchQueue.main.async { keyError(problem, result) }
+      let found = stepKeyAttributes(tag)
+      guard found.status == errSecSuccess, let attributes = found.attributes else {
+        let code = found.status == errSecItemNotFound ? "key_missing" : "unavailable"
+        DispatchQueue.main.async { keyError(code, result) }
         return
+      }
+      // Máy không còn sinh trắc học, hoặc khoá tạo bởi bản cũ (nhận cả mật mã máy): khoá không
+      // dùng được nữa, phải gắn lại. Dấu sinh trắc chỉ lệch thì để chip quyết khi ký.
+      let check = stepKeyCheck(alias, attributes: attributes)
+      switch check {
+      case .unknown:
+        DispatchQueue.main.async { keyError("unavailable", result) }
+        return
+      case .invalid:
+        DispatchQueue.main.async { keyError("key_invalid", result) }
+        return
+      case .matches, .unverified:
+        break
       }
       // Vừa quét ở cổng mở IDE bằng chính khoá này: ký luôn, không hỏi lần hai.
       if let ready = takeArmed(alias),
         let signature = signWithArmedContext(tag: tag, data: data, context: ready)
       {
+        if case .unverified = check { rememberBiometry(alias) }
         DispatchQueue.main.async { result(signature.base64EncodedString()) }
+        return
+      }
+      if case .unverified = check {
+        signUnverified(
+          alias: alias, tag: tag, data: data, attributes: attributes, reason: reason, result: result)
         return
       }
       let context = LAContext()
@@ -1410,11 +1613,12 @@ enum IdeDeviceSecurity {
             && (nsError?.code == LAError.userCancel.rawValue
               || nsError?.code == LAError.appCancel.rawValue
               || nsError?.code == LAError.systemCancel.rawValue))
-        var changed = false
-        if !cancelled, case .current(_?) = biometryState() {
-          changed = stepKeyBiometryProblem(alias) == "key_invalid"
-        }
-        let code = cancelled ? "cancelled" : changed ? "key_invalid" : "unavailable"
+        // Không nhận ra khuôn mặt / vân tay, khoá tạm vì sai nhiều lần: lỗi tạm, giữ khoá.
+        let code =
+          cancelled
+          ? "cancelled"
+          : isTransientKeyError(nsError)
+            ? "unavailable" : stepKeyCheck(alias, attributes: attributes).failedKeyCode
         DispatchQueue.main.async { keyError(code, result) }
         return
       }

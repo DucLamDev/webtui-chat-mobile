@@ -21,6 +21,18 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   thời gian) và 20 lần vào gần đây (mở mới / tải sẵn / dùng lại trang cũ, vì sao trang trước bị đóng, thời gian từng
   chặng). Số liệu chỉ nằm trên máy tới khi tắt app hoặc đăng xuất, không gửi đi đâu.
 
+## 1.81.2 · 08/12/2026
+### iPhone: không còn bị bắt đăng nhập lại VPSTTT IDE bằng mật khẩu + mã 2 lớp khi khoá Face ID vẫn tốt
+- Trước khi dùng khoá Face ID của VPSTTT IDE, app so "dấu Face ID" của máy với dấu lưu lúc tạo khoá. iOS (nhất là từ
+  iOS 18) đôi khi tự đổi dấu này dù không ai thêm / xoá khuôn mặt. App coi đó là khoá hỏng, bỏ khoá mà không thử. Lần
+  vào IDE sau (thường sau 8 tiếng, khi phiên IDE hết hạn) phải nhập lại mật khẩu + mã 2 lớp rồi bật lại Face ID.
+- Nay dấu lệch hoặc mất thì app vẫn hỏi Face ID như thường rồi ký thử bằng chính khoá trong chip bảo mật: ký được thì
+  giữ khoá và cập nhật dấu mới. Chỉ khi chip từ chối (đã thêm / xoá khuôn mặt, vân tay thật) mới báo khoá hết hiệu lực.
+- Quét không nhận ra mặt, Face ID bị khoá tạm vì sai nhiều lần, máy vừa khoá màn hình: báo lỗi tạm, giữ khoá (trước
+  đây có thể bị coi là khoá hỏng).
+- Khoá tạo từ bản này được đánh dấu là khoá chỉ mở bằng sinh trắc học, để lỡ mất dấu Face ID đã lưu vẫn không phải bật
+  lại. Khoá rất cũ (nhận cả mật mã máy) vẫn phải bật lại như trước.
+
 ## 1.81.1 · 07/12/2026
 ### Sửa test làm hỏng bản dựng TestFlight; ghi bù thay đổi của 1.79.1
 - Test "huỷ lúc trang đang tải" kết thúc khi hẹn giờ 15 giây của màn chờ còn chạy (trang được giữ chạy ngầm để vào lại
