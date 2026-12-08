@@ -138,6 +138,10 @@ abstract interface class IdeWebView {
   /// Tạm dừng mọi âm thanh / video trong trang.
   Future<void> pauseMedia();
 
+  /// Chạy JS và lấy giá trị trả về (số đo lần tải). Kiểu trả về tuỳ nền tảng:
+  /// người gọi tự đọc chịu được chuỗi bọc nháy.
+  Future<Object?> runJavaScriptReturningResult(String js);
+
   /// Lùi một trang trong IDE; `false` khi đang ở trang đầu.
   Future<bool> goBack();
 

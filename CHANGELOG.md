@@ -3,6 +3,24 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.82.0 · 08/12/2026
+### VPSTTT IDE: vào nhanh hơn (tải sẵn trang, giữ trang khi rời màn), xem số liệu từng lần vào
+- Bấm ô VPSTTT IDE: trang IDE bắt đầu tải ngay trong lúc hộp Face ID / vân tay đang hiện, thay vì chờ quét xong mới
+  tải. Huỷ quét thì trang đang tải (kể cả trang đã tải sẵn trên Wi-Fi) bị đóng ngay.
+- Đang dùng Wi-Fi và tài khoản có quyền IDE: khoảng 3 giây sau khi mở app (hoặc quay lại app), app tải sẵn trang IDE ở
+  nền. Bấm vào IDE chỉ còn quét Face ID và chờ IDE khởi động. Dùng dữ liệu di động thì không tải sẵn. Mỗi lần tải sẵn
+  tính là một lượt mở IDE trên máy chủ, nên hai lần cách nhau ít nhất 10 phút; không ai vào trong 10 phút thì trang
+  tải sẵn tự đóng.
+- Trang tải sẵn KHÔNG tự đăng nhập: lệnh đăng nhập nhanh của trang chờ tới khi bạn mở màn IDE (dùng luôn lần quét Face ID
+  ở ô IDE, không hỏi thêm). Chờ quá 90 giây thì huỷ, lúc vào trang tự xin lại. Đăng xuất, mất quyền IDE, đổi tài khoản
+  hay phiên chat kết thúc thì trang tải sẵn bị đóng và dọn như trang thường.
+- Rời màn IDE (về app) thì trang IDE vẫn được giữ, vào lại hiện ngay, không mở lượt mới.
+- "Đăng nhập lại bằng mật khẩu" nay chỉ xoá phiên đăng nhập (cookie, dữ liệu trang), giữ lại tệp giao diện IDE đã tải
+  về máy. Đăng xuất, mất quyền, đổi tài khoản, hoặc máy vừa thêm khuôn mặt / vân tay vẫn xoá sạch như trước.
+- Giữ lâu dòng chữ trên màn đang mở IDE để xem số liệu: lần tải gần nhất (tệp qua mạng / lấy sẵn trên máy, dung lượng,
+  thời gian) và 20 lần vào gần đây (mở mới / tải sẵn / dùng lại trang cũ, vì sao trang trước bị đóng, thời gian từng
+  chặng). Số liệu chỉ nằm trên máy tới khi tắt app hoặc đăng xuất, không gửi đi đâu.
+
 ## 1.81.3 · 08/12/2026
 ### iPhone: nhận cuộc gọi khi app đang tắt không còn bị trắng màn hình
 - Lỗi: app đã tắt hẳn, có người gọi tới lúc iPhone đang khoá. iPhone mở app ở nền để đổ chuông, nhưng lúc máy khoá thì

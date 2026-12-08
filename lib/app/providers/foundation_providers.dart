@@ -148,6 +148,8 @@ import '../../features/customer_tickets/data/repositories/public_customer_ticket
 import '../../features/customer_tickets/data/repositories/web_socket_customer_ticket_realtime_repository.dart';
 import '../../features/customer_tickets/domain/repositories/customer_ticket_repository.dart';
 import '../../features/ide_web/application/ide_web_access.dart';
+import '../../features/ide_web/application/ide_web_entry_log.dart';
+import '../../features/ide_web/application/ide_web_load_stats.dart';
 import '../../features/ide_web/application/ide_web_providers.dart';
 import '../../features/inbox/data/datasources/inbox_remote_data_source.dart';
 import '../../features/inbox/data/repositories/inbox_repository_impl.dart';
@@ -511,7 +513,16 @@ final sessionStateRepositoryProvider = Provider<SessionStateRepository>((ref) {
     clearMessageNotifications: () =>
         ScopedLocalNotificationService.instance.clearMessageNotifications(),
     clearScopedAttachmentFiles: const ScopedAttachmentFileStore().clearScope,
-    clearIdeWebData: () => ref.read(ideWebSessionCleanerProvider).clearAll(),
+    clearIdeWebData: () async {
+      // Số liệu / nhật ký các lần vào IDE chỉ trong bộ nhớ, nhưng vẫn của
+      // người trước: xoá cùng dữ liệu IDE, kể cả khi màn IDE đã đóng hẳn.
+      try {
+        await ref.read(ideWebSessionCleanerProvider).clearAll();
+      } finally {
+        ref.read(ideWebEntryLogProvider.notifier).clear();
+        ref.read(ideWebLoadStatsProvider.notifier).clear();
+      }
+    },
     serverAccountRegistry: ref.watch(serverAccountRegistryProvider),
   );
 });

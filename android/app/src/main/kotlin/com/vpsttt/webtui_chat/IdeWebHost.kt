@@ -256,6 +256,7 @@ class IdeWebHost : FlutterPlugin, MethodChannel.MethodCallHandler, EventChannel.
                     result.success(null)
                 }
                 "clearAllData" -> clearAllData(result)
+                "clearSessionData" -> clearSessionData(result)
                 else -> result.notImplemented()
             }
         } catch (e: Exception) {
@@ -519,7 +520,12 @@ class IdeWebHost : FlutterPlugin, MethodChannel.MethodCallHandler, EventChannel.
 
     // ---- xoá dữ liệu ----
 
-    private fun clearAllData(result: MethodChannel.Result) {
+    /// Khung chung của các lối xoá: hạn giờ, báo kết quả đúng một lần, bắt lỗi.
+    /// [body] nhận `finish` và phải gọi khi xoá xong.
+    private fun runClear(
+        result: MethodChannel.Result,
+        body: (context: android.content.Context, finish: () -> Unit) -> Unit
+    ) {
         val context = binding?.applicationContext
         if (context == null) {
             result.error("failed", "engine detached", null)
@@ -544,31 +550,7 @@ class IdeWebHost : FlutterPlugin, MethodChannel.MethodCallHandler, EventChannel.
         }
         main.postDelayed(timeout, CLEAR_TIMEOUT_MS)
         try {
-            val cookies = CookieManager.getInstance()
-            val storage = WebStorage.getInstance()
-            @Suppress("DEPRECATION")
-            WebViewDatabase.getInstance(context).apply {
-                clearHttpAuthUsernamePassword()
-                clearFormData()
-            }
-            val clearCookies = {
-                cookies.removeAllCookies {
-                    cookies.flush()
-                    finish()
-                }
-            }
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-                // Cookie, bộ nhớ (kể cả IndexedDB, service worker, Cache Storage) và cache mạng.
-                WebStorageCompat.deleteBrowsingData(storage) { clearCookies() }
-            } else {
-                storage.deleteAllData()
-                // clearCache tác động tới mọi WebView của app; chưa có thì tạo một cái tạm.
-                val attached = attachments.values.firstNotNullOfOrNull { it.webView.get() }
-                val webView = attached ?: WebView(context)
-                webView.clearCache(true)
-                if (attached == null) webView.destroy()
-                clearCookies()
-            }
+            body(context, finish)
         } catch (e: Exception) {
             // Không có WebView trên máy, hoặc đang nâng cấp.
             if (!completed) {
@@ -576,6 +558,53 @@ class IdeWebHost : FlutterPlugin, MethodChannel.MethodCallHandler, EventChannel.
                 main.removeCallbacks(timeout)
                 result.error("failed", e.javaClass.simpleName, null)
             }
+        }
+    }
+
+    /// Xoá sạch mọi dữ liệu WebView, kể cả bộ nhớ đệm HTTP.
+    private fun clearAllData(result: MethodChannel.Result) = runClear(result) { context, finish ->
+        val cookies = CookieManager.getInstance()
+        val storage = WebStorage.getInstance()
+        clearWebViewDatabase(context)
+        val clearCookies = {
+            cookies.removeAllCookies {
+                cookies.flush()
+                finish()
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            // Cookie, bộ nhớ (kể cả IndexedDB, service worker, Cache Storage) và cache mạng.
+            WebStorageCompat.deleteBrowsingData(storage) { clearCookies() }
+        } else {
+            storage.deleteAllData()
+            // clearCache tác động tới mọi WebView của app; chưa có thì tạo một cái tạm.
+            val attached = attachments.values.firstNotNullOfOrNull { it.webView.get() }
+            val webView = attached ?: WebView(context)
+            webView.clearCache(true)
+            if (attached == null) webView.destroy()
+            clearCookies()
+        }
+    }
+
+    /// Xoá phiên đăng nhập (cookie, bộ nhớ trang qua WebStorage.deleteAllData, mật khẩu / form)
+    /// nhưng GIỮ bộ nhớ đệm HTTP: không deleteBrowsingData, không clearCache. Phạm vi của
+    /// deleteAllData (service worker, Cache Storage) tuỳ bản WebView: chưa kiểm trên máy thật.
+    /// Lối này chỉ dùng khi cùng một chủ máy đăng nhập lại; đổi người vẫn đi clearAllData.
+    private fun clearSessionData(result: MethodChannel.Result) = runClear(result) { context, finish ->
+        val cookies = CookieManager.getInstance()
+        clearWebViewDatabase(context)
+        WebStorage.getInstance().deleteAllData()
+        cookies.removeAllCookies {
+            cookies.flush()
+            finish()
+        }
+    }
+
+    private fun clearWebViewDatabase(context: android.content.Context) {
+        @Suppress("DEPRECATION")
+        WebViewDatabase.getInstance(context).apply {
+            clearHttpAuthUsernamePassword()
+            clearFormData()
         }
     }
 }

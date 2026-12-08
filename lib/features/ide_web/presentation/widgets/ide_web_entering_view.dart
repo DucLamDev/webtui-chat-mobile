@@ -7,6 +7,7 @@ import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../../l10n/app_strings.dart';
 import 'ide_web_code_window.dart';
+import 'ide_web_load_stats_sheet.dart';
 
 /// Màn đang mở VPSTTT IDE, kiểu cửa sổ lệnh (luôn tối): dòng lệnh gõ dần, rồi
 /// từng bước in ra như terminal. Bước đang chờ có vòng chấm xoay và vệt sáng
@@ -318,18 +319,31 @@ class _IdeWebEnteringViewState extends State<IdeWebEnteringView>
                           const Spacer(flex: 3),
                           // Trình đọc màn hình nghe một câu gọn thay cho chữ
                           // đang gõ dở.
+                          // Nhấn giữ cửa sổ: xem số liệu lần tải IDE.
                           Semantics(
                             container: true,
                             liveRegion: true,
                             label: phase,
-                            child: ExcludeSemantics(
-                              child: Opacity(
-                                opacity: enter,
-                                child: Transform.translate(
-                                  offset: Offset(0, (1 - enter) * 14),
-                                  child: Transform.scale(
-                                    scale: 0.97 + 0.03 * enter,
-                                    child: window,
+                            onLongPress: () =>
+                                showIdeWebLoadStatsSheet(context),
+                            onLongPressHint: tr(
+                              'Xem số liệu lần tải IDE',
+                              'View IDE load stats',
+                            ),
+                            child: GestureDetector(
+                              key: const Key('ide_web_entering_window'),
+                              behavior: HitTestBehavior.opaque,
+                              onLongPress: () =>
+                                  showIdeWebLoadStatsSheet(context),
+                              child: ExcludeSemantics(
+                                child: Opacity(
+                                  opacity: enter,
+                                  child: Transform.translate(
+                                    offset: Offset(0, (1 - enter) * 14),
+                                    child: Transform.scale(
+                                      scale: 0.97 + 0.03 * enter,
+                                      child: window,
+                                    ),
                                   ),
                                 ),
                               ),

@@ -333,7 +333,11 @@ void main() {
         return armResult;
       },
       resetWebSession: () async {
-        log.add('reset');
+        log.add('reset-session');
+        return resetOk;
+      },
+      resetWebData: () async {
+        log.add('reset-all');
         return resetOk;
       },
     );
@@ -357,11 +361,12 @@ void main() {
     });
 
     test(
-      'khoá hỏng thật (keyInvalid): xoá phiên rồi mới cho dùng mã mở máy',
+      'khoá hỏng thật (keyInvalid): xoá SẠCH (cả bộ nhớ đệm) rồi mới cho dùng '
+      'mã mở máy',
       () async {
         armResult = IdeWebArmResult.keyInvalid;
         expect(await gate().confirm('r'), DeviceConfirmResult.ok);
-        expect(log, ['arm:u:r', 'reset', 'plain:r']);
+        expect(log, ['arm:u:r', 'reset-all', 'plain:r']);
       },
     );
 
@@ -380,7 +385,8 @@ void main() {
         expect(await g.confirm('r'), DeviceConfirmResult.biometricFailed);
       }
       expect(log, everyElement('arm:u:r'));
-      expect(log, isNot(contains('reset')));
+      expect(log, isNot(contains('reset-session')));
+      expect(log, isNot(contains('reset-all')));
     });
 
     test('không đọc được người đăng nhập (lỗi hoặc rỗng): giữ phiên, báo '
@@ -394,10 +400,10 @@ void main() {
       expect(log, isEmpty);
     });
 
-    test('người dùng chọn "Đăng nhập lại bằng mật khẩu": xoá phiên rồi hỏi mã '
-        'mở máy', () async {
+    test('người dùng chọn "Đăng nhập lại bằng mật khẩu": chỉ xoá phiên (giữ bộ '
+        'nhớ đệm) rồi hỏi mã mở máy', () async {
       expect(await gate().fallback('r'), DeviceConfirmResult.ok);
-      expect(log, ['reset', 'plain:r']);
+      expect(log, ['reset-session', 'plain:r']);
     });
 
     test(
@@ -407,7 +413,7 @@ void main() {
         expect(await gate().fallback('r'), DeviceConfirmResult.resetFailed);
         armResult = IdeWebArmResult.keyInvalid;
         expect(await gate().confirm('r'), DeviceConfirmResult.resetFailed);
-        expect(log, ['reset', 'arm:u:r', 'reset']);
+        expect(log, ['reset-session', 'arm:u:r', 'reset-all']);
       },
     );
 
@@ -420,8 +426,11 @@ void main() {
         owner: () async => owner,
         arm: (who, reason) async => armResult,
         resetWebSession: () async => throw StateError('x'),
+        resetWebData: () async => throw StateError('x'),
       );
       expect(await g.fallback('r'), DeviceConfirmResult.resetFailed);
+      armResult = IdeWebArmResult.keyInvalid;
+      expect(await g.confirm('r'), DeviceConfirmResult.resetFailed);
       expect(log, isEmpty);
     });
   });

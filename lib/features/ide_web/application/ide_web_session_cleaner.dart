@@ -49,6 +49,49 @@ final class IdeWebSessionCleaner {
     }
   }
 
+  /// Như [clearAll] nhưng chỉ xoá phiên (cookie, bộ nhớ, IndexedDB...), GIỮ bộ
+  /// nhớ đệm HTTP để lần mở sau khỏi tải lại giao diện. An toàn vì đệm chỉ chứa
+  /// tệp giao diện dùng chung, cùng một chủ máy, không chứa dữ liệu người dùng.
+  /// Dấu cũ của một chủ được ghi lại sau khi xoá, nếu không `prepareFor` thấy
+  /// "không có dấu" sẽ xoá sạch và mất tác dụng giữ đệm. Không ném lỗi; `false`
+  /// = chưa chắc đã xoá xong (cờ needsClear còn đó, lần mở sau xoá sạch).
+  Future<bool> clearSession() async {
+    var allClosed = true;
+    var expired = false;
+    try {
+      for (final close in _open.toList()) {
+        try {
+          await close().timeout(timeout);
+        } on Object {
+          allClosed = false;
+        }
+      }
+      await _serial
+          .run(() async {
+            final old = await _markers.read();
+            await _markers.write(const IdeWebDataMarker.needsClear());
+            await _data.clearSession().timeout(timeout);
+            // Chỉ ghi lại dấu cũ khi chắc đã xoá xong phiên. Để needsClear (lần
+            // mở sau xoá sạch) khi: dấu cũ null / needsClear; có màn chưa đóng
+            // kịp (trang còn sống có thể ghi lại cookie sau khi xoá); lượt này
+            // đã quá hạn với người gọi (họ đã nhận `false`).
+            if (allClosed && !expired && old != null && !old.needsClear) {
+              await _markers.write(old);
+            }
+          })
+          .timeout(
+            timeout,
+            onTimeout: () {
+              expired = true;
+              throw TimeoutException('clearSession', timeout);
+            },
+          );
+      return allClosed;
+    } on Object {
+      return false;
+    }
+  }
+
   /// Chuẩn bị tạo WebView cho [owner]; `false` = chưa dọn được dữ liệu người
   /// trước, không được mở.
   Future<bool> prepareFor(IdeWebOwner owner) async {

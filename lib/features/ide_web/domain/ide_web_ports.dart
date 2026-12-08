@@ -172,6 +172,10 @@ abstract interface class IdeWebFileSaver {
 /// Xoá cookie, bộ nhớ, cache, IndexedDB, service worker của WebView.
 abstract interface class IdeWebDataCleaner {
   Future<void> clearAll();
+
+  /// Xoá phiên (cookie, bộ nhớ, IndexedDB, service worker, mật khẩu / form)
+  /// nhưng giữ bộ nhớ đệm HTTP.
+  Future<void> clearSession();
 }
 
 /// Ghi nhớ bền: WebView đang giữ dữ liệu của ai, hay đang chờ xoá.

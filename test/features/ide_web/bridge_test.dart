@@ -25,6 +25,9 @@ final class _Rig {
   DateTime now = DateTime.utc(2026);
   bool active = true;
   bool session = true;
+
+  /// Chờ màn được xem lại (trang tải sẵn / đang giữ); null = không chờ.
+  Future<bool> Function()? waitUntilActive;
   late final limiter = IdeWebRateLimiter(clock: () => now);
   late final keys = IdeWebDeviceKeys(chip: chip, store: store);
   late IdeWebBridgeDispatcher dispatcher;
@@ -44,6 +47,7 @@ final class _Rig {
     limiter: limiter,
     isActive: () => active,
     isSessionCurrent: () async => session,
+    waitUntilActive: waitUntilActive,
     log: (method, code) => logs.add('$method $code'),
   );
 
@@ -574,5 +578,90 @@ void main() {
       'device.sign ok',
       '- unknown_method',
     ]);
+  });
+
+  group('ký khi màn chưa được xem (trang tải sẵn / đang giữ)', () {
+    // Tạo khoá cũng ký một lần (đăng ký): chỉ đếm chữ ký sau đó.
+    late int before;
+    Future<String> keyWhileActive() async {
+      rig.dispatcher = rig.newDispatcher();
+      final id = await rig.createKey();
+      before = rig.chip.signed.length;
+      return id;
+    }
+
+    test('không có lối chờ: huỷ, không ký', () async {
+      final id = await keyWhileActive();
+      rig.active = false;
+      expect(code(await rig.sign(id)), 'cancelled');
+      expect(rig.chip.signed, hasLength(before));
+    });
+
+    test('chờ tới khi màn hiện rồi mới ký', () async {
+      final shown = Completer<bool>();
+      rig.waitUntilActive = () => shown.future;
+      final id = await keyWhileActive();
+      rig.active = false;
+      final reply = rig.sign(id);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        rig.chip.signed,
+        hasLength(before),
+        reason: 'chưa ký khi màn chưa hiện',
+      );
+      rig.active = true;
+      shown.complete(true);
+      final got = await reply;
+      expect(got['error'], isNull, reason: '$got');
+      expect(got['result'], {'signature': isA<String>()});
+      expect(rig.chip.signed, hasLength(before + 1));
+    });
+
+    test('hết lượt chờ / trang đóng: huỷ, không ký', () async {
+      rig.waitUntilActive = () async => false;
+      final id = await keyWhileActive();
+      rig.active = false;
+      expect(code(await rig.sign(id)), 'cancelled');
+      expect(rig.chip.signed, hasLength(before));
+    });
+
+    test('giữ tối đa 2 lệnh ký, lệnh thứ 3 báo busy', () async {
+      final shown = Completer<bool>();
+      rig.waitUntilActive = () => shown.future;
+      final id = await keyWhileActive();
+      rig.active = false;
+      final held = [rig.sign(id), rig.sign(id)];
+      await Future<void>.delayed(Duration.zero);
+      expect(code(await rig.sign(id)), 'busy');
+      shown.complete(false);
+      for (final reply in await Future.wait(held)) {
+        expect(code(reply), 'cancelled');
+      }
+      // Hết giữ thì nhận lệnh mới.
+      rig.waitUntilActive = () async => false;
+      expect(code(await rig.sign(id)), 'cancelled');
+      expect(rig.chip.signed, hasLength(before));
+    });
+
+    test('rời màn khi lệnh ký đang xếp sau việc khác: huỷ, không ký', () async {
+      final id = await keyWhileActive();
+      rig.chip.signGate = Completer<void>();
+      final running = rig.sign(id);
+      final queued = rig.sign(id);
+      await settle();
+      rig.active = false;
+      rig.chip.signGate!.complete();
+      expect(code(await running), isNull);
+      expect(code(await queued), 'cancelled');
+      expect(rig.chip.signed, hasLength(before + 1));
+    });
+
+    test('báo đã hiện mà màn vẫn bị che: huỷ, không ký', () async {
+      rig.waitUntilActive = () async => true;
+      final id = await keyWhileActive();
+      rig.active = false;
+      expect(code(await rig.sign(id)), 'cancelled');
+      expect(rig.chip.signed, hasLength(before));
+    });
   });
 }

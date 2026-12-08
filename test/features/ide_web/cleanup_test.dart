@@ -36,6 +36,95 @@ void main() {
     );
   });
 
+  group('clearSession: xoá phiên, giữ đệm', () {
+    test('dấu cùng chủ được giữ: prepareFor cùng chủ không xoá sạch', () async {
+      await cleaner.prepareFor(testOwner);
+      final calls = data.calls;
+      expect(await cleaner.clearSession(), isTrue);
+      expect(data.sessionCalls, 1);
+      expect(data.calls, calls);
+      expect(markers.value?.isUsedBy(testOwner), isTrue);
+      expect(await cleaner.prepareFor(testOwner), isTrue);
+      expect(data.calls, calls);
+    });
+
+    test('đóng màn đang mở trước khi xoá', () async {
+      await cleaner.prepareFor(testOwner);
+      final order = <String>[];
+      cleaner.registerOpenView(
+        () async => order.add('đóng ${data.sessionCalls}'),
+      );
+      expect(await cleaner.clearSession(), isTrue);
+      expect(order, ['đóng 0']);
+      expect(data.sessionCalls, 1);
+    });
+
+    test('xoá lỗi: needsClear, trả false, lần mở sau xoá sạch', () async {
+      await cleaner.prepareFor(testOwner);
+      data.sessionError = StateError('x');
+      expect(await cleaner.clearSession(), isFalse);
+      expect(markers.value?.needsClear, isTrue);
+      final calls = data.calls;
+      expect(await cleaner.prepareFor(testOwner), isTrue);
+      expect(data.calls, calls + 1);
+    });
+
+    test('trước đó không có dấu: sau xoá là needsClear', () async {
+      expect(await cleaner.clearSession(), isTrue);
+      expect(markers.value?.needsClear, isTrue);
+    });
+
+    test('màn không đóng kịp: vẫn xoá phiên nhưng KHÔNG ghi lại dấu cũ, lần '
+        'mở sau cùng chủ vẫn xoá sạch', () async {
+      await cleaner.prepareFor(testOwner);
+      cleaner.registerOpenView(() => Completer<void>().future);
+      expect(await cleaner.clearSession(), isFalse);
+      expect(data.sessionCalls, 1);
+      expect(markers.value?.needsClear, isTrue);
+      final calls = data.calls;
+      expect(await cleaner.prepareFor(testOwner), isTrue);
+      expect(data.calls, calls + 1);
+    });
+
+    test('lượt quá hạn (chờ hàng sau việc khác) xong muộn: KHÔNG ghi lại dấu '
+        'cũ', () async {
+      await cleaner.prepareFor(testOwner);
+      data.sessionDelay = const Duration(milliseconds: 40);
+      final results = await Future.wait([
+        cleaner.clearSession(),
+        cleaner.clearSession(),
+      ]);
+      expect(results, [isTrue, isFalse]);
+      // Đợi lượt thứ hai chạy xong phần bên trong.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(data.sessionCalls, 2);
+      expect(markers.value?.needsClear, isTrue);
+    });
+
+    test('xoá phiên của người A rồi người B mở: vẫn xoá sạch', () async {
+      await cleaner.prepareFor(testOwner);
+      expect(await cleaner.clearSession(), isTrue);
+      final calls = data.calls;
+      expect(await cleaner.prepareFor(otherOwner), isTrue);
+      expect(data.calls, calls + 1);
+      expect(markers.value?.isUsedBy(otherOwner), isTrue);
+    });
+
+    test('xoá phiên chạy cùng lúc với đăng xuất: dấu cuối cùng không giữ chủ '
+        'cũ', () async {
+      await cleaner.prepareFor(testOwner);
+      final results = await Future.wait([
+        cleaner.clearSession(),
+        cleaner.clearAll(),
+      ]);
+      expect(results, [isTrue, isTrue]);
+      expect(markers.value, isNull);
+      final calls = data.calls;
+      expect(await cleaner.prepareFor(testOwner), isTrue);
+      expect(data.calls, calls + 1);
+    });
+  });
+
   test('chưa từng mở IDE: không chạm WebView', () async {
     await cleaner.clearAll();
     expect(data.calls, 0);

@@ -81,6 +81,9 @@ final class _LoggedDataCleaner implements IdeWebDataCleaner {
   Object? error;
 
   @override
+  Future<void> clearSession() async => _log.add('clearSession');
+
+  @override
   Future<void> clearAll() async {
     _log.add('clear');
     if (error != null) throw error!;

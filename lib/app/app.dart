@@ -32,6 +32,7 @@ import '../features/auth/presentation/widgets/legal_acceptance_gate.dart';
 import '../features/conversations/data/files/scoped_attachment_file_store.dart';
 import '../features/ide_web/application/ide_web_access.dart';
 import '../features/ide_web/application/ide_web_providers.dart';
+import '../features/ide_web/presentation/controllers/ide_web_prewarmer.dart';
 import '../features/settings/domain/entities/app_settings.dart';
 import '../features/settings/presentation/controllers/app_settings_controller.dart';
 import '../features/settings/presentation/widgets/mobile_update_gate.dart';
@@ -59,6 +60,8 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
   String? _imageCacheNamespace;
   int _imageCacheEpoch = 0;
   StreamSubscription<Uri>? _deepLinkSubscription;
+  Timer? _ideWebPrewarm;
+  bool _wasInBackground = false;
   late final AppDeepLinkCoordinator _deepLinkCoordinator;
   late final Listenable _routerChanges;
   Brightness _platformBrightness =
@@ -98,6 +101,32 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => attachmentMediaCache.scheduleTrim(),
     );
+    _scheduleIdeWebPrewarm();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Chỉ khi thật sự từ nền trở lại. Hộp Face ID / thông báo hệ thống chỉ
+      // làm app "inactive" rồi "resumed": huỷ Face ID ở cổng IDE không được
+      // kéo theo một lượt tải sẵn mới.
+      if (_wasInBackground) _scheduleIdeWebPrewarm();
+      _wasInBackground = false;
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wasInBackground = true;
+      _ideWebPrewarm?.cancel();
+    }
+  }
+
+  /// Tải sẵn trang VPSTTT IDE trên Wi-Fi sau khi app lên / trở lại trước (xem
+  /// [IdeWebPrewarmer]); chưa qua màn đăng nhập / chọn workspace thì thôi.
+  void _scheduleIdeWebPrewarm() {
+    _ideWebPrewarm?.cancel();
+    _ideWebPrewarm = Timer(ideWebPrewarmDelay, () {
+      if (!mounted || !_isAuthenticationReady()) return;
+      unawaited(ref.read(ideWebPrewarmerProvider).run());
+    });
   }
 
   @override
@@ -205,6 +234,7 @@ class _WebTuiChatAppState extends ConsumerState<WebTuiChatApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _ideWebPrewarm?.cancel();
     _deepLinkSubscription?.cancel();
     _routerChanges.removeListener(_resumePendingLink);
     super.dispose();
