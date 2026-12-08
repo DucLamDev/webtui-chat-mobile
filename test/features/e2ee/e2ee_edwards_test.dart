@@ -133,6 +133,34 @@ void main() {
     await expectLater(ed25519Verify(pub, msg, sig), _signature);
   });
 
+  test('thư viện chỉ so toạ độ x: chữ ký có R\' = T2 − [t]B được thư viện '
+      'nhận, lõi từ chối', () async {
+    // cryptography 2.9.0 kiểm [S]B == R' + [k]A nhưng Ed25519Point.equals chỉ
+    // so toạ độ x, nên nhận cả khi hai vế là "cặp đôi cùng x" (x, y) / (x, −y)
+    // = P / −P + T2 (T2 = điểm bậc 2). Dựng: R' = T2 − [t]B, k = H(R' ‖ A ‖ M),
+    // S = t − k·a; khi đó R' + [k]A = T2 − [S]B, cùng x với [S]B. R' có thành
+    // phần bậc 2 nên lõi phải báo `signature`.
+    final pub = await ed25519PublicKey(seed);
+    final a = edSecret(seed);
+    final t = edNonce('same-x');
+    final order2 = EdPoint(BigInt.zero, edP - BigInt.one);
+    final rTwin = edAdd(order2, edNeg(edMul(t, edBase)));
+    final rEnc = edEncode(rTwin);
+    final k = edChallenge(rEnc, pub, msg);
+    final s = (t - k * a) % edL;
+    final sig = Uint8List.fromList([...rEnc, ...le32(s)]);
+    final left = edMul(s, edBase);
+    final right = edAdd(rTwin, edMul(k, edDecodeLenient(pub)!));
+    // Hai vế cùng x, khác y: đúng là cặp đôi (x, y) / (x, −y).
+    expect(right.x, left.x);
+    expect(right.y, (edP - left.y) % edP);
+    expect(right.y, isNot(left.y));
+    // Đúng là ca lỗi của thư viện: bộ kiểm có nhân cofactor không nhận.
+    expect(await _libraryVerify(pub, msg, sig), isTrue);
+    expect(cofactoredVerify(pub, msg, sig), isFalse);
+    await expectLater(ed25519Verify(pub, msg, sig), _signature);
+  });
+
   test('R là điểm đơn vị ghi không chuẩn bị từ chối', () async {
     final pub = await ed25519PublicKey(seed);
     final r = le32(edP + BigInt.one);

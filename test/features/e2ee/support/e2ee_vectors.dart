@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:webtui_chat/features/e2ee/crypto/e2ee_crypto.dart';
+import 'package:webtui_chat/features/e2ee/crypto/testing.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -155,23 +156,6 @@ void same(String name, Object? got, Object? want) {
   }
 }
 
-/// Nguồn "ngẫu nhiên" trả lần lượt các giá trị cố định của dữ liệu thử.
-RandomBytes fixedRandom(List<List<int>> values) {
-  final queue = [...values];
-  return (n) {
-    if (queue.isEmpty) {
-      throw StateError('hết giá trị ngẫu nhiên cố định');
-    }
-    final next = queue.removeAt(0);
-    if (next.length != n) {
-      throw StateError(
-        'cần $n byte ngẫu nhiên, giá trị cố định dài ${next.length}',
-      );
-    }
-    return Uint8List.fromList(next);
-  };
-}
-
 Uint8List zeros(int n) => Uint8List(n);
 
 Device _lookupDevice(E2eeId id, List<int> dskPub) =>
@@ -268,7 +252,7 @@ Future<void> checkSecretStorageVector(Json v, {required bool rebuild}) async {
     return;
   }
   final nonce = arr('nonce', hx(v, 'nonce'), 12);
-  final s = await sealSecretStorage(
+  final s = await sealSecretStorageWithNonce(
     rc,
     SecretStorageHeader(
       userId: userId,
@@ -276,7 +260,7 @@ Future<void> checkSecretStorageVector(Json v, {required bool rebuild}) async {
       createdAt: intOf(v, 'created_at'),
     ),
     c,
-    random: fixedRandom([nonce]),
+    nonce,
   );
   sameBytes('header', s.header, hx(v, 'header'));
   sameBytes('ciphertext', s.ciphertext, hx(v, 'ciphertext'));
@@ -335,19 +319,29 @@ Future<void> checkDeviceListVector(Json v, {required bool rebuild}) async {
     } on E2eeException catch (e) {
       throw outErr('danh sách đã tin trước đó không hợp lệ: $e');
     }
-    final bool keyChanged;
-    if (chain == null) {
-      keyChanged =
-          checkDeviceListUpdate(prev, prevRecord, l, record) ==
-          DeviceListUpdate.keyChanged;
-    } else {
-      final result = await checkDeviceListChain(signedOf(previous), [
-        for (final c in chain.cast<Json>()) signedOf(c),
-        SignedRecord(record, sig),
-      ]);
-      keyChanged = result.keyChanged;
+    // Khoá chủ đổi là lỗi riêng (như ErrKeyChanged của Go); mọi lỗi khác
+    // ném tiếp để so nhóm lỗi.
+    var result = 'ok';
+    try {
+      if (chain == null) {
+        checkDeviceListUpdate(prev, prevRecord, l, record);
+      } else {
+        final lists = await checkDeviceListChain(signedOf(previous), [
+          for (final c in chain.cast<Json>()) signedOf(c),
+          SignedRecord(record, sig),
+        ]);
+        same('số danh sách của chuỗi', lists.length, chain.length + 1);
+      }
+    } on E2eeKeyChangedException catch (e) {
+      result = 'key_changed';
+      same(
+        'số danh sách kèm lỗi khoá chủ đổi',
+        e.lists.length,
+        chain == null ? 1 : chain.length + 1,
+      );
+      sameBytes('khoá chủ của danh sách mới nhất', e.latest.umkPub, l.umkPub);
     }
-    same('expect_update', keyChanged ? 'key_changed' : 'ok', expectUpdate);
+    same('expect_update', result, expectUpdate);
   } else if (expectUpdate.isNotEmpty || chain != null) {
     throw outErr('expect_update và chain chỉ dùng khi có previous');
   }
@@ -740,7 +734,7 @@ Future<void> checkEnvelopeVector(Json v, {required bool rebuild}) async {
   if (!rebuild || seed == null || eph == null) {
     return;
   }
-  final sealed = await sealEnvelope(
+  final sealed = await sealEnvelopeWithEphemeral(
     DeviceSecrets(
       userId: senderUser,
       deviceId: senderDevice,
@@ -766,7 +760,7 @@ Future<void> checkEnvelopeVector(Json v, {required bool rebuild}) async {
       createdAt: intOf(v, 'created_at'),
     ),
     key,
-    random: fixedRandom([arr('eph_priv', eph, 32)]),
+    arr('eph_priv', eph, 32),
   );
   sameBytes('header', sealed.header, hx(v, 'header'));
   sameBytes('enc', sealed.enc, hx(v, 'enc'));
@@ -899,7 +893,7 @@ Future<void> checkMessageVector(Json v, {required bool rebuild}) async {
   if (!rebuild || seed == null) {
     return;
   }
-  final sealed = await encryptMessage(
+  final sealed = await encryptMessageWithHeader(
     gk,
     DeviceSecrets(
       userId: want.senderUserId,
@@ -910,11 +904,6 @@ Future<void> checkMessageVector(Json v, {required bool rebuild}) async {
     want,
     utf8.encode(bodyPlain),
     preview: previewPlain == null ? null : utf8.encode(previewPlain),
-    random: fixedRandom([
-      want.salt,
-      want.bodyNonce,
-      if (want.previewNonce != null) want.previewNonce!,
-    ]),
   );
   sameBytes('header', sealed.message.header, header);
   sameBytes('body', sealed.message.body, em.body);
@@ -981,7 +970,7 @@ Future<void> checkFileVector(Json v, {required bool rebuild}) async {
   final given = hxOpt(v, 'ciphertext');
   var ct = given;
   if (ct == null || rebuild) {
-    final mine = await encryptFile(fk, plain);
+    final mine = await encryptFileWithKey(fk, plain);
     if (rebuild) {
       same('ciphertext_len', mine.length, intOf(v, 'ciphertext_len'));
       same(
@@ -1037,11 +1026,11 @@ Future<void> checkBackupVector(Json v, {required bool rebuild}) async {
   if (!rebuild) {
     return;
   }
-  final entry = await sealBackup(
+  final entry = await sealBackupWithNonce(
     bk,
     h,
     c,
-    random: fixedRandom([arr('nonce', hx(v, 'nonce'), 12)]),
+    arr('nonce', hx(v, 'nonce'), 12),
   );
   sameBytes('header', entry.header, hx(v, 'header'));
   sameBytes('ciphertext', entry.ciphertext, hx(v, 'ciphertext'));
@@ -1091,10 +1080,11 @@ Future<void> checkHistoryVector(Json v, {required bool rebuild}) async {
   if (!rebuild) {
     return;
   }
-  final sealed = await sealHistory(
+  final sealed = await sealHistoryWithKey(
     h,
     opened.items,
-    random: fixedRandom([hk, arr('nonce', hx(v, 'nonce'), 12)]),
+    hk,
+    arr('nonce', hx(v, 'nonce'), 12),
   );
   sameBytes('header', sealed.bundle.header, hx(v, 'header'));
   sameBytes('ciphertext', sealed.bundle.ciphertext, hx(v, 'ciphertext'));
@@ -1259,12 +1249,12 @@ Future<void> checkLinkVector(Json v, {required bool rebuild}) async {
   if (!rebuild || eph == null) {
     return;
   }
-  final resp = await sealLinkResponse(
+  final resp = await sealLinkResponseWithEphemeral(
     qr,
     own,
     h,
     s,
-    random: fixedRandom([arr('eph_priv', eph, 32)]),
+    arr('eph_priv', eph, 32),
   );
   same('qr', qr.encode(), strOf(v, 'qr'));
   sameBytes('device_record', own.encode(), hx(v, 'device_record'));
@@ -1319,6 +1309,11 @@ Future<void> runInvalid(Json iv) {
     return checkRecoveryParse(input as String);
   }
   final v = input as Json;
+  try {
+    checkKnownFields(check, v);
+  } on VectorOutputError catch (e) {
+    return Future.error(e);
+  }
   return switch (check) {
     'secret_storage' => checkSecretStorageVector(v, rebuild: false),
     'device_list' => checkDeviceListVector(v, rebuild: false),
@@ -1335,3 +1330,454 @@ Future<void> runInvalid(Json iv) {
     _ => Future.error(outErr('bước kiểm lạ "$check"')),
   };
 }
+
+// ---- Chặn trường JSON lạ ----
+// Như `DisallowUnknownFields` của bản Go: mỗi mục dữ liệu thử chỉ được có các
+// trường đã biết. Trường lạ (gõ nhầm tên, trường mới chưa cài) mà bị bỏ qua
+// thì ca thử có thể "đạt" mà không kiểm điều nó định kiểm.
+
+/// Trường là danh sách các object cùng dạng [schema].
+final class _ListOf {
+  const _ListOf(this.schema);
+
+  final Map<String, Object?> schema;
+}
+
+// Giá trị null = trường đơn (chuỗi, số, bool, danh sách chuỗi); Map = object
+// lồng; _ListOf = danh sách object.
+const Map<String, Object?> _signedSchema = {'record': null, 'signature': null};
+
+const Map<String, Object?> _deviceSchema = {
+  'id': null,
+  'dsk_pub': null,
+  'dek_pub': null,
+  'platform': null,
+  'added_at': null,
+};
+
+const Map<String, Object?> _directoryDeviceSchema = {
+  'user_id': null,
+  'device_id': null,
+  'dsk_pub': null,
+  'removed': null,
+};
+
+const Map<String, Object?> _knownListsSchema = {
+  'user_id': null,
+  'lists': _ListOf(_signedSchema),
+};
+
+const Map<String, Object?> _membershipEntrySchema = {
+  'op': null,
+  'channel_kind': null,
+  'prev_hash': null,
+  'subjects': null,
+  'actor_user_id': null,
+  'actor_device_id': null,
+  'actor_dsk_seed': null,
+  'created_at': null,
+  'record': null,
+  'signature': null,
+  'hash': null,
+};
+
+const Map<String, Object?> _messageRefSchema = {
+  'sender_user_id': null,
+  'message_id': null,
+};
+
+/// Trường đã biết của từng nhóm (cùng tên với bước kiểm `check` của ca tấn
+/// công), theo các struct `*Vector` của bản Go.
+const Map<String, Map<String, Object?>> vectorSchemas = {
+  'recovery_code': {
+    'name': null,
+    'recovery_code': null,
+    'user_id': null,
+    'display': null,
+    'accepted_inputs': null,
+    'recovery_key': null,
+  },
+  'secret_storage': {
+    'name': null,
+    'recovery_code': null,
+    'user_id': null,
+    'storage_id': null,
+    'created_at': null,
+    'umk_seed': null,
+    'umk_pub': null,
+    'bk': null,
+    'bk_id': null,
+    'nonce': null,
+    'recovery_key': null,
+    'header': null,
+    'ciphertext': null,
+    'list_umk_pub': null,
+    'list_bk_id': null,
+  },
+  'device_list': {
+    'name': null,
+    'user_id': null,
+    'umk_seed': null,
+    'umk_pub': null,
+    'seq': null,
+    'issued_at': null,
+    'devices': _ListOf(_deviceSchema),
+    'bk_id': null,
+    'prev_hash': null,
+    'record': null,
+    'signature': null,
+    'previous': _signedSchema,
+    'chain': _ListOf(_signedSchema),
+    'expect_update': null,
+  },
+  'epoch': {
+    'name': null,
+    'gk': null,
+    'creator_dsk_seed': null,
+    'creator_dsk_pub': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'epoch_id': null,
+    'parent_id': null,
+    'creator_user_id': null,
+    'creator_device_id': null,
+    'created_at': null,
+    'commit': null,
+    'membership_head': null,
+    'device_lists_hash': null,
+    'record': null,
+    'signature': null,
+    'device_lists': null,
+    'device_list_refs': _ListOf({'user_id': null, 'seq': null, 'hash': null}),
+  },
+  'epoch_sendable': {
+    'name': null,
+    'epoch_record': null,
+    'epoch_signature': null,
+    'creator_dsk_pub': null,
+    'device_lists': null,
+    'known_device_lists': _ListOf(_knownListsSchema),
+    'membership_log_hashes': null,
+    'expect': null,
+  },
+  'epoch_membership': {
+    'name': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'devices': _ListOf(_directoryDeviceSchema),
+    'log': _ListOf(_membershipEntrySchema),
+    'now': null,
+    'epoch_record': null,
+    'epoch_signature': null,
+    'creator_dsk_pub': null,
+    'device_lists': null,
+    'parent_epoch_record': null,
+    'expect': null,
+    'changed_since': null,
+  },
+  'key_request': {
+    'name': null,
+    'epoch_record': null,
+    'epoch_signature': null,
+    'creator_dsk_pub': null,
+    'device_lists': null,
+    'known_device_lists': _ListOf(_knownListsSchema),
+    'log_members': null,
+    'user_id': null,
+    'device_id': null,
+    'expect': null,
+  },
+  'sender_device': {
+    'name': null,
+    'user_id': null,
+    'device_id': null,
+    'sent_at': null,
+    'known_device_lists': _ListOf(_signedSchema),
+    'expect': null,
+    'dsk_pub': null,
+  },
+  'member_at': {
+    'name': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'devices': _ListOf(_directoryDeviceSchema),
+    'log': _ListOf(_membershipEntrySchema),
+    'now': null,
+    'user_id': null,
+    'sent_at': null,
+    'expect': null,
+  },
+  'edit': {
+    'name': null,
+    'original_header': null,
+    'edit_header': null,
+    'expect': null,
+  },
+  'edit_order': {
+    'name': null,
+    'a_header': null,
+    'b_header': null,
+    'expect': null,
+  },
+  'edit_apply': {
+    'name': null,
+    'highest_applied': null,
+    'current_header': null,
+    'edit_header': null,
+    'expect': null,
+  },
+  'envelope': {
+    'name': null,
+    'kind': null,
+    'sender_dsk_seed': null,
+    'sender_dsk_pub': null,
+    'recipient_dek_priv': null,
+    'recipient_dek_pub': null,
+    'eph_priv': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'ref_id': null,
+    'sender_user_id': null,
+    'sender_device_id': null,
+    'recipient_user_id': null,
+    'recipient_device_id': null,
+    'created_at': null,
+    'key': null,
+    'epoch_record': null,
+    'header': null,
+    'enc': null,
+    'ciphertext': null,
+    'signature': null,
+    'self_user_id': null,
+    'self_device_id': null,
+  },
+  'message': {
+    'name': null,
+    'gk': null,
+    'sender_dsk_seed': null,
+    'sender_dsk_pub': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'epoch_id': null,
+    'message_id': null,
+    'sender_user_id': null,
+    'sender_device_id': null,
+    'kind': null,
+    'ref': _messageRefSchema,
+    'thread_root': _messageRefSchema,
+    'edit_seq': null,
+    'sent_at': null,
+    'expires_at': null,
+    'salt': null,
+    'body_nonce': null,
+    'preview_nonce': null,
+    'key_commit': null,
+    'epoch_record': null,
+    'known_edit_seq': null,
+    'body_plaintext': null,
+    'preview_plaintext': null,
+    'body_key': null,
+    'preview_key': null,
+    'header': null,
+    'body': null,
+    'body_hash': null,
+    'preview': null,
+    'signature': null,
+  },
+  'file': {
+    'name': null,
+    'key': null,
+    'nonce_prefix': null,
+    'plaintext_len': null,
+    'ciphertext_len': null,
+    'ciphertext_sha256': null,
+    'ciphertext': null,
+    'mutation': null,
+  },
+  'backup': {
+    'name': null,
+    'bk': null,
+    'backup_key': null,
+    'user_id': null,
+    'bk_id': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'epoch_id': null,
+    'gk': null,
+    'epoch_record': null,
+    'epoch_signature': null,
+    'nonce': null,
+    'header': null,
+    'ciphertext': null,
+    'open_as_user_id': null,
+    'current_bk_id': null,
+    'devices': _ListOf(_directoryDeviceSchema),
+  },
+  'history': {
+    'name': null,
+    'hk': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'bundle_id': null,
+    'sender_user_id': null,
+    'sender_device_id': null,
+    'recipient_user_id': null,
+    'created_at': null,
+    'items': _ListOf({
+      'epoch_record': null,
+      'epoch_signature': null,
+      'gk': null,
+    }),
+    'nonce': null,
+    'header': null,
+    'ciphertext': null,
+    'devices': _ListOf(_directoryDeviceSchema),
+  },
+  'membership': {
+    'name': null,
+    'workspace_id': null,
+    'channel_id': null,
+    'devices': _ListOf(_directoryDeviceSchema),
+    'log': _ListOf(_membershipEntrySchema),
+    'now': null,
+    'members': null,
+    'channel_kind': null,
+    'pin_length': null,
+    'pin_head': null,
+    'anchor_heads': null,
+    'self_user_id': null,
+    'peer_user_id': null,
+  },
+  'link': {
+    'name': null,
+    'qr': null,
+    'origin': null,
+    'user_id': null,
+    'session_id': null,
+    'psk': null,
+    'bundle_hash': null,
+    'new_device_id': null,
+    'new_dsk_seed': null,
+    'new_dsk_pub': null,
+    'new_dek_priv': null,
+    'new_dek_pub': null,
+    'new_platform': null,
+    'new_created_at': null,
+    'new_name': null,
+    'device_record': null,
+    'old_device_id': null,
+    'umk_pub': null,
+    'umk_seed': null,
+    'bk': null,
+    'bk_id': null,
+    'device_list': null,
+    'device_list_signature': null,
+    'created_at': null,
+    'eph_priv': null,
+    'header': null,
+    'enc': null,
+    'ciphertext': null,
+  },
+  'safety_number': {
+    'name': null,
+    'user_a': null,
+    'umk_a': null,
+    'user_b': null,
+    'umk_b': null,
+    'fingerprint_a': null,
+    'fingerprint_b': null,
+    'digits_a': null,
+    'digits_b': null,
+    'safety_number': null,
+    'formatted': null,
+    'qr': null,
+    'scanned_qr': null,
+    'expect_qr_match': null,
+  },
+};
+
+/// Trường cấp gốc của tệp dữ liệu thử.
+const Set<String> vectorDocFields = {
+  'format',
+  'version',
+  'note',
+  'hpke_rfc9180',
+  'ed25519_rfc8032',
+  'invalid',
+  ...[
+    'recovery_code',
+    'secret_storage',
+    'device_list',
+    'epoch',
+    'epoch_sendable',
+    'epoch_membership',
+    'key_request',
+    'sender_device',
+    'member_at',
+    'edit',
+    'edit_order',
+    'edit_apply',
+    'envelope',
+    'message',
+    'file',
+    'backup',
+    'history',
+    'membership',
+    'link',
+    'safety_number',
+  ],
+};
+
+/// Trường của một ca tấn công.
+const Set<String> invalidVectorFields = {
+  'name',
+  'check',
+  'expect',
+  'reason',
+  'input',
+};
+
+void _checkFields(Object? value, Map<String, Object?> schema, String path) {
+  if (value is! Map) {
+    throw outErr('$path phải là object');
+  }
+  for (final key in value.keys) {
+    if (!schema.containsKey(key)) {
+      throw outErr('trường lạ "$path.$key"');
+    }
+    final sub = schema[key];
+    final child = value[key];
+    if (child == null) {
+      continue;
+    }
+    if (sub is Map<String, Object?>) {
+      _checkFields(child, sub, '$path.$key');
+    } else if (sub is _ListOf) {
+      if (child is! List) {
+        throw outErr('$path.$key phải là danh sách');
+      }
+      for (var i = 0; i < child.length; i++) {
+        _checkFields(child[i], sub.schema, '$path.$key[$i]');
+      }
+    }
+  }
+}
+
+/// Ném lỗi "kết quả khác" nếu mục [v] của nhóm [group] có trường lạ.
+void checkKnownFields(String group, Object? v) {
+  final source = group == 'link_scan' ? 'link' : group;
+  final schema = vectorSchemas[source];
+  if (schema == null) {
+    throw outErr('nhóm dữ liệu thử lạ "$group"');
+  }
+  _checkFields(v, schema, group);
+}
+
+/// Các trường lạ ở cấp gốc và ở phần vỏ của ca tấn công.
+List<String> unknownTopLevelFields(Json doc) => [
+  for (final k in doc.keys)
+    if (!vectorDocFields.contains(k)) k,
+  for (final iv in listOf(doc, 'invalid'))
+    for (final k in iv.keys)
+      if (!invalidVectorFields.contains(k)) 'invalid/${iv['name']}.$k',
+];

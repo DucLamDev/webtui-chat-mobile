@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Phong bì (đặc tả E2EE v1, mục 5.3): gửi một khoá 32 byte tới đúng một máy
 // bằng HPKE base tới khoá nhận (DEK), kèm chữ ký của máy gửi. Chữ ký bắt buộc:
@@ -159,14 +159,32 @@ Uint8List _envelopeSigData(List<int> header, List<int> enc, List<int> ct) =>
     ]);
 
 /// Gửi [key] tới máy [recipient] (lấy từ danh sách máy đã kiểm của người nhận).
+/// Khoá tạm X25519 sinh ngẫu nhiên.
 Future<Envelope> sealEnvelope(
   DeviceSecrets sender,
   Device recipient,
   EnvelopeHeader h,
-  List<int> key, {
-  RandomBytes? random,
-}) async {
-  final ephemeral = _randomOf(random, 32);
+  List<int> key,
+) => _sealEnvelope(sender, recipient, h, key, secureRandomBytes(32));
+
+/// Như [sealEnvelope] với khoá tạm X25519 [ephemeralPrivate] cho trước. CHỈ cho
+/// dữ liệu thử: dùng lại khoá tạm là trùng khoá / nonce HPKE.
+@visibleForTesting
+Future<Envelope> sealEnvelopeWithEphemeral(
+  DeviceSecrets sender,
+  Device recipient,
+  EnvelopeHeader h,
+  List<int> key,
+  List<int> ephemeralPrivate,
+) => _sealEnvelope(sender, recipient, h, key, ephemeralPrivate);
+
+Future<Envelope> _sealEnvelope(
+  DeviceSecrets sender,
+  Device recipient,
+  EnvelopeHeader h,
+  List<int> key,
+  List<int> ephemeral,
+) async {
   if (h.senderUserId != sender.userId ||
       h.senderDeviceId != sender.deviceId ||
       h.recipientDeviceId != recipient.id) {

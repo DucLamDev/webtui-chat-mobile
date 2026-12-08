@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/features/e2ee/crypto/e2ee_crypto.dart';
+import 'package:webtui_chat/features/e2ee/crypto/testing.dart';
 
 import 'support/e2ee_vectors.dart';
 
@@ -80,6 +81,8 @@ void main() {
         final aad = hx(first, 'aad');
         final pt = hx(first, 'pt');
         expect(toHex(await ctx.seal(aad, pt)), first['ct']);
+        // Lần mã hoá thứ hai sẽ dùng lại đúng nonce: bị chặn.
+        expect(() => ctx.seal(aad, pt), throwsStateError);
         final opened = await suite.open(
           mode,
           skR,

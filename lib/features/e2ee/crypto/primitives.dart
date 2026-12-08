@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 /// Phiên bản định dạng và bộ thuật toán của đặc tả E2EE v1 (mục 2).
 const int e2eeVersion = 1;
@@ -30,13 +30,10 @@ const _labelBackupKey = 'chathub-e2ee/v1/backup-key';
 const _labelLinkQrPrefix = 'chathub-link:';
 const _fingerprintIterations = 5200;
 
-/// Nguồn byte ngẫu nhiên. Mặc định là [secureRandomBytes]; test truyền nguồn
-/// cố định để dựng lại đúng từng byte của dữ liệu thử.
-typedef RandomBytes = Uint8List Function(int length);
-
 final Random _secureRandom = Random.secure();
 
-/// Byte ngẫu nhiên an toàn mật mã của hệ điều hành.
+/// Byte ngẫu nhiên an toàn mật mã của hệ điều hành. Mọi hàm mã hoá của API
+/// công khai tự lấy nonce / salt / khoá tạm từ đây, bên gọi không chọn được.
 Uint8List secureRandomBytes(int length) {
   final out = Uint8List(length);
   for (var i = 0; i < length; i++) {
@@ -45,12 +42,12 @@ Uint8List secureRandomBytes(int length) {
   return out;
 }
 
-Uint8List _randomOf(RandomBytes? random, int length) {
-  final out = (random ?? secureRandomBytes)(length);
-  if (out.length != length) {
-    throw StateError('e2ee: thiếu nguồn ngẫu nhiên');
+/// Độ dài cố định (Go dùng mảng [N]byte nên không lọt được độ dài khác): sai
+/// là `malformed`.
+void _checkLength(String name, List<int> b, int n) {
+  if (b.length != n) {
+    throw _malformed('$name phải dài $n byte, có ${b.length}');
   }
-  return Uint8List.fromList(out);
 }
 
 /// Mã 16 byte (UUID, thứ tự byte như chuỗi) của người dùng, workspace, kênh,
@@ -109,6 +106,11 @@ final class SignedRecord {
 
 /// Tra máy [deviceId] của người [userId] trong các danh sách máy đã kiểm; không
 /// có thì trả null. Hàm nào nhận lookup ghi rõ cần cách tra nào của [DeviceKeys].
+///
+/// Không thấy thì PHẢI trả null, KHÔNG được ném lỗi: [applyMemberships] tra
+/// [DeviceKeys.current] trước, được null thì tra [DeviceKeys.any] để phân biệt
+/// "máy đã gỡ ký" (lý do `recordByRemovedDevice`, chờ đợt mới rồi kiểm lại) với
+/// "không có máy này" — giống Go. Hàm tra ném lỗi sẽ làm mất phân biệt đó.
 typedef DeviceKeyLookup = Device? Function(E2eeId userId, E2eeId deviceId);
 
 /// Hai cách tra khoá máy (đặc tả E2EE v1, mục 5.1): máy đã gỡ vẫn giữ khoá ký
@@ -297,8 +299,35 @@ Uint8List _hkdfSha256(
 ) => _hkdfExpand(_hkdfExtract(salt, ikm), info, length);
 
 // ---- AES-256-GCM ----
+// Mọi khoá AES của định dạng là 32 byte. AES-128-GCM chỉ còn trong đường
+// HPKE của dữ liệu thử RFC 9180 ([HpkeContext], _aesGcm*AnySize).
 
 Future<Uint8List> _aesGcmSeal(
+  List<int> key,
+  List<int> nonce,
+  List<int> plaintext,
+  List<int> aad,
+) {
+  if (key.length != e2eeKeySize || nonce.length != e2eeNonceSize) {
+    throw ArgumentError('e2ee: khoá hoặc nonce AES-GCM sai độ dài');
+  }
+  return _aesGcmSealAnySize(key, nonce, plaintext, aad);
+}
+
+Future<Uint8List> _aesGcmOpen(
+  List<int> key,
+  List<int> nonce,
+  List<int> ciphertext,
+  List<int> aad,
+) {
+  if (key.length != e2eeKeySize) {
+    throw _decryptError();
+  }
+  return _aesGcmOpenAnySize(key, nonce, ciphertext, aad);
+}
+
+/// Như [_aesGcmSeal] nhưng nhận cả khoá 16 byte: CHỈ cho [HpkeContext].
+Future<Uint8List> _aesGcmSealAnySize(
   List<int> key,
   List<int> nonce,
   List<int> plaintext,
@@ -320,7 +349,8 @@ Future<Uint8List> _aesGcmSeal(
   return _concat([box.cipherText, box.mac.bytes]);
 }
 
-Future<Uint8List> _aesGcmOpen(
+/// Như [_aesGcmOpen] nhưng nhận cả khoá 16 byte: CHỈ cho [HpkeContext].
+Future<Uint8List> _aesGcmOpenAnySize(
   List<int> key,
   List<int> nonce,
   List<int> ciphertext,
@@ -377,6 +407,16 @@ Future<Uint8List> ed25519Sign(List<int> seed, List<int> message) async {
 /// khoá A (dạng chuẩn, không bậc thấp, trong nhóm con bậc L) → R (dạng chuẩn,
 /// trong nhóm con bậc L) → S < L → phương trình kiểm của thư viện. Lỗi là
 /// `signature`.
+///
+/// Đây là chỗ DUY NHẤT trong lõi được gọi `Ed25519().verify`. Lý do: bộ kiểm
+/// của `cryptography` 2.9.0 so [S]B với R + [k]A bằng `Ed25519Point.equals`,
+/// mà hàm này chỉ so toạ độ x, nên nhận cả khi hai vế là cặp đôi cùng x
+/// (x, y) / (x, −y) = P / −P + T2 (T2 = điểm bậc 2): ai có khoá riêng dựng được
+/// chữ ký thứ hai với R = T2 − [t]B mà bộ kiểm chuẩn từ chối. Phương trình của
+/// thư viện chỉ an toàn nhờ các bước kiểm trước nó: A và R đều phải nằm trong
+/// nhóm con bậc L, khi đó cả hai vế đều trong nhóm con, mà trong nhóm con không
+/// có hai điểm khác nhau cùng x (điểm (x, −y) có thành phần bậc 2). Gọi thẳng
+/// thư viện là mất bảo đảm này (test: e2ee_edwards_test.dart).
 Future<void> ed25519Verify(
   List<int> pub,
   List<int> message,

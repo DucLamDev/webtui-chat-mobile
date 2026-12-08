@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Ghép máy bằng QR (đặc tả E2EE v1, mục 5.10). Máy mới gửi bộ khoá công khai
 // lên máy chủ rồi hiện QR (địa chỉ máy chủ, mã phiên, PSK 32 byte, băm bộ
@@ -38,6 +38,9 @@ const _maxDeviceNameLength = 64;
 /// dấu đệm hay bit thừa khác 0 đều là lỗi.
 String _base64UrlRaw(List<int> b) => base64Url.encode(b).replaceAll('=', '');
 
+/// CHẶT HƠN Go có chủ ý: bộ giải mã của Go bỏ qua `\r` / `\n` xen trong chuỗi,
+/// ở đây từ chối (QR ghép máy / mã an toàn không bao giờ có xuống dòng; nhận
+/// thêm chỉ mở rộng bề mặt đọc). Giữ nguyên, không nới cho giống Go.
 Uint8List? _base64UrlRawDecodeStrict(String s) {
   if (!RegExp(r'^[A-Za-z0-9_-]*$').hasMatch(s) || s.length % 4 == 1) {
     return null;
@@ -295,8 +298,12 @@ final class LinkSecrets {
        umkSeed = umkSeed == null ? null : Uint8List.fromList(umkSeed),
        bk = Uint8List.fromList(bk),
        deviceList = Uint8List.fromList(deviceList),
-       deviceListSignature = Uint8List.fromList(deviceListSignature);
+       deviceListSignature = Uint8List.fromList(deviceListSignature) {
+    _checkLinkSecretSizes(this);
+  }
 
+  /// Khoá chủ, hạt giống (nếu có) và [bk] đều đúng 32 byte (sai là
+  /// `malformed` ngay khi tạo).
   final Uint8List umkPub;
 
   /// Chỉ gửi cho điện thoại / máy tính cài app; không bao giờ gửi cho web.
@@ -307,6 +314,14 @@ final class LinkSecrets {
   /// Danh sách máy mới (đã có máy mới), ký bằng khoá chủ.
   final Uint8List deviceList;
   final Uint8List deviceListSignature;
+}
+
+void _checkLinkSecretSizes(LinkSecrets s) {
+  _checkLength('khoá chủ', s.umkPub, e2eeKeySize);
+  if (s.umkSeed != null) {
+    _checkLength('hạt giống khoá chủ', s.umkSeed!, e2eeKeySize);
+  }
+  _checkLength('khoá sao lưu', s.bk, e2eeKeySize);
 }
 
 /// Câu trả lời gửi qua máy chủ.
@@ -327,15 +342,33 @@ final class LinkResponse {
 Uint8List _linkInfo(E2eeId sessionId) =>
     _labeled(_labelLinkInfo, [sessionId.bytes]);
 
-/// Máy cũ gửi khoá cho máy mới [newDevice] (đã kiểm băm bằng [qr]).
+/// Máy cũ gửi khoá cho máy mới [newDevice] (đã kiểm băm bằng [qr]). Khoá tạm
+/// X25519 sinh ngẫu nhiên.
 Future<LinkResponse> sealLinkResponse(
   LinkQr qr,
   LinkDevice newDevice,
   LinkResponseHeader h,
-  LinkSecrets s, {
-  RandomBytes? random,
-}) async {
-  final ephemeral = _randomOf(random, 32);
+  LinkSecrets s,
+) => _sealLinkResponse(qr, newDevice, h, s, secureRandomBytes(32));
+
+/// Như [sealLinkResponse] với khoá tạm [ephemeralPrivate] cho trước. CHỈ cho
+/// dữ liệu thử: dùng lại khoá tạm là trùng khoá / nonce HPKE.
+@visibleForTesting
+Future<LinkResponse> sealLinkResponseWithEphemeral(
+  LinkQr qr,
+  LinkDevice newDevice,
+  LinkResponseHeader h,
+  LinkSecrets s,
+  List<int> ephemeralPrivate,
+) => _sealLinkResponse(qr, newDevice, h, s, ephemeralPrivate);
+
+Future<LinkResponse> _sealLinkResponse(
+  LinkQr qr,
+  LinkDevice newDevice,
+  LinkResponseHeader h,
+  LinkSecrets s,
+  List<int> ephemeral,
+) async {
   final record = newDevice.encode();
   if (!_bytesEqual(linkBundleHash(record), qr.bundleHash) ||
       !_bytesEqual(h.bundleHash, qr.bundleHash) ||
@@ -350,6 +383,7 @@ Future<LinkResponse> sealLinkResponse(
   if (s.deviceListSignature.length != e2eeSignatureSize) {
     throw _malformed('chữ ký danh sách máy sai độ dài');
   }
+  _checkLinkSecretSizes(s);
   final plain = encodeTlv([
     _bytesField(_tagLsUmkPub, s.umkPub),
     if (seed != null) _bytesField(_tagLsUmkSeed, seed),

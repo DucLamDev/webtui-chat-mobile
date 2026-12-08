@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Tệp mã hoá (đặc tả E2EE v1, mục 5.5): mỗi tệp một khoá 32 byte và tiền tố
 // nonce 7 byte. Khối 64 KiB, nonce = tiền tố ‖ u32(i) ‖ cờ khối cuối: chống cắt
@@ -29,8 +29,8 @@ final class FileKey {
 }
 
 /// Sinh khoá tệp mới.
-FileKey newFileKey({RandomBytes? random}) {
-  final b = _randomOf(random, e2eeKeySize + fileNoncePrefixLength);
+FileKey newFileKey() {
+  final b = secureRandomBytes(e2eeKeySize + fileNoncePrefixLength);
   return FileKey(key: b.sublist(0, 32), noncePrefix: b.sublist(32));
 }
 
@@ -55,8 +55,23 @@ int encryptedFileSize(int n) {
   return n + chunks * _fileTagSize;
 }
 
-/// Mã hoá cả tệp trong bộ nhớ. Tệp rỗng vẫn có một khối cuối rỗng.
-Future<Uint8List> encryptFile(FileKey fk, List<int> plaintext) async {
+/// Mã hoá cả tệp trong bộ nhớ bằng một khoá tệp MỚI (mỗi tệp một khoá: nonce
+/// khối chỉ khác nhau trong một tệp). Trả kèm khoá để gửi trong tin.
+Future<({FileKey key, Uint8List ciphertext})> encryptFile(
+  List<int> plaintext,
+) async {
+  final fk = newFileKey();
+  return (key: fk, ciphertext: await _encryptFile(fk, plaintext));
+}
+
+/// Như [encryptFile] với khoá tệp [fk] cho trước. CHỈ cho dữ liệu thử: mã hoá
+/// hai tệp bằng một khoá là trùng nonce AES-GCM.
+@visibleForTesting
+Future<Uint8List> encryptFileWithKey(FileKey fk, List<int> plaintext) =>
+    _encryptFile(fk, plaintext);
+
+/// Tệp rỗng vẫn có một khối cuối rỗng.
+Future<Uint8List> _encryptFile(FileKey fk, List<int> plaintext) async {
   if (plaintext.length > maxFileSize) {
     throw _malformed('tệp quá 2 GiB');
   }

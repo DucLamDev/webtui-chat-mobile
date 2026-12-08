@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Gói lịch sử (đặc tả E2EE v1, mục 5.8): khi thêm người, máy của người thêm gom
 // mọi GK cũ của kênh (kèm bản ghi đợt) vào một gói mã hoá bằng khoá gói ngẫu
@@ -77,10 +77,14 @@ final class HistoryItem {
     required List<int> gk,
   }) : epochRecord = Uint8List.fromList(epochRecord),
        epochSignature = Uint8List.fromList(epochSignature),
-       gk = Uint8List.fromList(gk);
+       gk = Uint8List.fromList(gk) {
+    _checkLength('khoá nhóm', this.gk, e2eeKeySize);
+  }
 
   final Uint8List epochRecord;
   final Uint8List epochSignature;
+
+  /// Khoá nhóm, đúng 32 byte (sai là `malformed` ngay khi tạo).
   final Uint8List gk;
 }
 
@@ -146,14 +150,35 @@ Future<void> _checkHistoryItem(
 }
 
 /// Tạo gói lịch sử, trả kèm khoá gói (gửi bằng phong bì loại 2, ref = bundle_id).
-/// Nguồn ngẫu nhiên đọc khoá gói trước rồi nonce.
+/// Khoá gói và nonce sinh ngẫu nhiên.
 Future<({HistoryBundle bundle, Uint8List key})> sealHistory(
   HistoryHeader h,
-  List<HistoryItem> items, {
-  RandomBytes? random,
-}) async {
-  final hk = _randomOf(random, e2eeKeySize);
-  final nonce = _randomOf(random, e2eeNonceSize);
+  List<HistoryItem> items,
+) => _sealHistory(
+  h,
+  items,
+  secureRandomBytes(e2eeKeySize),
+  secureRandomBytes(e2eeNonceSize),
+);
+
+/// Như [sealHistory] với khoá gói [hk] và [nonce] cho trước. CHỈ cho dữ liệu
+/// thử: dùng lại cặp khoá / nonce là lộ nội dung.
+@visibleForTesting
+Future<({HistoryBundle bundle, Uint8List key})> sealHistoryWithKey(
+  HistoryHeader h,
+  List<HistoryItem> items,
+  List<int> hk,
+  List<int> nonce,
+) => _sealHistory(h, items, hk, nonce);
+
+Future<({HistoryBundle bundle, Uint8List key})> _sealHistory(
+  HistoryHeader h,
+  List<HistoryItem> items,
+  List<int> hk,
+  List<int> nonce,
+) async {
+  _checkLength('khoá gói lịch sử', hk, e2eeKeySize);
+  _checkLength('nonce', nonce, e2eeNonceSize);
   if (items.isEmpty || items.length > _maxHistoryItems) {
     throw _malformed('gói lịch sử cần 1..$_maxHistoryItems khoá');
   }
@@ -176,13 +201,14 @@ Future<({HistoryBundle bundle, Uint8List key})> sealHistory(
       nonce: nonce,
       ciphertext: await _aesGcmSeal(hk, nonce, plain.toBytes(), header),
     ),
-    key: hk,
+    key: Uint8List.fromList(hk),
   );
 }
 
 /// Mở gói gửi cho [recipientUserId]; mỗi khoá phải thuộc đúng kênh, bản ghi
 /// đợt có chữ ký đúng của máy tạo (tra [creatorKey]) và khớp commit. Bên gọi
-/// còn phải so phần đầu với phong bì loại 2 đã mở.
+/// còn phải so phần đầu với phong bì loại 2 đã mở. Khoá gói [hk] không đủ 32
+/// byte là `decrypt` (như sai khoá; AES-128 không bao giờ được dùng).
 Future<({HistoryHeader header, List<HistoryItem> items})> openHistory(
   List<int> hk,
   E2eeId recipientUserId,
@@ -192,6 +218,9 @@ Future<({HistoryHeader header, List<HistoryItem> items})> openHistory(
   final h = parseHistoryHeader(b.header);
   if (h.recipientUserId != recipientUserId) {
     throw _mismatch('gói lịch sử của người khác');
+  }
+  if (hk.length != e2eeKeySize) {
+    throw _decryptError();
   }
   final plain = await _aesGcmOpen(hk, b.nonce, b.ciphertext, b.header);
   if (plain.length < 4) {

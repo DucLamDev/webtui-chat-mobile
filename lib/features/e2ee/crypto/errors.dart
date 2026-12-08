@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 /// Nhóm lỗi của lõi mã hoá. Bên gọi chọn cách xử lý theo nhóm (đặc tả E2EE v1,
 /// mục 9: `malformed`, `unsupported`, `signature`, `decrypt`, `mismatch`,
@@ -22,7 +22,8 @@ enum E2eeErrorKind {
   /// Mã khôi phục gõ sai.
   recoveryCode,
 
-  /// Khoá chủ đã đổi: chuỗi danh sách máy hợp lệ nhưng phải cảnh báo "mã an toàn đã đổi".
+  /// Khoá chủ đã đổi: chuỗi danh sách máy hợp lệ nhưng phải cảnh báo "mã an
+  /// toàn đã đổi". Luôn ném dưới dạng [E2eeKeyChangedException].
   keyChanged,
 }
 
@@ -48,7 +49,7 @@ enum E2eeMismatchReason {
 }
 
 /// Lỗi của lõi mã hoá. [message] chỉ để ghi log, không hiện cho người dùng.
-final class E2eeException implements Exception {
+base class E2eeException implements Exception {
   const E2eeException(this.kind, this.message, {this.reason});
 
   final E2eeErrorKind kind;
@@ -59,6 +60,24 @@ final class E2eeException implements Exception {
   String toString() =>
       'E2eeException(${kind.name}${reason == null ? '' : '/${reason!.name}'}): '
       '$message';
+}
+
+/// Khoá chủ đã đổi (Go: `ErrKeyChanged`): danh sách mới hợp lệ (chữ ký, chuỗi
+/// băm đều đúng) nhưng ký bằng khoá chủ khác khoá đã tin — người đó đặt lại
+/// khoá, hoặc máy chủ / kẻ giữ khoá chủ cũ đang tráo khoá. Luôn NÉM ra (không
+/// trả cờ) để bên gọi không lỡ nhận khoá mới: bắt riêng lỗi này, hiện cảnh báo
+/// "mã an toàn đã đổi" và chỉ dùng [lists] khi người dùng xác nhận.
+final class E2eeKeyChangedException extends E2eeException {
+  E2eeKeyChangedException(List<DeviceList> lists)
+    : lists = List.unmodifiable(lists),
+      super(E2eeErrorKind.keyChanged, 'khoá chủ đã đổi');
+
+  /// Các danh sách đã kiểm đủ (chữ ký, nối chuỗi), cùng thứ tự đầu vào; phần
+  /// tử cuối là danh sách mới nhất.
+  final List<DeviceList> lists;
+
+  /// Danh sách mới nhất (ký bằng khoá chủ mới).
+  DeviceList get latest => lists.last;
 }
 
 E2eeException _malformed(String message) =>

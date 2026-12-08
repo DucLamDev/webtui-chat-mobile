@@ -1,10 +1,14 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // HPKE theo RFC 9180, chỉ phần đặc tả cần (đặc tả E2EE v1, mục 2): KEM
 // DHKEM(X25519, HKDF-SHA256), KDF HKDF-SHA256, AEAD AES-256-GCM; chế độ base
 // cho phong bì và psk cho ghép máy; mỗi ngữ cảnh chỉ mã hoá một lần (nonce =
 // base_nonce). AES-128-GCM chỉ để chạy dữ liệu thử chính thức của RFC.
 // Tự ghép vì thư viện không có HPKE (nhất là chế độ psk).
+//
+// API công khai chỉ có hpkeSealBase / hpkeOpenBase / hpkeSealPsk / hpkeOpenPsk
+// (khoá tạm luôn sinh ngẫu nhiên). [HpkeSuite], [HpkeContext], [hpkeEncap],
+// [hpkeDeriveKeyPair] chỉ xuất qua testing.dart cho dữ liệu thử của RFC.
 
 const int _hpkeKemX25519 = 0x0020;
 const int _hpkeKdfHkdfSha256 = 0x0001;
@@ -16,7 +20,9 @@ const int hpkeModePsk = 0x01;
 /// RFC 9180 mục 5.1.2: PSK phải có ít nhất 32 byte entropy.
 const int hpkeMinPskSize = 32;
 
-/// Bộ AEAD của HPKE.
+/// Bộ AEAD của HPKE. Chỉ cho test (dữ liệu thử RFC 9180); mã thật dùng
+/// [hpkeSealBase] / [hpkeSealPsk].
+@visibleForTesting
 final class HpkeSuite {
   const HpkeSuite._(this.aeadId, this.nk);
 
@@ -76,6 +82,7 @@ final class HpkeSuite {
   }
 
   /// Mã hoá một lần bằng khoá tạm [ephemeralPrivate] tới khoá công khai [pkR].
+  /// Dùng lại khoá tạm là trùng nonce: chỉ cho dữ liệu thử.
   Future<({Uint8List enc, Uint8List ciphertext})> sealWithEphemeral(
     int mode,
     List<int> ephemeralPrivate,
@@ -86,7 +93,7 @@ final class HpkeSuite {
     List<int> psk = const [],
     List<int> pskId = const [],
   }) async {
-    final encap = await hpkeEncap(ephemeralPrivate, pkR);
+    final encap = await _hpkeEncap(ephemeralPrivate, pkR);
     final ctx = keySchedule(
       mode,
       encap.sharedSecret,
@@ -114,7 +121,10 @@ final class HpkeSuite {
   }
 }
 
-/// Kết quả KeySchedule; giữ giá trị trung gian để so với dữ liệu thử.
+/// Kết quả KeySchedule; giữ giá trị trung gian để so với dữ liệu thử. Chỉ cho
+/// test. Mỗi ngữ cảnh chỉ mã hoá được MỘT lần (nonce cố định = base_nonce):
+/// gọi [seal] lần hai là lỗi, không bao giờ ra hai bản mã cùng nonce.
+@visibleForTesting
 final class HpkeContext {
   HpkeContext._({
     required this.suite,
@@ -132,12 +142,20 @@ final class HpkeContext {
   final Uint8List baseNonce;
   final Uint8List exporterSecret;
 
+  var _sealed = false;
+
   /// Mỗi ngữ cảnh chỉ mã hoá một lần nên nonce = base_nonce XOR 0 = base_nonce.
-  Future<Uint8List> seal(List<int> aad, List<int> plaintext) =>
-      _aesGcmSeal(key, baseNonce, plaintext, aad);
+  /// Lần gọi thứ hai ném [StateError].
+  Future<Uint8List> seal(List<int> aad, List<int> plaintext) {
+    if (_sealed) {
+      throw StateError('e2ee: ngữ cảnh HPKE chỉ mã hoá được một lần');
+    }
+    _sealed = true;
+    return _aesGcmSealAnySize(key, baseNonce, plaintext, aad);
+  }
 
   Future<Uint8List> open(List<int> aad, List<int> ciphertext) =>
-      _aesGcmOpen(key, baseNonce, ciphertext, aad);
+      _aesGcmOpenAnySize(key, baseNonce, ciphertext, aad);
 }
 
 Uint8List _kemSuiteId() =>
@@ -173,6 +191,7 @@ Uint8List _labeledExpand(
 
 /// DeriveKeyPair (RFC 9180 mục 7.1.3) cho X25519: trả khoá riêng 32 byte. Chỉ
 /// dùng cho dữ liệu thử; mã thật sinh khoá tạm bằng nguồn ngẫu nhiên.
+@visibleForTesting
 Uint8List hpkeDeriveKeyPair(List<int> ikm) {
   final sid = _kemSuiteId();
   final prk = _labeledExtract(sid, const [], 'dkp_prk', ikm);
@@ -195,9 +214,17 @@ Uint8List _extractAndExpand(List<int> dh, List<int> kemContext) {
   return _labeledExpand(sid, prk, 'shared_secret', kemContext, 32);
 }
 
+/// Encap bằng khoá tạm cho trước (chỉ cho dữ liệu thử; mã thật đi qua
+/// [hpkeSealBase] / [hpkeSealPsk]).
+@visibleForTesting
+Future<({Uint8List sharedSecret, Uint8List enc})> hpkeEncap(
+  List<int> ephemeralPrivate,
+  List<int> pkR,
+) => _hpkeEncap(ephemeralPrivate, pkR);
+
 /// Encap bằng khoá tạm cho trước. Khoá người nhận là điểm bậc thấp (DH ra toàn
 /// 0) thì lỗi `mismatch`, như thư viện X25519 của Go.
-Future<({Uint8List sharedSecret, Uint8List enc})> hpkeEncap(
+Future<({Uint8List sharedSecret, Uint8List enc})> _hpkeEncap(
   List<int> ephemeralPrivate,
   List<int> pkR,
 ) async {
@@ -229,11 +256,10 @@ Future<({Uint8List enc, Uint8List ciphertext})> hpkeSealBase(
   List<int> pkR,
   List<int> info,
   List<int> aad,
-  List<int> plaintext, {
-  RandomBytes? random,
-}) => HpkeSuite.v1.sealWithEphemeral(
+  List<int> plaintext,
+) => HpkeSuite.v1.sealWithEphemeral(
   hpkeModeBase,
-  _randomOf(random, 32),
+  secureRandomBytes(32),
   pkR,
   info,
   aad,
@@ -256,11 +282,10 @@ Future<({Uint8List enc, Uint8List ciphertext})> hpkeSealPsk(
   List<int> aad,
   List<int> plaintext,
   List<int> psk,
-  List<int> pskId, {
-  RandomBytes? random,
-}) => HpkeSuite.v1.sealWithEphemeral(
+  List<int> pskId,
+) => HpkeSuite.v1.sealWithEphemeral(
   hpkeModePsk,
-  _randomOf(random, 32),
+  secureRandomBytes(32),
   pkR,
   info,
   aad,

@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Đợt khoá dùng để GỬI phải còn "mới" (đặc tả E2EE v1, mục 5.2): mọi máy từng
 // nhận khoá của đợt vẫn đang hợp lệ. Luật dựa trên danh sách máy và nhật ký

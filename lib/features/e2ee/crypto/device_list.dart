@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Danh sách máy của một người, do khoá chủ (UMK) của chính người đó ký (đặc tả
 // E2EE v1, mục 5.1). Máy chủ không tự thêm được máy vì không có khoá chủ.
@@ -240,20 +240,13 @@ Future<DeviceList> verifyDeviceList(List<int> record, List<int> sig) async {
   return l;
 }
 
-/// Kết quả so danh sách mới với danh sách đã tin.
-enum DeviceListUpdate {
-  /// Nhận được, khoá chủ không đổi.
-  accepted,
-
-  /// Nhận được nhưng khoá chủ đã đổi: cảnh báo "mã an toàn đã đổi".
-  keyChanged,
-}
-
 /// So danh sách mới [next] (đã qua [verifyDeviceList]) với danh sách đã tin
-/// [prev] (đặc tả E2EE v1, mục 5.1, `CheckDeviceListUpdate`). Cách từ 2 số thứ
-/// tự trở lên: lỗi `mismatch` lý do `deviceListGap` (tải phần ở giữa rồi dùng
-/// [checkDeviceListChain]).
-DeviceListUpdate checkDeviceListUpdate(
+/// [prev] (đặc tả E2EE v1, mục 5.1, `CheckDeviceListUpdate`). Trả về bình
+/// thường CHỈ khi [next] dùng được ngay (cùng khoá chủ). Cách từ 2 số thứ tự
+/// trở lên: lỗi `mismatch` lý do `deviceListGap` (tải phần ở giữa rồi dùng
+/// [checkDeviceListChain]). Khoá chủ đổi (sau khi đã qua mọi luật khác): ném
+/// [E2eeKeyChangedException] với `lists = [next]`.
+void checkDeviceListUpdate(
   DeviceList prev,
   List<int> prevRecord,
   DeviceList next,
@@ -269,7 +262,7 @@ DeviceListUpdate checkDeviceListUpdate(
     if (!_bytesEqual(prevRecord, nextRecord)) {
       throw _mismatch('hai danh sách khác nhau cùng số thứ tự');
     }
-    return DeviceListUpdate.accepted;
+    return;
   }
   if (_u64Less(prev.seq + 1, next.seq)) {
     throw _mismatch(
@@ -281,23 +274,16 @@ DeviceListUpdate checkDeviceListUpdate(
     throw _mismatch('danh sách mới không nối tiếp danh sách đã biết');
   }
   if (!_bytesEqual(next.umkPub, prev.umkPub)) {
-    return DeviceListUpdate.keyChanged;
+    throw E2eeKeyChangedException([next]);
   }
-  return DeviceListUpdate.accepted;
-}
-
-/// Kết quả kiểm chuỗi danh sách: các danh sách đã đọc và khoá chủ có đổi ở
-/// bất kỳ bước nào không (kể cả đổi rồi đổi lại).
-final class DeviceListChain {
-  const DeviceListChain(this.lists, {required this.keyChanged});
-
-  final List<DeviceList> lists;
-  final bool keyChanged;
 }
 
 /// Kiểm các danh sách mới [chain] (tăng dần) nối tiếp danh sách đã tin
-/// [trusted] (`CheckDeviceListChain`).
-Future<DeviceListChain> checkDeviceListChain(
+/// [trusted] (`CheckDeviceListChain`); trả các danh sách đã đọc. Khoá chủ đổi ở
+/// BẤT KỲ bước nào (kể cả đổi rồi đổi lại) thì ném [E2eeKeyChangedException]
+/// mang cả chuỗi đã kiểm, chỉ sau khi cả chuỗi đã qua mọi luật khác (lỗi khác
+/// ở phía sau vẫn được báo trước).
+Future<List<DeviceList>> checkDeviceListChain(
   SignedRecord trusted,
   List<SignedRecord> chain,
 ) async {
@@ -322,7 +308,10 @@ Future<DeviceListChain> checkDeviceListChain(
     prev = l;
     prevHash = deviceListHash(s.record);
   }
-  return DeviceListChain(out, keyChanged: keyChanged);
+  if (keyChanged) {
+    throw E2eeKeyChangedException(out);
+  }
+  return out;
 }
 
 /// Kiểm một dãy danh sách liên tiếp của cùng một người, danh sách cuối là danh

@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Mã an toàn (đặc tả E2EE v1, mục 5.11): cách NumericFingerprint của Signal áp
 // cho khoá chủ của hai người. Mã của hai người = hai dãy 30 chữ số xếp tăng
@@ -12,8 +12,10 @@ const _tagSqUserB = 0x05;
 const _tagSqFpB = 0x06;
 
 /// 64 byte băm sau 5200 vòng: hash = SHA-512(hash ‖ umk_pub), bắt đầu từ
-/// u16(0) ‖ umk_pub ‖ user_id.
+/// u16(0) ‖ umk_pub ‖ user_id. Khoá chủ [umkPub] đúng 32 byte (sai là
+/// `malformed`).
 Uint8List fingerprint(E2eeId userId, List<int> umkPub) {
+  _checkLength('khoá chủ', umkPub, e2eeKeySize);
   var hash = _concat([_u16be(0), umkPub, userId.bytes]);
   for (var i = 0; i < _fingerprintIterations; i++) {
     hash = _sha512Of(_concat([hash, umkPub]));

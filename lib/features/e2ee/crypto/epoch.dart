@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Đợt khoá của một kênh (đặc tả E2EE v1, mục 5.2): khoá nhóm GK dùng cho mọi
 // tin của đợt; commit = HMAC(GK, …) để ai nhận GK cũng kiểm được mình nhận đúng
@@ -126,7 +126,11 @@ final class Epoch {
   }
 
   /// Kiểm [gk] đúng là khoá của đợt này (so mã cam kết, thời gian hằng định).
+  /// Khoá sai độ dài cũng là không khớp (`mismatch`), như bản web.
   void checkKey(List<int> gk) {
+    if (gk.length != e2eeKeySize) {
+      throw _mismatch('khoá nhóm sai độ dài');
+    }
     if (!_constantTimeEquals(
       epochCommit(gk, workspaceId, channelId, epochId),
       commit,
@@ -181,23 +185,26 @@ Uint8List deviceListRefsHash(List<int> encoded) => _sha256Of([
   _labeled(_labelEpochDeviceLists, [encoded]),
 ]);
 
-/// Mã cam kết của khoá nhóm.
+/// Mã cam kết của khoá nhóm [gk] (đúng 32 byte, sai là `malformed`).
 Uint8List epochCommit(
   List<int> gk,
   E2eeId workspaceId,
   E2eeId channelId,
   E2eeId epochId,
-) => _hmacSha256Of(
-  gk,
-  _labeled(_labelEpochCommit, [
-    workspaceId.bytes,
-    channelId.bytes,
-    epochId.bytes,
-  ]),
-);
+) {
+  _checkLength('khoá nhóm', gk, e2eeKeySize);
+  return _hmacSha256Of(
+    gk,
+    _labeled(_labelEpochCommit, [
+      workspaceId.bytes,
+      channelId.bytes,
+      epochId.bytes,
+    ]),
+  );
+}
 
 /// Sinh khoá nhóm mới.
-Uint8List newGroupKey({RandomBytes? random}) => _randomOf(random, e2eeKeySize);
+Uint8List newGroupKey() => secureRandomBytes(e2eeKeySize);
 
 /// Đọc bản ghi đợt (chưa kiểm chữ ký).
 Epoch parseEpoch(List<int> b) {

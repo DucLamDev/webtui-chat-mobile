@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Sao lưu khoá nhóm (đặc tả E2EE v1, mục 5.7): mỗi GK mã hoá bằng khoá rút từ
 // khoá sao lưu BK của chính người dùng, máy chủ giữ hộ. Máy mới có BK tải về để
@@ -48,8 +48,11 @@ final class BackupContent {
     required List<int> epochSignature,
   }) : gk = Uint8List.fromList(gk),
        epochRecord = Uint8List.fromList(epochRecord),
-       epochSignature = Uint8List.fromList(epochSignature);
+       epochSignature = Uint8List.fromList(epochSignature) {
+    _checkLength('khoá nhóm', this.gk, e2eeKeySize);
+  }
 
+  /// Khoá nhóm, đúng 32 byte (sai là `malformed` ngay khi tạo).
   final Uint8List gk;
   final Uint8List epochRecord;
   final Uint8List epochSignature;
@@ -70,9 +73,11 @@ final class BackupEntry {
   final Uint8List ciphertext;
 }
 
-/// Khoá AES rút từ khoá sao lưu: BK không dùng thẳng cho AES.
-Uint8List backupKey(List<int> bk) =>
-    _hkdfSha256(bk, const [], _labeled(_labelBackupKey), e2eeKeySize);
+/// Khoá AES rút từ khoá sao lưu (32 byte): BK không dùng thẳng cho AES.
+Uint8List backupKey(List<int> bk) {
+  _checkLength('khoá sao lưu', bk, e2eeKeySize);
+  return _hkdfSha256(bk, const [], _labeled(_labelBackupKey), e2eeKeySize);
+}
 
 /// Đọc phần đầu mục sao lưu.
 BackupHeader parseBackupHeader(List<int> b) {
@@ -102,14 +107,29 @@ void _checkEpochMatchesBackup(Epoch e, BackupHeader h) {
   }
 }
 
-/// Khoá một khoá nhóm bằng khoá sao lưu.
-Future<BackupEntry> sealBackup(
+/// Khoá một khoá nhóm bằng khoá sao lưu [bk] (32 byte); nonce sinh ngẫu nhiên.
+Future<BackupEntry> sealBackup(List<int> bk, BackupHeader h, BackupContent c) =>
+    _sealBackup(bk, h, c, secureRandomBytes(e2eeNonceSize));
+
+/// Như [sealBackup] với [nonce] cho trước. CHỈ cho dữ liệu thử: dùng lại nonce
+/// với cùng khoá sao lưu là lộ nội dung.
+@visibleForTesting
+Future<BackupEntry> sealBackupWithNonce(
   List<int> bk,
   BackupHeader h,
-  BackupContent c, {
-  RandomBytes? random,
-}) async {
-  final nonce = _randomOf(random, e2eeNonceSize);
+  BackupContent c,
+  List<int> nonce,
+) => _sealBackup(bk, h, c, nonce);
+
+Future<BackupEntry> _sealBackup(
+  List<int> bk,
+  BackupHeader h,
+  BackupContent c,
+  List<int> nonce,
+) async {
+  _checkLength('khoá sao lưu', bk, e2eeKeySize);
+  _checkLength('nonce', nonce, e2eeNonceSize);
+  _checkLength('khoá nhóm', c.gk, e2eeKeySize);
   final e = parseEpoch(c.epochRecord);
   _checkEpochMatchesBackup(e, h);
   e.checkKey(c.gk);

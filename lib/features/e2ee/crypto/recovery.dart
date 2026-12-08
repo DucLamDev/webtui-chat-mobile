@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Mã khôi phục và kho bí mật (đặc tả E2EE v1, mục 5.6): 128 bit ngẫu nhiên
 // hiện thành 28 ký tự Crockford base32 (26 ký tự dữ liệu + 2 ký tự kiểm).
@@ -93,12 +93,19 @@ Uint8List parseRecoveryCode(String s) {
 }
 
 /// Sinh mã khôi phục mới.
-Uint8List newRecoveryCode({RandomBytes? random}) =>
-    _randomOf(random, recoveryCodeSize);
+Uint8List newRecoveryCode() => secureRandomBytes(recoveryCodeSize);
 
 /// K_rec = HKDF(ikm = mã, salt = user_id, info = labeled(recovery-key), 32).
-Uint8List recoveryKey(List<int> rc, E2eeId userId) =>
-    _hkdfSha256(rc, userId.bytes, _labeled(_labelRecoveryKey), e2eeKeySize);
+/// Mã [rc] phải đúng 16 byte (sai là `malformed`).
+Uint8List recoveryKey(List<int> rc, E2eeId userId) {
+  _checkLength('mã khôi phục', rc, recoveryCodeSize);
+  return _hkdfSha256(
+    rc,
+    userId.bytes,
+    _labeled(_labelRecoveryKey),
+    e2eeKeySize,
+  );
+}
 
 const _tagSsUserId = 0x03;
 const _tagSsStorageId = 0x04;
@@ -137,8 +144,12 @@ final class SecretStorageContent {
     required List<int> bk,
     required this.bkId,
   }) : umkSeed = Uint8List.fromList(umkSeed),
-       bk = Uint8List.fromList(bk);
+       bk = Uint8List.fromList(bk) {
+    _checkLength('hạt giống khoá chủ', this.umkSeed, e2eeKeySize);
+    _checkLength('khoá sao lưu', this.bk, e2eeKeySize);
+  }
 
+  /// Đúng 32 byte; [bk] cũng vậy (sai là `malformed` ngay khi tạo).
   final Uint8List umkSeed;
   final Uint8List bk;
   final E2eeId bkId;
@@ -175,14 +186,35 @@ SecretStorageHeader parseSecretStorageHeader(List<int> b) {
   );
 }
 
-/// Khoá {UMK, BK} bằng mã khôi phục.
+/// Khoá {UMK, BK} bằng mã khôi phục; nonce sinh ngẫu nhiên.
 Future<SecretStorage> sealSecretStorage(
   List<int> rc,
   SecretStorageHeader h,
-  SecretStorageContent c, {
-  RandomBytes? random,
-}) async {
-  final nonce = _randomOf(random, e2eeNonceSize);
+  SecretStorageContent c,
+) => _sealSecretStorage(rc, h, c, secureRandomBytes(e2eeNonceSize));
+
+/// Như [sealSecretStorage] với [nonce] cho trước. CHỈ cho dữ liệu thử: dùng
+/// lại nonce với cùng mã khôi phục là lộ nội dung.
+@visibleForTesting
+Future<SecretStorage> sealSecretStorageWithNonce(
+  List<int> rc,
+  SecretStorageHeader h,
+  SecretStorageContent c,
+  List<int> nonce,
+) => _sealSecretStorage(rc, h, c, nonce);
+
+Future<SecretStorage> _sealSecretStorage(
+  List<int> rc,
+  SecretStorageHeader h,
+  SecretStorageContent c,
+  List<int> nonce,
+) async {
+  _checkLength('nonce', nonce, e2eeNonceSize);
+  // Kiểm lại (nội dung được tạo đúng thì đã qua): kho có khoá sai độ dài thì
+  // tạo được nhưng không bao giờ mở lại được.
+  _checkLength('hạt giống khoá chủ', c.umkSeed, e2eeKeySize);
+  _checkLength('khoá sao lưu', c.bk, e2eeKeySize);
+  final key = recoveryKey(rc, h.userId);
   final header = h._encode();
   final content = encodeTlv([
     _bytesField(_tagSscUmkSeed, c.umkSeed),
@@ -192,12 +224,7 @@ Future<SecretStorage> sealSecretStorage(
   return SecretStorage(
     header: header,
     nonce: nonce,
-    ciphertext: await _aesGcmSeal(
-      recoveryKey(rc, h.userId),
-      nonce,
-      content,
-      header,
-    ),
+    ciphertext: await _aesGcmSeal(key, nonce, content, header),
   );
 }
 

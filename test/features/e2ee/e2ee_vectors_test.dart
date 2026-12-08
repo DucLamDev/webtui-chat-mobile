@@ -13,6 +13,8 @@ void main() {
   test('định dạng và độ phủ của bộ dữ liệu thử', () {
     expect(doc['format'], 'chathub-e2ee-vectors');
     expect(doc['version'], 1);
+    // Như DisallowUnknownFields của bản Go: không có trường lạ.
+    expect(unknownTopLevelFields(doc), isEmpty);
     final invalid = listOf(doc, 'invalid');
     final checks = <String, int>{};
     final expects = <String, int>{};
@@ -94,7 +96,10 @@ void main() {
       final source = entry.key == 'link_scan' ? 'link' : entry.key;
       for (final v in listOf(doc, source)) {
         test('${entry.key}/${v['name']}', () async {
-          final err = await capture(() => entry.value(v));
+          final err = await capture(() async {
+            checkKnownFields(entry.key, v);
+            await entry.value(v);
+          });
           expect(errCategory(err), 'ok');
         });
       }

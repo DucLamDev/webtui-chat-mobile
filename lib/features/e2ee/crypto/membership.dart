@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Nhật ký thành viên đã ký của một kênh mã hoá (đặc tả E2EE v1, mục 5.9). Mỗi
 // bản ghi chứa băm bản ghi trước nên máy chủ không đảo thứ tự được; bản ghi

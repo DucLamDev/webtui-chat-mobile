@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 /// Một trường TLV: thẻ 1 byte, độ dài 4 byte big-endian, rồi giá trị.
 final class TlvField {

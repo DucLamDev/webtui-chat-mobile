@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Tin mã hoá (đặc tả E2EE v1, mục 5.4). Mỗi sự kiện (tin mới, bản sửa, cảm
 // xúc, phiếu bầu) có phần đầu nhị phân vừa là AAD vừa được ký. Khoá của từng
@@ -318,6 +318,7 @@ MessageHeader parseMessageHeader(List<int> b) {
   List<int> gk,
   MessageHeader h,
 ) {
+  _checkLength('khoá nhóm', gk, e2eeKeySize);
   final okm = _hkdfSha256(
     gk,
     h.salt,
@@ -332,12 +333,22 @@ MessageHeader parseMessageHeader(List<int> b) {
   return (body: okm.sublist(0, 32), preview: okm.sublist(32));
 }
 
-/// SHA-256(labeled(message-key-commit, k_body ‖ k_preview)).
-Uint8List messageKeyCommit(List<int> kBody, List<int> kPreview) => _sha256Of([
-  _labeled(_labelMessageKeyCommit, [kBody, kPreview]),
-]);
+/// SHA-256(labeled(message-key-commit, k_body ‖ k_preview)). Mỗi khoá đúng 32
+/// byte (sai là `malformed`): ghép 16 + 48 byte cũng ra cùng chuỗi byte.
+Uint8List messageKeyCommit(List<int> kBody, List<int> kPreview) {
+  _checkLength('khoá nội dung', kBody, e2eeKeySize);
+  _checkLength('khoá bản xem trước', kPreview, e2eeKeySize);
+  return _sha256Of([
+    _labeled(_labelMessageKeyCommit, [kBody, kPreview]),
+  ]);
+}
 
 void _checkKeyCommit(MessageHeader h, List<int> kBody, List<int> kPreview) {
+  // Khoá nhận từ ngoài (báo cáo vi phạm) sai độ dài là không khớp cam kết,
+  // như Go (mảng [32]byte) và bản web.
+  if (kBody.length != e2eeKeySize || kPreview.length != e2eeKeySize) {
+    throw _mismatch('khoá tin sai độ dài');
+  }
   if (!_constantTimeEquals(messageKeyCommit(kBody, kPreview), h.keyCommit)) {
     throw _mismatch('khoá tin không khớp cam kết trong phần đầu');
   }
@@ -389,28 +400,53 @@ Uint8List _messageSigData(
 ]);
 
 /// Mã hoá và ký một sự kiện tin. Salt và nonce trong [h] bị thay bằng giá trị
-/// ngẫu nhiên mới (đọc theo thứ tự salt, nonce nội dung, nonce bản xem trước);
-/// key_commit luôn tính lại. [preview] null = không có bản xem trước. Trả kèm
-/// phần đầu đã điền.
+/// ngẫu nhiên mới; key_commit luôn tính lại. [preview] null = không có bản xem
+/// trước. Trả kèm phần đầu đã điền.
 Future<({EncryptedMessage message, MessageHeader header})> encryptMessage(
   List<int> gk,
   DeviceSecrets sender,
   MessageHeader h,
   List<int> body, {
   List<int>? preview,
-  RandomBytes? random,
-}) async {
-  final salt = _randomOf(random, 32);
-  final bodyNonce = _randomOf(random, e2eeNonceSize);
-  final previewNonce = preview == null
-      ? null
-      : _randomOf(random, e2eeNonceSize);
-  var header = h._copyWith(
-    salt: salt,
-    bodyNonce: bodyNonce,
-    previewNonce: previewNonce,
+}) => _encryptMessage(
+  gk,
+  sender,
+  h._copyWith(
+    salt: secureRandomBytes(32),
+    bodyNonce: secureRandomBytes(e2eeNonceSize),
+    previewNonce: preview == null ? null : secureRandomBytes(e2eeNonceSize),
     clearPreviewNonce: true,
-  );
+  ),
+  body,
+  preview,
+);
+
+/// Như [encryptMessage] nhưng giữ nguyên salt và nonce có sẵn trong [h] (nonce
+/// bản xem trước có khi và chỉ khi có [preview]). CHỈ cho dữ liệu thử: dùng lại
+/// salt / nonce là trùng nonce AES-GCM.
+@visibleForTesting
+Future<({EncryptedMessage message, MessageHeader header})>
+encryptMessageWithHeader(
+  List<int> gk,
+  DeviceSecrets sender,
+  MessageHeader h,
+  List<int> body, {
+  List<int>? preview,
+}) {
+  if ((preview == null) != (h.previewNonce == null)) {
+    throw _malformed('nonce bản xem trước không khớp bản xem trước');
+  }
+  return _encryptMessage(gk, sender, h, body, preview);
+}
+
+Future<({EncryptedMessage message, MessageHeader header})> _encryptMessage(
+  List<int> gk,
+  DeviceSecrets sender,
+  MessageHeader filled,
+  List<int> body,
+  List<int>? preview,
+) async {
+  var header = filled;
   if (header.senderUserId != sender.userId ||
       header.senderDeviceId != sender.deviceId) {
     throw _mismatch('phần đầu tin không khớp máy gửi');

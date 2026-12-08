@@ -1,4 +1,4 @@
-part of 'e2ee_crypto.dart';
+part of 'e2ee_core.dart';
 
 // Kiểm khoá công khai và R của chữ ký Ed25519 nhận từ ngoài (đặc tả E2EE v1,
 // mục 3). Bộ kiểm không nhân cofactor ([S]B = R + [k]A) và có nhân cofactor
