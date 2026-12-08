@@ -179,6 +179,10 @@ final class WebViewFlutterIdeView implements IdeWebView {
   );
 
   @override
+  Future<Object?> runJavaScriptReturningResult(String js) =>
+      _controller.runJavaScriptReturningResult(js);
+
+  @override
   Future<bool> goBack() async {
     final url = await _controller.currentUrl();
     // Trước trang đầu chỉ còn trang chuyển mã: không lùi vào đó.

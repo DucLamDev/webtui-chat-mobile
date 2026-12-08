@@ -38,6 +38,7 @@ final class IdeWebBridgeDispatcher {
     required IdeWebRateLimiter limiter,
     required bool Function() isActive,
     required Future<bool> Function() isSessionCurrent,
+    Future<bool> Function()? waitUntilActive,
     void Function(String method, String code)? log,
   }) : _appInfo = appInfo,
        _keys = keys,
@@ -46,10 +47,15 @@ final class IdeWebBridgeDispatcher {
        _limiter = limiter,
        _isActive = isActive,
        _isSessionCurrent = isSessionCurrent,
+       _waitUntilActive = waitUntilActive,
        _log = log;
 
   /// Việc ghi / ký chờ tối đa (không tính việc đang chạy).
   static const maxQueued = 8;
+
+  /// Lệnh ký giữ lại tối đa trong lúc màn IDE chưa hiện (trang tải sẵn).
+  static const maxHeldSigns = 2;
+  int _signsHeld = 0;
 
   final IdeWebOwner owner;
   final String origin;
@@ -64,6 +70,10 @@ final class IdeWebBridgeDispatcher {
 
   /// Phiên chat lúc mở màn còn hiệu lực.
   final Future<bool> Function() _isSessionCurrent;
+
+  /// Đợi màn được xem trở lại; `false` = hết lượt đợi / trang đóng. Không có
+  /// thì lệnh ký lúc màn không được xem bị từ chối ngay.
+  final Future<bool> Function()? _waitUntilActive;
   final void Function(String method, String code)? _log;
 
   final _usedIds = <String>{};
@@ -176,10 +186,7 @@ final class IdeWebBridgeDispatcher {
             !isIdeWebChallenge(p['challenge']!)) {
           throw const BridgeException(BridgeErrorCode.badRequest);
         }
-        return _exclusive(
-          current,
-          () => _sign(p['key_id']!, p['challenge']!, current),
-        );
+        return _signWhenShown(p['key_id']!, p['challenge']!, current);
       case BridgeMethod.deviceDelete:
         if (!ideWebKeyIdPattern.hasMatch(p['key_id']!)) {
           throw const BridgeException(BridgeErrorCode.badRequest);
@@ -275,6 +282,36 @@ final class IdeWebBridgeDispatcher {
     };
   }
 
+  /// Trang tải sẵn / đang giữ ngầm tự ký đăng nhập: không hiện hộp Face ID /
+  /// vân tay khi người dùng không xem IDE. Giữ lệnh (ngoài lượt độc quyền, để
+  /// không chặn việc khác) tới khi màn hiện; lần quét ở cổng mở IDE dùng luôn
+  /// cho chữ ký này. Hết lượt chờ / trang đổi / vẫn bị che thì huỷ.
+  Future<Map<String, Object?>> _signWhenShown(
+    String keyId,
+    String challenge,
+    bool Function() current,
+  ) async {
+    if (!_isActive()) {
+      final wait = _waitUntilActive;
+      // Trang chỉ cần một lệnh ký đăng nhập: không giữ hàng loạt lệnh chờ.
+      if (wait == null) throw const BridgeException(BridgeErrorCode.cancelled);
+      if (_signsHeld >= maxHeldSigns) {
+        throw const BridgeException(BridgeErrorCode.busy);
+      }
+      _signsHeld++;
+      final bool shown;
+      try {
+        shown = await wait();
+      } finally {
+        _signsHeld--;
+      }
+      if (!shown || !current() || !_isActive()) {
+        throw const BridgeException(BridgeErrorCode.cancelled);
+      }
+    }
+    return _exclusive(current, () => _sign(keyId, challenge, current));
+  }
+
   Future<Map<String, Object?>> _sign(
     String keyId,
     String challenge,
@@ -284,7 +321,11 @@ final class IdeWebBridgeDispatcher {
     final key = await _keys.find(owner, keyId);
     if (key == null) throw const BridgeException(BridgeErrorCode.keyMissing);
     _limit('sign_${key.purpose.apiValue}', 10, const Duration(minutes: 1));
-    if (!current()) throw const BridgeException(BridgeErrorCode.cancelled);
+    // Kiểm lại ngay trước khi ký: lệnh có thể đã xếp sau một hộp lưu tệp, và
+    // người dùng rời màn trong lúc đó. Không hiện hộp Face ID / ký ngầm.
+    if (!current() || !_isActive()) {
+      throw const BridgeException(BridgeErrorCode.cancelled);
+    }
     final signature = await _keys.sign(
       owner: owner,
       keyId: keyId,

@@ -1914,6 +1914,20 @@ final class IdeWebHost: NSObject {
       ) {
         result(nil)
       }
+    case "clearSessionData":
+      // Xoá phiên (cookie, localStorage, IndexedDB, service worker, Cache API...) nhưng giữ bộ
+      // nhớ đệm HTTP (tệp giao diện). FetchCache là kho Cache API trang tự ghi nên vẫn xoá.
+      var types: Set<String> = WKWebsiteDataStore.allWebsiteDataTypes()
+      types.subtract([
+        WKWebsiteDataTypeDiskCache,
+        WKWebsiteDataTypeMemoryCache,
+      ])
+      WKWebsiteDataStore.default().removeData(
+        ofTypes: types,
+        modifiedSince: .distantPast
+      ) {
+        result(nil)
+      }
     default:
       result(FlutterMethodNotImplemented)
     }

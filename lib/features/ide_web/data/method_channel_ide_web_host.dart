@@ -62,6 +62,10 @@ final class MethodChannelIdeWebHost implements IdeWebDataCleaner {
   @override
   Future<void> clearAll() => _channel.invokeMethod<void>('clearAllData');
 
+  @override
+  Future<void> clearSession() =>
+      _channel.invokeMethod<void>('clearSessionData');
+
   /// Sự kiện của đúng WebView [webViewId]; sự kiện lạ bị bỏ.
   Stream<IdeWebViewEvent> events(int webViewId) => _events
       .map((event) => parseIdeWebHostEvent(event, webViewId))

@@ -5,7 +5,7 @@ import '../../../../design_system/icons/webtui_icons.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../embedded_web/application/embedded_web_access.dart';
 import '../../../ide_web/application/ide_web_access.dart';
-import '../../../ide_web/application/ide_web_device_confirmation.dart';
+import '../../../ide_web/presentation/controllers/ide_web_controller.dart';
 import '../../../my_notes/presentation/controllers/my_notes_access_provider.dart';
 
 /// Mô tả một tiện ích hiện trong tab Công việc. Thêm tiện ích mới = thêm một
@@ -63,7 +63,7 @@ final workspaceModulesProvider = Provider<List<WorkspaceModule>>((ref) {
       icon: WebTuiIcons.bot,
       routeFor: (_) => ideWebRoutePath,
       enabled: ref.watch(ideWebEnabledProvider),
-      beforeOpen: ref.watch(ideEntryConfirmProvider),
+      beforeOpen: ref.watch(ideWebEntryProvider),
     ),
     WorkspaceModule(
       id: 'autosocial',

@@ -421,7 +421,17 @@ final class FakeFileSaver implements IdeWebFileSaver {
 
 final class FakeDataCleaner implements IdeWebDataCleaner {
   int calls = 0;
+  int sessionCalls = 0;
   Object? error;
+  Object? sessionError;
+  Duration? sessionDelay;
+
+  @override
+  Future<void> clearSession() async {
+    sessionCalls++;
+    if (sessionDelay != null) await Future<void>.delayed(sessionDelay!);
+    if (sessionError != null) throw sessionError!;
+  }
 
   @override
   Future<void> clearAll() async {
@@ -533,6 +543,19 @@ final class FakeIdeWebView implements IdeWebView {
 
   @override
   Future<void> pauseMedia() async => log.add('pauseMedia');
+
+  /// Thay được để thử số đo; mặc định: trang `complete` + một số đo mẫu.
+  Object? Function(String js)? jsHandler;
+  final jsCalls = <String>[];
+
+  @override
+  Future<Object?> runJavaScriptReturningResult(String js) async {
+    jsCalls.add(js);
+    final handler = jsHandler;
+    if (handler != null) return handler(js);
+    if (js == 'document.readyState') return '"complete"';
+    return '{"n":40,"cached":10,"transfer":2048,"decoded":8192,"pageMs":1500}';
+  }
 
   @override
   Future<bool> goBack() async {

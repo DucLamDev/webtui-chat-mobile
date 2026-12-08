@@ -19,6 +19,8 @@ import 'package:webtui_chat/features/ide_web/application/ide_web_bridge_dispatch
 import 'package:webtui_chat/features/ide_web/application/ide_web_callback_inbox.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_keys.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_entry_log.dart';
+import 'package:webtui_chat/features/ide_web/application/ide_web_load_stats.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_prompter.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_providers.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_rate_limiter.dart';
@@ -31,6 +33,7 @@ import 'package:webtui_chat/features/ide_web/domain/ide_web_failure.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_host_policy.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_launch.dart';
 import 'package:webtui_chat/features/ide_web/domain/ide_web_ports.dart';
+import 'package:webtui_chat/features/ide_web/presentation/controllers/ide_web_controller.dart';
 import 'package:webtui_chat/features/ide_web/presentation/screens/ide_web_screen.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_buttons.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_entering_view.dart';
@@ -88,10 +91,15 @@ final class _Rig {
 
   /// Trang giả báo tải xong ngay khi mở.
   bool autoShow = true;
+
+  /// Đo lần tải / ghi nhật ký lần vào: có hẹn giờ đo, nên chỉ bật ở test số
+  /// liệu (đặt trước khi [open]).
+  bool loadStats = false;
   late final markers = MemoryMarkerStore();
   late final cleaner = IdeWebSessionCleaner(data: data, markers: markers);
   late final ProviderContainer container = ProviderContainer(
     overrides: [
+      ideWebLoadStatsEnabledProvider.overrideWithValue(loadStats),
       ideWebEnabledProvider.overrideWith((ref) => ref.watch(_enabled)),
       ideWebHostPolicyProvider.overrideWith(
         (ref) => ref.watch(_enabled)
@@ -159,6 +167,7 @@ final class _Rig {
     bool dark = false,
     double textScale = 1,
     bool settle = true,
+    bool tap = true,
   }) async {
     addTearDown(container.dispose);
     WebTuiColors.apply(dark ? Brightness.dark : Brightness.light);
@@ -195,9 +204,13 @@ final class _Rig {
         ),
       ),
     );
+    if (!tap) return;
     await tester.tap(find.text('mở'));
     await pump(tester);
   }
+
+  IdeWebController get controller =>
+      container.read(ideWebControllerProvider.notifier);
 
   /// Vòng xoay chạy mãi nên không dùng pumpAndSettle.
   Future<void> pump(WidgetTester tester) async {
@@ -246,6 +259,26 @@ void main() {
       }
     },
   );
+
+  testWidgets('IDE hiện: đo đúng một lần rồi provider có số liệu', (
+    tester,
+  ) async {
+    final rig = _Rig()..loadStats = true;
+    await rig.open(tester);
+    // Đợi trang complete + 1,5 giây rồi mới chạy đoạn đo.
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final state = rig.container.read(ideWebLoadStatsProvider);
+    expect(state, isA<IdeWebLoadReady>());
+    final stats = (state as IdeWebLoadReady).stats;
+    expect(stats.reading.files, 40);
+    expect(stats.reading.cached, 10);
+    expect(
+      rig.view.jsCalls.where((js) => js != 'document.readyState'),
+      hasLength(1),
+    );
+  });
 
   group('kéo nút quay lại', () {
     testWidgets(
@@ -1618,6 +1651,200 @@ void main() {
       await rig.pump(tester);
       expect(_key('ide_web_view'), findsOneWidget);
     });
+  });
+
+  group('tải sẵn trang IDE (chưa vào)', () {
+    Future<_Rig> warmed(WidgetTester tester) async {
+      final rig = _Rig();
+      await rig.open(tester, tap: false);
+      // Giữ controller như màn app / cổng Face ID đang đọc nó.
+      final sub = rig.container.listen(ideWebControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      expect(rig.controller.prewarm(), isTrue);
+      await rig.pump(tester);
+      return rig;
+    }
+
+    testWidgets('tải trang ngầm, không hiện màn IDE; vào thì dùng luôn', (
+      tester,
+    ) async {
+      final rig = await warmed(tester);
+      expect(rig.views, hasLength(1));
+      expect(rig.repository.launches, hasLength(1));
+      expect(rig.view.log, contains('open'));
+      expect(find.byType(IdeWebScreen), findsNothing);
+      expect(rig.controller.prewarm(), isFalse, reason: 'không mở thêm');
+
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      expect(_key('ide_web_view'), findsOneWidget);
+      expect(rig.views, hasLength(1), reason: 'không tạo trang mới');
+      expect(
+        rig.repository.launches,
+        hasLength(1),
+        reason: 'không mở lượt mới',
+      );
+    });
+
+    void askSign(_Rig rig) => rig.view.add(
+      const IdeWebBridgeMessage(
+        replyId: 'n-sign',
+        json:
+            '{"v":1,"id":"p-sign","method":"device.sign","params":'
+            '{"key_id":"00000000-0000-4000-8000-000000000000",'
+            '"challenge":"$testChallenge"}}',
+        isMainFrame: true,
+        origin: testOrigin,
+      ),
+    );
+
+    testWidgets('lệnh ký đăng nhập chờ tới khi vào màn IDE', (tester) async {
+      final rig = await warmed(tester);
+      askSign(rig);
+      await rig.pump(tester);
+      expect(rig.view.replies, isEmpty, reason: 'không ký khi chưa vào');
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      final (replyId, payload) = rig.view.replies.single;
+      expect(replyId, 'n-sign');
+      // Khoá giả không có: tới được bước tìm khoá = lệnh đã được thả ra.
+      expect((payload['error'] as Map)['code'], 'key_missing');
+    });
+
+    testWidgets('chờ ký quá lâu: huỷ lệnh, vào thì tải lại trang đăng nhập', (
+      tester,
+    ) async {
+      final rig = await warmed(tester);
+      askSign(rig);
+      await tester.pump(ideWebSignHold);
+      await rig.pump(tester);
+      final (_, payload) = rig.view.replies.single;
+      expect((payload['error'] as Map)['code'], 'cancelled');
+      expect(rig.view.log, isNot(contains('home')));
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      expect(rig.view.log, contains('home'));
+      expect(rig.repository.launches, hasLength(1), reason: 'cùng lượt mở');
+    });
+
+    testWidgets('huỷ Face ID ở cổng: đóng trang tải sẵn', (tester) async {
+      final rig = await warmed(tester);
+      await rig.controller.abandonPrewarm();
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+    });
+
+    testWidgets('đã vào rồi thì huỷ muộn không đóng trang', (tester) async {
+      final rig = await warmed(tester);
+      await tester.tap(find.text('mở'));
+      await rig.pump(tester);
+      await rig.controller.abandonPrewarm();
+      await rig.pump(tester);
+      expect(rig.view.log.last, isNot('dispose'));
+      expect(_key('ide_web_view'), findsOneWidget);
+    });
+
+    testWidgets('đăng xuất / mất token: đóng trang tải sẵn', (tester) async {
+      final rig = await warmed(tester);
+      rig.container.read(_token.notifier).state = null;
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+    });
+
+    testWidgets('mất quyền IDE: đóng trang tải sẵn', (tester) async {
+      final rig = await warmed(tester);
+      rig.container.read(_enabled.notifier).state = false;
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+    });
+
+    testWidgets('phiên chat kết thúc: đóng rồi mới xoá dữ liệu', (
+      tester,
+    ) async {
+      final rig = await warmed(tester);
+      final before = rig.data.calls;
+      unawaited(rig.cleaner.clearAll());
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+      expect(rig.data.calls, before + 1);
+    });
+
+    testWidgets('không ai vào trong 10 phút: tự đóng', (tester) async {
+      final rig = await warmed(tester);
+      await tester.pump(ideWebPrewarmIdle);
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+    });
+
+    testWidgets('lối vào IDE: đã xác nhận còn hạn thì không tải sẵn', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester, tap: false);
+      final sub = rig.container.listen(ideWebControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      rig.confirmation.markConfirmed();
+      expect(await rig.container.read(ideWebEntryProvider)(), isTrue);
+      expect(rig.views, isEmpty);
+      expect(rig.repository.launches, isEmpty);
+    });
+
+    testWidgets('lối vào IDE: tải trong lúc quét, huỷ quét thì đóng trang', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester, tap: false);
+      final sub = rig.container.listen(ideWebControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      final answer = Completer<DeviceConfirmResult>();
+      rig.ownerAnswers.add(answer.future);
+      final entry = rig.container.read(ideWebEntryProvider)();
+      await rig.pump(tester);
+      expect(rig.views, hasLength(1), reason: 'trang tải trong lúc quét');
+      expect(rig.repository.launches, hasLength(1));
+      answer.complete(DeviceConfirmResult.cancelled);
+      expect(await entry, isFalse);
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+    });
+
+    testWidgets('trang đã tải sẵn trên Wi-Fi, huỷ quét ở cổng: vẫn đóng', (
+      tester,
+    ) async {
+      final rig = await warmed(tester);
+      rig.ownerAnswers.add(Future.value(DeviceConfirmResult.cancelled));
+      expect(await rig.container.read(ideWebEntryProvider)(), isFalse);
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+      expect(rig.repository.launches, hasLength(1), reason: 'không mở thêm');
+    });
+
+    testWidgets(
+      'huỷ trang tải sẵn: không ghi là một lần vào, số liệu không treo',
+      (tester) async {
+        final rig = _Rig()..loadStats = true;
+        await rig.open(tester, tap: false);
+        final sub = rig.container.listen(ideWebControllerProvider, (_, _) {});
+        addTearDown(sub.close);
+        rig.repository.launchGate = Completer<void>();
+        expect(rig.controller.prewarm(), isTrue);
+        await rig.pump(tester);
+        expect(rig.container.read(ideWebEntryLogProvider), hasLength(1));
+        expect(
+          rig.container.read(ideWebLoadStatsProvider),
+          isA<IdeWebLoadMeasuring>(),
+        );
+        await rig.controller.abandonPrewarm();
+        await rig.pump(tester);
+        expect(rig.container.read(ideWebEntryLogProvider), isEmpty);
+        expect(
+          rig.container.read(ideWebLoadStatsProvider),
+          isA<IdeWebLoadNone>(),
+        );
+        rig.repository.launchGate!.complete();
+        await rig.pump(tester);
+      },
+    );
   });
 
   group('TC9: 8 trạng thái × sáng / tối × chữ to', () {

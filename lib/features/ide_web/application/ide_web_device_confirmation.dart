@@ -21,8 +21,8 @@ String ideConfirmReason() =>
 ///    qua chính khoá đó (không nhận mã mở máy); lần ký đầu của trang ngay sau
 ///    đó không hỏi lại;
 ///  - chưa có khoá: hỏi như cũ (sinh trắc hoặc mã mở máy);
-///  - khoá hỏng thật (máy báo đã thêm / xoá vân tay, khuôn mặt): xoá phiên IDE
-///    trên máy rồi mới cho dùng mã mở máy, để mã mở máy chỉ dẫn tới trang đăng
+///  - khoá hỏng thật (máy báo đã thêm / xoá vân tay, khuôn mặt): xoá sạch dữ
+///    liệu IDE trên máy (cả bộ nhớ đệm) rồi mới cho dùng mã mở máy, để mã mở máy chỉ dẫn tới trang đăng
 ///    nhập mật khẩu + 2FA, không vào thẳng phiên cũ. Xoá không xong thì không
 ///    cho qua;
 ///  - quét không được vì trục trặc (nhận mặt hỏng, Face ID khoá tạm, máy lỗi,
@@ -37,15 +37,24 @@ final class IdeOwnerGate {
     required Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason)
     arm,
     required Future<bool> Function() resetWebSession,
+    required Future<bool> Function() resetWebData,
   }) : _plain = plain,
        _owner = owner,
        _arm = arm,
-       _reset = resetWebSession;
+       _resetSession = resetWebSession,
+       _resetAll = resetWebData;
 
   final IdeDeviceConfirmer _plain;
   final Future<IdeWebOwner?> Function() _owner;
   final Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason) _arm;
-  final Future<bool> Function() _reset;
+
+  /// Xoá phiên IDE, giữ bộ nhớ đệm giao diện: chỉ cho lối người dùng tự chọn
+  /// đăng nhập lại.
+  final Future<bool> Function() _resetSession;
+
+  /// Xoá sạch dữ liệu IDE (cả bộ nhớ đệm): khoá hỏng thật vì máy đổi vân tay /
+  /// khuôn mặt, người khác có thể đang cầm máy.
+  final Future<bool> Function() _resetAll;
 
   Future<DeviceConfirmResult> confirm(String reason) async {
     IdeWebArmResult armed;
@@ -69,20 +78,23 @@ final class IdeOwnerGate {
       case IdeWebArmResult.failed:
         return DeviceConfirmResult.biometricFailed;
       case IdeWebArmResult.keyInvalid:
-        return _resetThenPlain(reason);
+        return _resetThenPlain(reason, _resetAll);
     }
   }
 
   /// Người dùng tự chọn "Đăng nhập lại bằng mật khẩu" sau khi quét trục trặc:
-  /// xoá phiên IDE trên máy rồi mới hỏi mã mở máy; trang IDE sau đó là trang
+  /// xoá phiên IDE trên máy (giữ bộ nhớ đệm giao diện) rồi mới hỏi mã mở máy; trang IDE sau đó là trang
   /// đăng nhập mật khẩu + 2FA.
   Future<DeviceConfirmResult> fallback(String reason) =>
-      _resetThenPlain(reason);
+      _resetThenPlain(reason, _resetSession);
 
-  Future<DeviceConfirmResult> _resetThenPlain(String reason) async {
+  Future<DeviceConfirmResult> _resetThenPlain(
+    String reason,
+    Future<bool> Function() reset,
+  ) async {
     bool cleared;
     try {
-      cleared = await _reset();
+      cleared = await reset();
     } on Object {
       cleared = false;
     }
@@ -99,7 +111,9 @@ final ideOwnerGateProvider = Provider<IdeOwnerGate>((ref) {
         (await ref.read(ideWebSessionReaderProvider).capture())?.owner,
     arm: (owner, reason) =>
         ref.read(ideWebDeviceKeysProvider).armForEntry(owner, reason),
-    resetWebSession: () => ref.read(ideWebSessionCleanerProvider).clearAll(),
+    resetWebSession: () =>
+        ref.read(ideWebSessionCleanerProvider).clearSession(),
+    resetWebData: () => ref.read(ideWebSessionCleanerProvider).clearAll(),
   );
 });
 
