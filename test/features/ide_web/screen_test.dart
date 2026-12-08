@@ -1845,6 +1845,66 @@ void main() {
         await rig.pump(tester);
       },
     );
+
+    testWidgets('bấm ô IDE lần nữa lúc đang quét: không đóng trang đang tải', (
+      tester,
+    ) async {
+      final rig = _Rig();
+      await rig.open(tester, tap: false);
+      final sub = rig.container.listen(ideWebControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      final answer = Completer<DeviceConfirmResult>();
+      rig.ownerAnswers.add(answer.future);
+      final entry = rig.container.read(ideWebEntryProvider);
+      final first = entry();
+      await rig.pump(tester);
+      expect(await entry(), isFalse, reason: 'lượt bấm thứ hai bỏ qua');
+      await rig.pump(tester);
+      expect(rig.view.log, isNot(contains('dispose')));
+      answer.complete(DeviceConfirmResult.ok);
+      expect(await first, isTrue);
+      await rig.pump(tester);
+      expect(rig.views, hasLength(1));
+      expect(rig.repository.launches, hasLength(1), reason: 'không mở thêm');
+      expect(rig.view.log, isNot(contains('dispose')));
+      // Ở đây không có màn IDE nhận trang: hết 10 phút thì trang tự đóng.
+      await tester.pump(ideWebPrewarmIdle);
+      await rig.pump(tester);
+      expect(rig.view.log.last, 'dispose');
+    });
+
+    testWidgets('tải sẵn hỏng: không ghi là một lần vào', (tester) async {
+      final rig = _Rig()..loadStats = true;
+      await rig.open(tester, tap: false);
+      final sub = rig.container.listen(ideWebControllerProvider, (_, _) {});
+      addTearDown(sub.close);
+      rig.repository.launchResult = failResult(FailureKind.timeout);
+      expect(rig.controller.prewarm(), isTrue);
+      await rig.pump(tester);
+      expect(rig.container.read(ideWebEntryLogProvider), isEmpty);
+    });
+
+    testWidgets('màn IDE đang mở, app ở nền quá lâu khi trang xin ký: quay '
+        'lại thì tải lại trang đăng nhập', (tester) async {
+      final rig = _Rig();
+      await rig.open(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      askSign(rig);
+      await tester.pump(ideWebSignHold);
+      await rig.pump(tester);
+      final (_, payload) = rig.view.replies.single;
+      expect((payload['error'] as Map)['code'], 'cancelled');
+      expect(rig.view.log, isNot(contains('home')));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await rig.pump(tester);
+      expect(rig.view.log, contains('home'));
+      expect(rig.repository.launches, hasLength(1), reason: 'cùng lượt mở');
+    });
   });
 
   group('TC9: 8 trạng thái × sáng / tối × chữ to', () {

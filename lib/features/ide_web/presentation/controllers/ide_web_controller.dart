@@ -207,33 +207,46 @@ final ideWebControllerProvider =
 /// đã tải gần xong. Người dùng huỷ / không vào thì đóng trang vừa tải. Còn hạn
 /// xác nhận thì không hỏi, màn IDE mở ngay như cũ.
 final ideWebEntryProvider = Provider<Future<bool> Function()>((ref) {
+  // Bấm ô IDE lần nữa khi lượt trước còn đang hỏi: bỏ qua, không đụng tới
+  // trang lượt trước đang tải.
+  var entering = false;
   return () async {
-    final confirm = ref.read(ideEntryConfirmProvider);
-    final fresh = ref.read(ideDeviceConfirmationProvider).isFresh;
-    IdeWebController? warmed;
-    if (!fresh && ref.read(ideWebEnabledProvider)) {
-      try {
-        // Cả khi đã có trang tải sẵn trên Wi-Fi (prewarm() trả `false`): huỷ
-        // Face ID thì vẫn đóng trang đó.
-        final controller = ref.read(ideWebControllerProvider.notifier);
-        warmed = controller;
-        if (controller.prewarm()) {
-          ref.read(ideWebPrewarmerProvider).noteStarted();
-        }
-      } on Object catch (error) {
-        // Tải sẵn chỉ để vào nhanh hơn: hỏng thì vẫn hỏi rồi vào như cũ.
-        debugPrint('Không tải sẵn được trang IDE: ${error.runtimeType}');
-      }
-    }
-    var ok = false;
+    if (entering) return false;
+    entering = true;
     try {
-      ok = await confirm();
-      return ok;
+      return await _enterIde(ref);
     } finally {
-      if (!ok) await warmed?.abandonPrewarm();
+      entering = false;
     }
   };
 });
+
+Future<bool> _enterIde(Ref ref) async {
+  final confirm = ref.read(ideEntryConfirmProvider);
+  final fresh = ref.read(ideDeviceConfirmationProvider).isFresh;
+  IdeWebController? warmed;
+  if (!fresh && ref.read(ideWebEnabledProvider)) {
+    try {
+      // Cả khi đã có trang tải sẵn trên Wi-Fi (prewarm() trả `false`): huỷ
+      // Face ID thì vẫn đóng trang đó.
+      final controller = ref.read(ideWebControllerProvider.notifier);
+      warmed = controller;
+      if (controller.prewarm()) {
+        ref.read(ideWebPrewarmerProvider).noteStarted();
+      }
+    } on Object catch (error) {
+      // Tải sẵn chỉ để vào nhanh hơn: hỏng thì vẫn hỏi rồi vào như cũ.
+      debugPrint('Không tải sẵn được trang IDE: ${error.runtimeType}');
+    }
+  }
+  var ok = false;
+  try {
+    ok = await confirm();
+    return ok;
+  } finally {
+    if (!ok) await warmed?.abandonPrewarm();
+  }
+}
 
 /// Điều phối một lần mở màn IDE. Mọi bước bất đồng bộ mang số lượt [_run]: lượt
 /// cũ về muộn bị bỏ.
@@ -607,7 +620,16 @@ final class IdeWebController extends StateNotifier<IdeWebState>
         state is! IdeWebLoading) {
       _stopPrewarm();
       _setParked(false);
+      _dropUnclaimedEntry();
     }
+  }
+
+  /// Trang tải sẵn mà chưa ai vào (huỷ, tải hỏng): không tính là một lần vào.
+  void _dropUnclaimedEntry() {
+    final unclaimed = _entryClaimed ? null : _entryId;
+    if (unclaimed == null) return;
+    _entryId = null;
+    _later((log) => log.remove(unclaimed));
   }
 
   Future<void> _openBrowser(int run, Uri url) async {
@@ -868,6 +890,9 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     // Lệnh ký đăng nhập đang chờ: màn đã được xem, cho ký (lần quét Face ID
     // ở cổng mở IDE dùng luôn cho chữ ký này).
     if (status.active && mounted) _releaseWaiters(true);
+    // Lệnh ký đã bị huỷ vì app ở nền quá lâu trong lúc màn IDE vẫn mở: không
+    // qua begin() nữa, nên tải lại trang ngay khi màn được xem.
+    if (status.active && !_parked && mounted) _reloadIfSignStale();
     if (session == null) return;
     if (unparked && status.resumed) unawaited(session.onAppForeground());
     if (before.resumed && !status.resumed) unawaited(session.onAppBackground());
@@ -982,12 +1007,7 @@ final class IdeWebController extends StateNotifier<IdeWebState>
     _waitingTimer?.cancel();
     // Đóng trước khi IDE hiện: không để "đang đo" treo mãi.
     _deps.loadStats?.abandon();
-    // Trang tải sẵn mà chưa ai vào: không tính là một lần vào.
-    final unclaimed = _entryClaimed ? null : _entryId;
-    if (unclaimed != null) {
-      _entryId = null;
-      _later((log) => log.remove(unclaimed));
-    }
+    _dropUnclaimedEntry();
     if (mounted) state = const IdeWebClosed();
     await _closeSession(reason: reason);
     await _deps.cancel.execute();
