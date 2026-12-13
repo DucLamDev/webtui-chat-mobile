@@ -627,6 +627,7 @@ void main() {
         for (final entry in {
           'ok': IdeWebArmResult.ok,
           'cancelled': IdeWebArmResult.cancelled,
+          'locked': IdeWebArmResult.locked,
           'key_missing': IdeWebArmResult.keyInvalid,
           'key_invalid': IdeWebArmResult.keyInvalid,
           'unavailable': IdeWebArmResult.failed,

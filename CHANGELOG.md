@@ -3,6 +3,14 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.82.1 · 13/12/2026
+### Sửa lỗi
+- VPSTTT IDE: quét Face ID / vân tay sai nhiều lần thì nút "Thử lại" dùng được trở lại
+  Trước đây quét sai khoảng 5 lần, điện thoại tạm khoá Face ID / vân tay. Màn mở IDE chỉ nhận quét khuôn mặt / vân tay
+  nên bấm "Thử lại" không hiện khung quét nữa, chỉ báo lại "Chưa xác nhận được". Nay bấm "Thử lại" lúc đang tạm khoá,
+  app hỏi mật mã máy để điện thoại mở lại Face ID / vân tay, rồi hiện ngay khung quét. Mật mã máy chỉ dùng để mở lại
+  Face ID, không đủ để vào IDE: vẫn phải quét đúng khuôn mặt / vân tay. Phiên IDE giữ nguyên, không phải đăng nhập lại.
+
 ## 1.82.0 · 08/12/2026
 ### VPSTTT IDE: vào nhanh hơn (tải sẵn trang, giữ trang khi rời màn), xem số liệu từng lần vào
 - Bấm ô VPSTTT IDE: trang IDE bắt đầu tải ngay trong lúc hộp Face ID / vân tay đang hiện, thay vì chờ quét xong mới

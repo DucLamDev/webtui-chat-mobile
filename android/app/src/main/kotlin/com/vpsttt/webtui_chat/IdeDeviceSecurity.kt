@@ -145,7 +145,11 @@ class IdeDeviceSecurity(private val activity: Activity) {
         val args = call.arguments as? Map<*, *>
         when (call.method) {
             "biometryKind" -> result.success(biometryKind())
-            "confirmDevice" -> confirmDevice(args?.get("reason") as? String, result)
+            "confirmDevice" -> confirmDevice(
+                args?.get("reason") as? String,
+                args?.get("credentialOnly") == true,
+                result
+            )
             "armStepKey" -> armStepKey(
                 args?.get("alias") as? String,
                 args?.get("reason") as? String,
@@ -457,8 +461,10 @@ class IdeDeviceSecurity(private val activity: Activity) {
      * Hỏi vân tay / khuôn mặt, cho dùng mã mở máy thay thế. Trả về chuỗi:
      * `ok`, `cancelled`, `noLock` (máy chưa đặt khoá màn hình), `unavailable`.
      * Không gắn khoá mật mã: chỉ chặn người cầm máy đã mở khoá vào thẳng IDE.
+     * [credentialOnly]: chỉ nhận mã mở máy (mở lại sinh trắc mạnh đang tạm khoá vì sai nhiều
+     * lần; khuôn mặt mức thường qua được hộp nhưng không mở lại vân tay).
      */
-    private fun confirmDevice(reason: String?, result: MethodChannel.Result) {
+    private fun confirmDevice(reason: String?, credentialOnly: Boolean, result: MethodChannel.Result) {
         disarm()
         pendingConfirm?.invoke("cancelled")
         pendingConfirm = null
@@ -472,7 +478,10 @@ class IdeDeviceSecurity(private val activity: Activity) {
         val finish: (String) -> Unit = { value ->
             if (completed.compareAndSet(false, true)) result.success(value)
         }
-        if (useKeyguardForConfirm()) {
+        // Màn khoá của hệ thống chỉ hỏi mã; Android 10 không có hộp BiometricPrompt chỉ-mã.
+        if (useKeyguardForConfirm() ||
+            (credentialOnly && Build.VERSION.SDK_INT < Build.VERSION_CODES.R)
+        ) {
             confirmWithKeyguard(reason, finish)
             return
         }
@@ -485,8 +494,12 @@ class IdeDeviceSecurity(private val activity: Activity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Không ký gì nên nhận cả khuôn mặt mức thường (nhiều máy chỉ có mức này).
             builder.setAllowedAuthenticators(
-                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                if (credentialOnly) {
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                } else {
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                }
             )
         } else {
             @Suppress("DEPRECATION")
@@ -531,8 +544,8 @@ class IdeDeviceSecurity(private val activity: Activity) {
      * Cổng mở IDE khi máy đã có khoá xác nhận [alias]: hỏi sinh trắc mức mạnh qua chính khoá này
      * (không nhận mã mở máy). Quét xong thì giữ phép ký đã xác thực cho đúng một lần ký trong
      * [ARMED_TTL_MS] (lần ký đầu của trang IDE không hỏi lại). Trả về chuỗi: `ok`, `cancelled`,
-     * `key_missing`, `key_invalid` (đã thêm / xoá sinh trắc học), `unavailable` (khoá tạm vì sai
-     * nhiều lần, máy lỗi...).
+     * `key_missing`, `key_invalid` (đã thêm / xoá sinh trắc học), `locked` (khoá tạm vì sai
+     * nhiều lần), `unavailable` (máy lỗi...).
      */
     private fun armStepKey(alias: String?, reason: String?, result: MethodChannel.Result) {
         disarm()
@@ -620,7 +633,10 @@ class IdeDeviceSecurity(private val activity: Activity) {
                                 BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
                                 BiometricPrompt.BIOMETRIC_ERROR_TIMEOUT,
                                 ERROR_NEGATIVE_BUTTON -> "cancelled"
-                                // Khoá vì sai nhiều lần, chưa đăng ký sinh trắc, lỗi máy.
+                                // Khoá vì sai nhiều lần: app hỏi mã mở máy để mở lại sinh trắc.
+                                BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
+                                BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> "locked"
+                                // Chưa đăng ký sinh trắc, lỗi máy.
                                 else -> "unavailable"
                             }
                         )
