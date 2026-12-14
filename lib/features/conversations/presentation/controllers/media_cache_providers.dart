@@ -86,6 +86,18 @@ final localMediaCacheUsageProvider = Provider<LocalMediaCacheUsage>((ref) {
       return directory;
     },
     onCleared: () async {
+      // Bản rõ đang mở (bản giải mã, WAV, tệp chia sẻ) của tài khoản cũng đi.
+      final account = await _activeMediaCacheAccount(ref);
+      if (account != null) {
+        try {
+          await const ScopedAttachmentFileStore().clearAccountPlaintextCopies(
+            instanceScope: account.instanceScope,
+            accountKey: account.accountKey,
+          );
+        } on FileSystemException {
+          // Tệp đang bị giữ: lần mở app sau cũng xoá.
+        }
+      }
       ref.read(messageAttachmentMemoProvider).clear();
       PaintingBinding.instance.imageCache
         ..clear()

@@ -12,10 +12,11 @@ import '../../domain/entities/work_hub.dart';
 import 'shared_file_logic.dart';
 import 'shared_video_poster_cache.dart';
 
-/// Bộ nhớ đệm tệp chia sẻ, tối đa 300 MB, nằm trong kho đệm lâu dài của tài
-/// khoản trên máy chủ (`ScopedAttachmentFileStore.cacheDirectoryFor`): mở lại
-/// app vẫn dùng lại được tới 7 ngày; đăng xuất, đổi máy chủ hay phiên bị thu
-/// hồi thì bị xoá cùng tệp đính kèm chat; tài khoản khác không đọc lại.
+/// Bộ nhớ đệm tệp chia sẻ, tối đa 300 MB, theo tài khoản trên máy chủ
+/// (`ScopedAttachmentFileStore.cacheDirectoryFor`). Tệp ở đây là bản rõ nên
+/// nằm trong thư mục tạm riêng của app, mất khi mở lại app (tải lại được);
+/// đăng xuất, đổi máy chủ hay phiên bị thu hồi thì bị xoá cùng tệp đính kèm
+/// chat; tài khoản khác không đọc lại.
 final sharedFileCacheProvider = Provider<SharedFileCache>((ref) {
   return SharedFileCache(directory: () => _activeSharedFileDirectory(ref));
 });

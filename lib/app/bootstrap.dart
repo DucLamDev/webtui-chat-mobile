@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/logging/redacting_logger.dart';
@@ -15,6 +16,8 @@ import '../core/platform/native_instance_binding_service.dart';
 import '../core/security/protected_data_gate.dart';
 import '../core/security/secure_key_value_store.dart';
 import '../core/security/server_account_registry.dart';
+import '../core/storage/outgoing_temp_files.dart';
+import '../features/conversations/data/files/scoped_attachment_file_store.dart';
 import 'app.dart';
 import 'flavor/app_config.dart';
 import 'flavor/app_flavor.dart';
@@ -24,6 +27,16 @@ import 'startup_failure_app.dart';
 Future<void> bootstrap({required AppFlavor flavor}) async {
   WidgetsFlutterBinding.ensureInitialized();
   silenceDebugLogsInRelease();
+  // Bản rõ của tệp đã tải (giải ra để phát / mở bằng app khác) chỉ sống trong
+  // một lần chạy: xoá trước khi có gì kịp mở lại.
+  try {
+    await clearPlaintextAttachmentCopies();
+  } on Object {
+    // Lần mở sau xoá lại.
+  }
+  // Tệp gửi đi còn sót (ảnh đại diện đã cắt, video đã nén): xoá trước khi
+  // hàng chờ gửi kịp nén video mới vào cùng thư mục.
+  await _clearOutgoingTempFiles();
   await ScopedLocalNotificationService.instance.initialize();
   await ScopedLocalNotificationService.instance.clearMessageNotifications(
     clearPendingTaps: false,
@@ -208,4 +221,12 @@ Future<void> _clearStoredServer(FlutterSecureStorage storage) async {
       SecureStoreKey.activeWorkspaceInstanceScopeId,
     ].map((key) => storage.delete(key: key.value)),
   );
+}
+
+Future<void> _clearOutgoingTempFiles() async {
+  try {
+    await clearOutgoingTempFiles(await getTemporaryDirectory());
+  } on Object {
+    // Lần mở sau dọn lại.
+  }
 }

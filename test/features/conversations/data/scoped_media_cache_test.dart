@@ -63,17 +63,18 @@ void main() {
     expect(dir(serverA, 'user:a'), isNot(dir(serverB, 'user:a')));
     expect(dir(serverA, 'user:a'), isNot(contains('user')));
 
-    // Nằm trong thư mục của máy chủ (cùng gốc với kho theo phiên) nên đăng
-    // xuất / đổi máy chủ (clearScope) xoá luôn.
+    // Nằm trong thư mục của máy chủ (cùng thư mục máy chủ với kho theo
+    // phiên) nên đăng xuất / đổi máy chủ (clearScope) xoá luôn. Kho theo
+    // phiên là bản rõ nên ở gốc bản rõ (xoá khi mở lại app), kho lâu dài ở
+    // gốc bản mã.
     final sessionDir = scopedAttachmentDirectoryRelativePath(
       instanceScope: serverA,
       sessionGeneration: 'gen-1',
       purpose: 'image',
     );
-    expect(
-      path.split(dir(serverA, 'user:a')).take(2),
-      path.split(sessionDir).take(2),
-    );
+    expect(path.split(dir(serverA, 'user:a')).first, 'webtui-attachments-v2');
+    expect(path.split(sessionDir).first, 'webtui-open-v1');
+    expect(path.split(dir(serverA, 'user:a'))[1], path.split(sessionDir)[1]);
 
     expect(
       () => scopedMediaCacheDirectoryRelativePath(
@@ -165,7 +166,40 @@ void main() {
     );
 
     test(
-      'tệp chia sẻ dùng kho đệm của tài khoản: mở lại app (phiên mới) vẫn cùng thư mục',
+      'clearScope xoá cả bản giải mã đang mở (webtui-open-v1) của máy chủ đó',
+      () async {
+        const store = ScopedAttachmentFileStore();
+        Future<File> openedCopy(InstanceScope scope) async {
+          final cached = await store.cacheFileFor(
+            instanceScope: scope,
+            accountKey: 'user:a',
+            purpose: 'file',
+            key: 'https://${scope.storageId}.example/a.pdf',
+            originalName: 'a.pdf',
+          );
+          final plain = await attachmentMediaCache.plainCopyFor(cached);
+          await plain.parent.create(recursive: true);
+          await plain.writeAsString('bản rõ');
+          return plain;
+        }
+
+        final mine = await openedCopy(serverA);
+        final other = await openedCopy(serverB);
+        expect(
+          path.split(path.relative(mine.path, from: temp.path)).first,
+          'webtui-open-v1',
+        );
+
+        await store.clearScope(serverA);
+
+        expect(await mine.exists(), isFalse);
+        expect(await other.exists(), isTrue);
+      },
+    );
+
+    test(
+      'tệp chia sẻ theo tài khoản: cùng thư mục giữa các phiên, nằm dưới gốc '
+      'bản rõ (nội dung bị xoá khi mở lại app)',
       () async {
         Future<Directory> sharedDir(String generation) =>
             scopedSharedFileDirectory(
@@ -179,6 +213,12 @@ void main() {
         final first = await sharedDir('gen-1');
         final afterRestart = await sharedDir('gen-2');
         expect(afterRestart.path, first.path);
+        // Tệp chia sẻ là bản rõ: ở gốc `webtui-open-v1` (xoá khi mở app /
+        // sau 1 giờ không dùng), không phải kho bản mã lâu dài.
+        expect(
+          path.split(path.relative(first.path, from: temp.path)).first,
+          'webtui-open-v1',
+        );
 
         final otherAccount = await scopedSharedFileDirectory(
           scope: serverA,
