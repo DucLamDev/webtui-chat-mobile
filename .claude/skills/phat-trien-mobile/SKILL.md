@@ -53,6 +53,15 @@ discovery, không theo cờ cứng.
 - Lưu cục bộ: Drift chỉ có **một bảng key-value** (`core/database/app_database.dart`); mọi khoá phải theo instance
   (`InstanceScope.storagePrefix`) và workspace. Provider phụ thuộc `activeInstanceScopeProvider` ném lỗi khi chưa có
   discovery. Bí mật qua `SecureKeyValueStore` + enum `SecureStoreKey`.
+- Mã hoá trên máy (app **chưa** có mã hoá đầu cuối): tệp DB mở bằng sqlite3mc (ChaCha20-Poly1305), khoá ở
+  `SecureStoreKey.localDatabaseKey` trong kho riêng `localDatabaseKeySecureStorage` (qua
+  `databaseKeyStoreProvider`, không dùng `secureKeyValueStoreProvider`), `createDriftConnection(keyStore: ...)` tự
+  chuyển DB chữ thường cũ (`core/database/encrypted_database.dart`; chỉ đúng với bảng thường — thêm bảng ảo /
+  AUTOINCREMENT / cột generated thì sửa lượt chuyển trước). Tệp đã tải đi qua `attachmentMediaCache` (lưu bản mã;
+  `lookup` / `ensureFile` trả bản rõ trong `webtui-open-v1`, xoá sau 1 giờ không dùng / khi mở app / đăng xuất). Tải
+  ngầm không cần đường dẫn thì `ensureFile(keepPlainCopy: false)`. Không ghi tệp tải về thẳng vào
+  `webtui-attachments-v2`; chỉ cần biết có trong kho thì dùng `contains` (không giải mã). Không dùng
+  `AEADCipher.process` của pointycastle (không ghi / không kiểm thẻ), gọi `doFinal`.
 
 ## Thêm một tính năng (mẫu chuẩn: `features/moderation`)
 

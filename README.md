@@ -181,7 +181,8 @@ bấm trong IDE ở mục **Màn hình app**. Bản Linux chỉ để chạy th�
   (`test/release/linux_preview_overrides_policy_test.dart` giữ điều này).
   - `audioplayers_linux`: không phát âm thanh.
   - `flutter_secure_storage_linux`: phiên đăng nhập chỉ giữ trong bộ nhớ, tắt hoặc khởi động lại app là phải đăng
-    nhập lại.
+    nhập lại. Khoá của kho tin mã hoá cũng mất theo, nên mỗi lần chạy app cất DB cũ sang
+    `*.unreadable-<thời điểm>` (giữ tối đa 2 bản) và tạo DB mới.
 - Bản chạy thử không kiểm được âm thanh, thông báo đẩy, cuộc gọi, camera. Lúc mở app, nhật ký báo
   `MissingPluginException` của `firebase_messaging` và `flutter_callkit_incoming` (hai gói này không có bản Linux):
   bỏ qua được.

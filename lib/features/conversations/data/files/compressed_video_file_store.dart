@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../core/storage/outgoing_temp_files.dart';
+
 /// Nơi lưu video đã nén chờ tải lên (thư mục tạm của app).
 final class CompressedVideoFileStore {
   const CompressedVideoFileStore({Future<Directory> Function()? rootDirectory})
@@ -12,7 +14,8 @@ final class CompressedVideoFileStore {
 
   final Future<Directory> Function()? _rootDirectory;
 
-  static const String folderName = 'webtui-video-upload';
+  /// Dọn hết khi mở app (`clearOutgoingTempFiles`).
+  static const String folderName = compressedVideoFolderName;
   static const Duration maxAge = Duration(hours: 24);
   static final RegExp _safeName = RegExp(r'^[A-Za-z0-9_-]{1,80}$');
 

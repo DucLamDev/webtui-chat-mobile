@@ -447,13 +447,23 @@ final nativeInstanceBindingServiceProvider =
     });
 
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
-  final database = AppDatabase(createDriftConnection());
+  final database = AppDatabase(
+    createDriftConnection(keyStore: ref.watch(databaseKeyStoreProvider)),
+  );
   ref.onDispose(database.close);
   return database;
 });
 
 final notificationOfferStoreProvider = Provider<NotificationOfferStore>((ref) {
   return NotificationOfferStore(ref.watch(appDatabaseProvider));
+});
+
+/// Khoá kho tin trên máy, ở kho khoá riêng (xem
+/// [localDatabaseKeySecureStorage]), không dùng chung kho token.
+final databaseKeyStoreProvider = Provider<DatabaseKeyStore>((_) {
+  return const SecureDatabaseKeyStore(
+    FlutterSecureKeyValueStore(localDatabaseKeySecureStorage),
+  );
 });
 
 final secureKeyValueStoreProvider = Provider<SecureKeyValueStore>((_) {

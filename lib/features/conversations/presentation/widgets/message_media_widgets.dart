@@ -480,7 +480,7 @@ class _MessageImageAttachmentViewState
     if (_manualDownload || !mounted) return true;
     final policy = ref.read(mediaAutoDownloadPolicyProvider);
     if (await policy.canAutoDownloadImage()) return true;
-    return await attachmentMediaCache.lookup(cacheFile) != null;
+    return attachmentMediaCache.contains(cacheFile);
   }
 
   /// Chạm "Chạm để tải ảnh": tải ảnh này bất kể loại mạng.
@@ -1762,9 +1762,11 @@ class _MessageVideoAttachmentViewState
       );
       if (!await binding.isStillCurrent()) return;
       final mimeType = attachment.file.mimeType;
+      // Chỉ lưu bản mã vào kho, không để lại bản rõ (không ai mở tệp này).
       await attachmentMediaCache.ensureFile(
         target,
         expectedBytes: byteSize,
+        keepPlainCopy: false,
         download: (file) => _videoDownloadGate.run(
           () => _downloader.download(
             uri: uri,
