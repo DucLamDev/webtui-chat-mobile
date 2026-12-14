@@ -124,7 +124,11 @@ enum IdeWebArmResult {
   /// Khoá mất / hỏng (đã thêm / xoá sinh trắc học).
   keyInvalid,
 
-  /// Không quét được: khoá tạm vì sai nhiều lần, máy lỗi...
+  /// Face ID / vân tay đang tạm khoá vì quét sai nhiều lần: máy không hiện
+  /// hộp quét nữa cho tới khi chủ máy nhập mật mã máy một lần.
+  locked,
+
+  /// Không quét được: không nhận ra khuôn mặt / vân tay, máy lỗi...
   failed,
 }
 

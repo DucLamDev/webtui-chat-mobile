@@ -16,6 +16,14 @@ typedef IdeDeviceConfirmer =
 String ideConfirmReason() =>
     tr('Xác nhận để mở VPSTTT IDE', 'Confirm to open VPSTTT IDE');
 
+/// Lời trong hộp hỏi mật mã máy khi Face ID / vân tay đang tạm khoá.
+String ideUnlockReason() => tr(
+  'Face ID / vân tay đang tạm khoá vì quét sai nhiều lần. Nhập mật mã máy để '
+      'mở lại, rồi quét lại để mở VPSTTT IDE',
+  'Face ID / fingerprint is locked after too many failed attempts. Enter your '
+      'device passcode to unlock it, then scan again to open VPSTTT IDE',
+);
+
 /// Cổng mở VPSTTT IDE, một lần quét dùng cho cả cổng lẫn chữ ký:
 ///  - người đang đăng nhập có khoá sinh trắc IDE trên máy: hỏi sinh trắc mạnh
 ///    qua chính khoá đó (không nhận mã mở máy); lần ký đầu của trang ngay sau
@@ -29,22 +37,33 @@ String ideConfirmReason() =>
 ///    đọc kho khoá lỗi): KHÔNG BAO GIỜ tự xoá phiên, hỏng bao nhiêu lần cũng
 ///    vậy. Màn báo [DeviceConfirmResult.biometricFailed]: thử lại, hoặc người
 ///    dùng tự chọn [fallback] (xoá phiên rồi đăng nhập lại bằng mật khẩu). Trước
-///    đây hỏng hai lần trong 10 phút là mất phiên.
+///    đây hỏng hai lần trong 10 phút là mất phiên;
+///  - sinh trắc đang tạm khoá vì sai nhiều lần ([IdeWebArmResult.locked]): máy
+///    không hiện hộp quét nữa nên bấm "Thử lại" cũng vô ích. Hỏi mã mở máy chỉ để
+///    máy mở lại sinh trắc, rồi quét lại qua khoá một lần. Mã mở máy KHÔNG đủ để
+///    vào: vẫn phải quét đúng khuôn mặt / vân tay. Vẫn khoá thì báo
+///    [DeviceConfirmResult.biometricFailed], không xoá phiên.
 final class IdeOwnerGate {
   IdeOwnerGate({
     required IdeDeviceConfirmer plain,
+    required IdeDeviceConfirmer unlock,
     required Future<IdeWebOwner?> Function() owner,
     required Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason)
     arm,
     required Future<bool> Function() resetWebSession,
     required Future<bool> Function() resetWebData,
   }) : _plain = plain,
+       _unlock = unlock,
        _owner = owner,
        _arm = arm,
        _resetSession = resetWebSession,
        _resetAll = resetWebData;
 
   final IdeDeviceConfirmer _plain;
+
+  /// Hỏi mã mở máy chỉ để máy mở lại sinh trắc đang tạm khoá; kết quả không
+  /// bao giờ tự cho vào.
+  final IdeDeviceConfirmer _unlock;
   final Future<IdeWebOwner?> Function() _owner;
   final Future<IdeWebArmResult> Function(IdeWebOwner owner, String reason) _arm;
 
@@ -57,9 +76,10 @@ final class IdeOwnerGate {
   final Future<bool> Function() _resetAll;
 
   Future<DeviceConfirmResult> confirm(String reason) async {
+    IdeWebOwner? owner;
     IdeWebArmResult armed;
     try {
-      final owner = await _owner();
+      owner = await _owner();
       // Không đọc được người đang đăng nhập: không biết có khoá hay không, nên
       // không mời mã mở máy. Như quét trục trặc: thử lại hoặc tự chọn [fallback].
       armed = owner == null
@@ -68,6 +88,9 @@ final class IdeOwnerGate {
     } on Object {
       armed = IdeWebArmResult.failed;
     }
+    if (armed == IdeWebArmResult.locked && owner != null) {
+      armed = await _unlockThenArm(owner, reason);
+    }
     switch (armed) {
       case IdeWebArmResult.ok:
         return DeviceConfirmResult.ok;
@@ -75,10 +98,46 @@ final class IdeOwnerGate {
         return DeviceConfirmResult.cancelled;
       case IdeWebArmResult.noKey:
         return _plain(reason);
-      case IdeWebArmResult.failed:
+      case IdeWebArmResult.failed || IdeWebArmResult.locked:
         return DeviceConfirmResult.biometricFailed;
       case IdeWebArmResult.keyInvalid:
         return _resetThenPlain(reason, _resetAll);
+    }
+  }
+
+  /// Sinh trắc tạm khoá: hỏi mã mở máy để máy mở lại sinh trắc (kết quả hỏi
+  /// này không cho vào), rồi quét lại qua khoá đúng một lần. Huỷ hộp mã thì
+  /// coi như huỷ; vẫn khoá hay lỗi thì về [IdeWebArmResult.failed].
+  Future<IdeWebArmResult> _unlockThenArm(
+    IdeWebOwner owner,
+    String reason,
+  ) async {
+    try {
+      switch (await _unlock(ideUnlockReason())) {
+        case DeviceConfirmResult.ok:
+          break;
+        case DeviceConfirmResult.cancelled:
+          return IdeWebArmResult.cancelled;
+        case DeviceConfirmResult.noLock ||
+            DeviceConfirmResult.unavailable ||
+            DeviceConfirmResult.biometricFailed ||
+            DeviceConfirmResult.resetFailed:
+          return IdeWebArmResult.failed;
+      }
+      final again = await _arm(owner, reason);
+      return switch (again) {
+        // Chỉ thử một lần mỗi lần bấm: không bao giờ hỏi mã mở máy liên tục.
+        IdeWebArmResult.locked => IdeWebArmResult.failed,
+        // Vừa thấy khoá sinh trắc mà giờ "chưa có khoá" (kho đổi giữa chừng):
+        // không được rơi xuống hỏi mã mở máy rồi vào thẳng phiên.
+        IdeWebArmResult.noKey => IdeWebArmResult.failed,
+        IdeWebArmResult.ok ||
+        IdeWebArmResult.cancelled ||
+        IdeWebArmResult.keyInvalid ||
+        IdeWebArmResult.failed => again,
+      };
+    } on Object {
+      return IdeWebArmResult.failed;
     }
   }
 
@@ -107,6 +166,8 @@ final ideOwnerGateProvider = Provider<IdeOwnerGate>((ref) {
   final service = ref.watch(biometricAuthServiceProvider);
   return IdeOwnerGate(
     plain: (reason) => service.confirmDevice(reason: reason),
+    unlock: (reason) =>
+        service.confirmDevice(reason: reason, credentialOnly: true),
     owner: () async =>
         (await ref.read(ideWebSessionReaderProvider).capture())?.owner,
     arm: (owner, reason) =>

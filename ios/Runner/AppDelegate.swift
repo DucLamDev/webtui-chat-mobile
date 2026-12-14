@@ -1035,7 +1035,8 @@ enum IdeDeviceSecurity {
   /// Cổng mở IDE khi máy đã có khoá xác nhận [alias]: hỏi Face ID / Touch ID theo đúng điều kiện
   /// của khoá (không nhận mật mã máy). Quét xong thì giữ ngữ cảnh cho đúng một lần ký trong
   /// [armedTtl] (lần ký đầu của trang IDE không hỏi lại). Trả chuỗi `ok`, `cancelled`,
-  /// `key_missing`, `key_invalid` (đã thêm / xoá sinh trắc học) hoặc `unavailable`.
+  /// `key_missing`, `key_invalid` (đã thêm / xoá sinh trắc học), `locked` (Face ID / Touch ID
+  /// khoá tạm vì sai nhiều lần) hoặc `unavailable`.
   private static func armStepKey(alias: String?, reason: String, result: @escaping FlutterResult) {
     let run = disarm()
     guard let alias = alias, !alias.isEmpty, let tag = alias.data(using: .utf8) else {
@@ -1054,6 +1055,12 @@ enum IdeDeviceSecurity {
         ] as CFDictionary, &item)
       guard status == errSecSuccess, let attributes = item as? [String: Any] else {
         finish(status == errSecItemNotFound ? "key_missing" : "unavailable")
+        return
+      }
+      // Face ID / Touch ID khoá tạm vì sai nhiều lần: hệ thống không hiện hộp quét nữa (dấu sinh
+      // trắc cũng không đọc được). Báo riêng để app hỏi mật mã máy mở lại, rồi quét lại.
+      if case .locked = biometryState() {
+        finish("locked")
         return
       }
       let check = stepKeyCheck(alias, attributes: attributes)
@@ -1107,8 +1114,12 @@ enum IdeDeviceSecurity {
         switch (error as? LAError)?.code {
         case .userCancel?, .appCancel?, .systemCancel?, .userFallback?:
           finish("cancelled")
-        // Không nhận ra khuôn mặt / vân tay, khoá tạm vì sai nhiều lần: lỗi tạm, giữ khoá.
-        case .authenticationFailed?, .biometryLockout?, .notInteractive?:
+        // Khoá tạm vì sai nhiều lần: máy không hiện hộp quét nữa tới khi nhập mật mã máy.
+        // Báo riêng để app hỏi mật mã mở lại Face ID (giữ khoá, không coi là hỏng).
+        case .biometryLockout?:
+          finish("locked")
+        // Không nhận ra khuôn mặt / vân tay: lỗi tạm, giữ khoá.
+        case .authenticationFailed?, .notInteractive?:
           finish("unavailable")
         default:
           finish(
@@ -1203,7 +1214,9 @@ enum IdeDeviceSecurity {
     case notEnrolled
     /// Máy không có sinh trắc học.
     case noHardware
-    /// Tạm không dùng được (khoá vì sai nhiều lần...).
+    /// Khoá tạm vì quét sai nhiều lần: chỉ mở lại khi chủ máy nhập mật mã máy.
+    case locked
+    /// Tạm không dùng được (lỗi khác).
     case unavailable
   }
 
@@ -1220,6 +1233,7 @@ enum IdeDeviceSecurity {
     case .passcodeNotSet: return .noPasscode
     case .biometryNotEnrolled: return .notEnrolled
     case .biometryNotAvailable: return .noHardware
+    case .biometryLockout: return .locked
     default: return .unavailable
     }
   }
@@ -1272,7 +1286,7 @@ enum IdeDeviceSecurity {
       case false?: return .unverified
       case nil: return .unknown
       }
-    case .current(.none), .unavailable, .noHardware:
+    case .current(.none), .locked, .unavailable, .noHardware:
       return .unknown
     case .noPasscode, .notEnrolled:
       return .invalid
@@ -1478,7 +1492,7 @@ enum IdeDeviceSecurity {
     let biometryAtCreation: Data
     switch biometryState() {
     case .current(let state?): biometryAtCreation = state
-    case .current(.none), .unavailable:
+    case .current(.none), .locked, .unavailable:
       keyError("unavailable", result)
       return
     case .noPasscode:

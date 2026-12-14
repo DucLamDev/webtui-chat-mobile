@@ -305,7 +305,10 @@ void main() {
     const owner = IdeWebOwner(scopeId: 's', userId: 'u');
     late List<String> log;
     late IdeWebArmResult armResult;
+    late List<IdeWebArmResult> armQueue;
     late DeviceConfirmResult plainResult;
+    late DeviceConfirmResult unlockResult;
+    late bool unlockThrows;
     late bool resetOk;
     late bool ownerFails;
     late IdeWebOwner? currentOwner;
@@ -313,7 +316,10 @@ void main() {
     setUp(() {
       log = [];
       armResult = IdeWebArmResult.ok;
+      armQueue = [];
       plainResult = DeviceConfirmResult.ok;
+      unlockResult = DeviceConfirmResult.ok;
+      unlockThrows = false;
       resetOk = true;
       ownerFails = false;
       currentOwner = owner;
@@ -324,13 +330,18 @@ void main() {
         log.add('plain:$reason');
         return plainResult;
       },
+      unlock: (reason) async {
+        log.add('unlock:$reason');
+        if (unlockThrows) throw StateError('x');
+        return unlockResult;
+      },
       owner: () async {
         if (ownerFails) throw StateError('x');
         return currentOwner;
       },
       arm: (who, reason) async {
         log.add('arm:${who.userId}:$reason');
-        return armResult;
+        return armQueue.isNotEmpty ? armQueue.removeAt(0) : armResult;
       },
       resetWebSession: () async {
         log.add('reset-session');
@@ -389,6 +400,117 @@ void main() {
       expect(log, isNot(contains('reset-all')));
     });
 
+    group('sinh trắc tạm khoá vì sai nhiều lần (locked)', () {
+      test(
+        'hỏi mã mở máy để mở lại, rồi quét lại qua khoá: vào được',
+        () async {
+          armQueue = [IdeWebArmResult.locked, IdeWebArmResult.ok];
+          expect(await gate().confirm('r'), DeviceConfirmResult.ok);
+          expect(log, ['arm:u:r', 'unlock:${ideUnlockReason()}', 'arm:u:r']);
+        },
+      );
+
+      test(
+        'mã mở máy đúng mà quét lại không được: KHÔNG cho vào, giữ phiên',
+        () async {
+          armQueue = [IdeWebArmResult.locked, IdeWebArmResult.failed];
+          expect(
+            await gate().confirm('r'),
+            DeviceConfirmResult.biometricFailed,
+          );
+          armQueue = [IdeWebArmResult.locked, IdeWebArmResult.cancelled];
+          expect(await gate().confirm('r'), DeviceConfirmResult.cancelled);
+          expect(log, isNot(contains('reset-session')));
+          expect(log, isNot(contains('reset-all')));
+        },
+      );
+
+      test(
+        'vẫn khoá sau khi nhập mã: báo biometricFailed, chỉ hỏi mã một lần',
+        () async {
+          armResult = IdeWebArmResult.locked;
+          expect(
+            await gate().confirm('r'),
+            DeviceConfirmResult.biometricFailed,
+          );
+          expect(log, ['arm:u:r', 'unlock:${ideUnlockReason()}', 'arm:u:r']);
+        },
+      );
+
+      test('huỷ hộp mã mở máy: huỷ, không quét lại, không xoá phiên', () async {
+        armResult = IdeWebArmResult.locked;
+        unlockResult = DeviceConfirmResult.cancelled;
+        expect(await gate().confirm('r'), DeviceConfirmResult.cancelled);
+        expect(log, ['arm:u:r', 'unlock:${ideUnlockReason()}']);
+      });
+
+      test('hộp mã mở máy lỗi: báo biometricFailed, không quét lại', () async {
+        armResult = IdeWebArmResult.locked;
+        for (final r in [
+          DeviceConfirmResult.unavailable,
+          DeviceConfirmResult.noLock,
+          DeviceConfirmResult.biometricFailed,
+          DeviceConfirmResult.resetFailed,
+        ]) {
+          log.clear();
+          unlockResult = r;
+          expect(
+            await gate().confirm('r'),
+            DeviceConfirmResult.biometricFailed,
+          );
+          expect(log, ['arm:u:r', 'unlock:${ideUnlockReason()}']);
+        }
+      });
+
+      test('quét lại báo "chưa có khoá": KHÔNG hỏi mã mở máy để vào', () async {
+        armQueue = [IdeWebArmResult.locked, IdeWebArmResult.noKey];
+        expect(await gate().confirm('r'), DeviceConfirmResult.biometricFailed);
+        expect(log, ['arm:u:r', 'unlock:${ideUnlockReason()}', 'arm:u:r']);
+      });
+
+      test(
+        'hộp mã mở máy ném lỗi: báo biometricFailed, không quét lại',
+        () async {
+          armResult = IdeWebArmResult.locked;
+          unlockThrows = true;
+          expect(
+            await gate().confirm('r'),
+            DeviceConfirmResult.biometricFailed,
+          );
+          expect(log, ['arm:u:r', 'unlock:${ideUnlockReason()}']);
+        },
+      );
+
+      test('mã mở máy đúng không bao giờ dẫn tới lối hỏi mã thường', () async {
+        for (final again in IdeWebArmResult.values) {
+          if (again == IdeWebArmResult.keyInvalid) continue;
+          log.clear();
+          armQueue = [IdeWebArmResult.locked, again];
+          await gate().confirm('r');
+          expect(
+            log.where((e) => e.startsWith('plain:')),
+            isEmpty,
+            reason: '$again',
+          );
+        }
+      });
+
+      test(
+        'khoá hỏng thật lộ ra sau khi mở lại: xoá sạch như keyInvalid',
+        () async {
+          armQueue = [IdeWebArmResult.locked, IdeWebArmResult.keyInvalid];
+          expect(await gate().confirm('r'), DeviceConfirmResult.ok);
+          expect(log, [
+            'arm:u:r',
+            'unlock:${ideUnlockReason()}',
+            'arm:u:r',
+            'reset-all',
+            'plain:r',
+          ]);
+        },
+      );
+    });
+
     test('không đọc được người đăng nhập (lỗi hoặc rỗng): giữ phiên, báo '
         'biometricFailed', () async {
       final g = gate();
@@ -423,6 +545,7 @@ void main() {
           log.add('plain:$reason');
           return plainResult;
         },
+        unlock: (reason) async => unlockResult,
         owner: () async => owner,
         arm: (who, reason) async => armResult,
         resetWebSession: () async => throw StateError('x'),

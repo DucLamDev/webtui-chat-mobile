@@ -72,11 +72,17 @@ final class BiometricAuthService {
   }
 
   /// Hỏi vân tay / khuôn mặt, cho dùng mã mở máy thay thế (không đổi hộp mở
-  /// khoá app của [authenticate]). Lỗi kênh coi như `unavailable`.
-  Future<DeviceConfirmResult> confirmDevice({required String reason}) async {
+  /// khoá app của [authenticate]). [credentialOnly]: Android chỉ nhận mã mở máy
+  /// (để mở lại sinh trắc mạnh đang tạm khoá; khuôn mặt mức thường không mở
+  /// được); iOS đang tạm khoá thì tự hỏi mật mã. Lỗi kênh coi như `unavailable`.
+  Future<DeviceConfirmResult> confirmDevice({
+    required String reason,
+    bool credentialOnly = false,
+  }) async {
     try {
       final value = await _channel.invokeMethod<String>('confirmDevice', {
         'reason': reason,
+        if (credentialOnly) 'credentialOnly': true,
       });
       return switch (value) {
         'ok' => DeviceConfirmResult.ok,
@@ -176,7 +182,8 @@ final class BiometricAuthService {
 
   /// Cổng mở IDE khi đã có khoá xác nhận [alias]: hỏi sinh trắc mức mạnh qua
   /// chính khoá (không nhận mã mở máy). Trả `ok`, `cancelled`, `key_missing`,
-  /// `key_invalid` hoặc `unavailable`; lỗi kênh coi như `unavailable`.
+  /// `key_invalid`, `locked` (sinh trắc tạm khoá vì sai nhiều lần) hoặc
+  /// `unavailable`; lỗi kênh coi như `unavailable`.
   Future<String> armStepKey({
     required String alias,
     required String reason,
@@ -187,7 +194,11 @@ final class BiometricAuthService {
         'reason': reason,
       });
       return switch (value) {
-        'ok' || 'cancelled' || 'key_missing' || 'key_invalid' => value!,
+        'ok' ||
+        'cancelled' ||
+        'key_missing' ||
+        'key_invalid' ||
+        'locked' => value!,
         _ => 'unavailable',
       };
     } on MissingPluginException {

@@ -131,6 +131,7 @@ final class MethodChannelIdeWebKeyChip implements IdeWebKeyChip {
       return switch (value) {
         'ok' => IdeWebArmResult.ok,
         'cancelled' => IdeWebArmResult.cancelled,
+        'locked' => IdeWebArmResult.locked,
         'key_missing' || 'key_invalid' => IdeWebArmResult.keyInvalid,
         _ => IdeWebArmResult.failed,
       };
