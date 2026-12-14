@@ -33,7 +33,8 @@ import 'encrypted_media_file.dart';
 /// - bản sao không dùng quá [plainMaxIdle] (1 giờ) bị xoá, tổng vượt
 ///   [plainMaxBytes] (512 MB) thì xoá bản cũ nhất ([trimPlaintextCopies],
 ///   chạy cùng [trim] — app gọi [scheduleTrim] mỗi 15 phút khi đang mở — và
-///   khi app trở lại từ nền);
+///   khi app trở lại từ nền); bản vừa dùng trong [plainRecentAge] (15 phút)
+///   không bao giờ bị xoá vì dung lượng, kể cả khi riêng nó đã vượt mức;
 /// - lượt dọn / xoá hết bản sao không chạy chồng lên lượt giải mã / dùng lại
 ///   bản sao (khoá bất đồng bộ chung trong kho): không xoá tệp vừa trả cho
 ///   nơi gọi, không xoá thư mục ngay trước khi bản giải mã được ghi vào;
@@ -92,6 +93,13 @@ final class MediaDiskCache {
   /// Tệp tải dở / thư mục rỗng cũ hơn mức này coi như bị bỏ, được dọn đi.
   /// Mới hơn thì để yên: có thể đang có lượt tải ghi vào.
   static const abandonedAge = Duration(hours: 1);
+
+  /// Bản sao bản rõ vừa dùng (vừa giải ra / tải về / mở lại) trong khoảng này
+  /// không bị bước dung lượng của [trimPlaintextCopies] xoá, kể cả khi riêng nó
+  /// đã vượt [plainMaxBytes]: nơi gọi vừa nhận đường dẫn (trình phát, app
+  /// khác) phải mở được tệp. Bản sao cũ hơn thì vẫn bị xoá, cũ nhất trước, cho
+  /// tổng về dưới [plainMaxBytes]; hết [plainMaxIdle] thì xoá như thường.
+  static const plainRecentAge = Duration(minutes: 15);
 
   static final RegExp _partialName = RegExp(r'\.part(-\d+)?$');
 
@@ -171,7 +179,8 @@ final class MediaDiskCache {
   }
 
   /// Dọn bản sao bản rõ: xoá bản không dùng quá [plainMaxIdle], rồi tổng còn
-  /// vượt [plainMaxBytes] thì xoá bản cũ nhất (trừ tệp đang tải dở); cuối
+  /// vượt [plainMaxBytes] thì xoá bản cũ nhất (trừ tệp đang tải dở và bản vừa
+  /// dùng trong [plainRecentAge]: vẫn tính vào tổng nhưng không xoá); cuối
   /// cùng xoá thư mục rỗng cũ. Lỗi chỉ bỏ qua (lần sau dọn lại).
   ///
   /// Chạy riêng (khoá [_plainLock]): không chồng lên lượt giải mã / dùng lại
@@ -186,7 +195,8 @@ final class MediaDiskCache {
     Future<Directory> Function() plainRoot,
   ) async {
     final now = _now();
-    final kept = <_CachedEntry>[];
+    // Bản sao được phép xoá khi vượt dung lượng (không tải dở, không vừa dùng).
+    final removable = <_CachedEntry>[];
     final directories = <Directory>[];
     var total = 0;
     try {
@@ -208,13 +218,16 @@ final class MediaDiskCache {
           continue;
         }
         if (stat.type != FileSystemEntityType.file) continue;
-        if (now.difference(stat.modified) > plainMaxIdle) {
+        final idle = now.difference(stat.modified);
+        if (idle > plainMaxIdle) {
           await _deleteQuietly(entity);
           continue;
         }
         total += stat.size;
-        if (!_partialName.hasMatch(entity.path)) {
-          kept.add(_CachedEntry(entity, stat.size, stat.modified));
+        // Tệp vừa trả cho nơi gọi (video 600 MB đang mở...) phải còn nguyên:
+        // trước đây riêng nó vượt 512 MB là bị xoá ngay sau khi tải xong.
+        if (!_partialName.hasMatch(entity.path) && idle > plainRecentAge) {
+          removable.add(_CachedEntry(entity, stat.size, stat.modified));
         }
       }
     } on FileSystemException {
@@ -222,8 +235,8 @@ final class MediaDiskCache {
       return;
     }
     if (total > plainMaxBytes) {
-      kept.sort((left, right) => left.modified.compareTo(right.modified));
-      for (final entry in kept) {
+      removable.sort((left, right) => left.modified.compareTo(right.modified));
+      for (final entry in removable) {
         if (total <= plainMaxBytes) break;
         if (await _deleteQuietly(entry.file)) total -= entry.size;
       }

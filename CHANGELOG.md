@@ -16,10 +16,12 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   (vẫn ở dạng chưa mã hoá) và app tạo kho mới.
 - Đọc kho khoá của máy bị lỗi thì app báo lỗi và thử lại lần sau, không xoá kho tin. Riêng Android: 3 lần mở app liên
   tiếp vẫn không đọc được khoá (kho khoá của máy hỏng) thì xử lý như mất khoá (xem dưới). Mở kho tin lỗi (máy bận, đầy
-  bộ nhớ...) thì app tự mở lại sau 5 giây, rồi giãn dần tới mỗi phút một lần, không phải tắt app.
+  bộ nhớ...) thì app không nhớ lỗi: lần đọc / ghi kho tin kế tiếp sau 5 giây sẽ mở lại (thời gian chờ giãn dần tới
+  mỗi phút một lần), không phải tắt app.
 - Ảnh, video, ghi âm, tệp đã tải lưu trên máy ở dạng mã hoá. Trong lúc app chạy, tệp vừa mở (để phát hoặc mở bằng app
   khác) còn ở dạng thường trong thư mục tạm riêng của app; bị xoá sau 1 giờ không dùng (app kiểm mỗi 15 phút khi đang
-  mở và khi trở lại từ nền), khi tổng vượt 512 MB (xoá tệp cũ nhất), khi mở lại app và khi đăng xuất. Tệp đang mở bằng
+  mở và khi trở lại từ nền), khi tổng vượt 512 MB (xoá tệp cũ nhất; tệp vừa mở trong 15 phút không bị xoá vì dung
+  lượng, nên video hay tệp lớn hơn 512 MB vẫn mở được), khi mở lại app và khi đăng xuất. Tệp đang mở bằng
   app khác quá 1 giờ có thể bị xoá: khi đó mở lại tệp từ app. Video tải sẵn ở nền không để lại bản thường. Tệp chưa mã
   hoá của bản cũ bị xoá ở lần dọn đầu tiên, cần thì app tải lại.
 - Ảnh đại diện đã cắt được xoá ngay sau khi tải lên; video đã nén chờ gửi còn sót được xoá khi mở app.

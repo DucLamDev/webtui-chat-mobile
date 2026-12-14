@@ -31,8 +31,8 @@ Use this checklist before any internal, beta, or production Android release.
   device-to-device transfer (Android 12+), on top of `android:allowBackup="false"`.
 - Downloaded attachments under `webtui-attachments-v2` are stored encrypted. While the app runs, plaintext copies of
   recently opened files exist in `webtui-open-v1`; they are removed after 1 hour unused, when the total exceeds 512 MB
-  (oldest first), on app start, on exit (when the OS reports it) and on logout. Background video prefetch keeps no
-  plaintext copy.
+  (oldest first; a copy used in the last 15 minutes is never removed for size, even if it alone exceeds 512 MB), on app
+  start, on exit (when the OS reports it) and on logout. Background video prefetch keeps no plaintext copy.
 - Known gap: just-recorded voice messages waiting in the outbox stay as plaintext files in the app temp directory.
 - Workspace switch resets runtime scoped state.
 - Outbox retry uses `client_message_id`/`Idempotency-Key` to avoid duplicate messages.

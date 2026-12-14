@@ -65,7 +65,7 @@ nằm trên điện thoại (máy bị lấy, sao chép thư mục app).
   không lưu kho.
 - Bản rõ để phát / mở bằng app khác, WAV giải từ ghi âm, tệp chia sẻ nằm ở thư mục tạm riêng
   `webtui-open-v1`: trong lúc app chạy chúng ở dạng thường; xoá sau 1 giờ không dùng và khi tổng
-  vượt 512 MB (xoá cũ nhất) — kiểm mỗi 15 phút khi app đang mở và khi app trở lại từ nền (không xoá
+  vượt 512 MB (xoá cũ nhất, trừ bản vừa dùng trong 15 phút: tệp lớn hơn 512 MB vừa mở vẫn còn) — kiểm mỗi 15 phút khi app đang mở và khi app trở lại từ nền (không xoá
   lúc vào nền, vì mở tệp bằng app khác cũng làm app vào nền); tệp kho bị dọn thì bản rõ đi theo;
   xoá hết khi mở app, khi đóng app (nếu hệ điều hành báo) và theo máy chủ khi đăng xuất. Tải sẵn
   video ở nền (`ensureFile(keepPlainCopy: false)`) không để lại bản rõ. Tệp chữ thường của bản cũ

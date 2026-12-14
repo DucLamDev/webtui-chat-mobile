@@ -541,5 +541,95 @@ void main() {
       expect(second.existsSync(), isTrue);
       expect(older.existsSync(), isTrue);
     });
+
+    test(
+      'bản rõ vừa mở lớn hơn cả giới hạn: không bị xoá, quá 15 phút mới xoá',
+      () async {
+        // Như mở một video 600 MB khi giới hạn là 512 MB.
+        final content = _plain(4000);
+        final target = File(
+          p.join(root.path, 'scope', 'cache', 'a', 'big.mp4'),
+        );
+        final kho = cache(plainMaxBytes: 3000);
+        final opened = await kho.ensureFile(
+          target,
+          download: downloader(content),
+        );
+        await kho.pendingTrim;
+        await kho.trimPlaintextCopies();
+        expect(opened.existsSync(), isTrue);
+        expect(opened.readAsBytesSync(), content);
+
+        // Mở lại (giải từ kho): vẫn còn, không tải lại.
+        final reopened = await kho.ensureFile(
+          target,
+          download: (_) => fail('must not download again'),
+        );
+        await kho.pendingTrim;
+        await kho.trimPlaintextCopies();
+        expect(reopened.path, opened.path);
+        expect(reopened.readAsBytesSync(), content);
+
+        // Không dùng quá 15 phút mà tổng vẫn vượt giới hạn: xoá như thường.
+        final later = DateTime.now().add(
+          MediaDiskCache.plainRecentAge + const Duration(minutes: 1),
+        );
+        await cache(
+          plainMaxBytes: 3000,
+          now: () => later,
+        ).trimPlaintextCopies();
+        expect(opened.existsSync(), isFalse);
+        expect(target.existsSync(), isTrue);
+      },
+    );
+
+    test('hai bản rõ vừa mở cùng vượt giới hạn: không xoá bản nào', () async {
+      final content = _plain(4000);
+      final kho = cache(plainMaxBytes: 6000);
+      final first = await kho.ensureFile(
+        File(p.join(root.path, 'scope', 'cache', 'a', '3.mp4')),
+        download: downloader(content),
+      );
+      await kho.pendingTrim;
+      final second = await kho.ensureFile(
+        File(p.join(root.path, 'scope', 'cache', 'a', '4.mp4')),
+        download: downloader(content),
+      );
+      await kho.pendingTrim;
+      await kho.trimPlaintextCopies();
+      expect(first.existsSync(), isTrue);
+      expect(second.existsSync(), isTrue);
+    });
+
+    test(
+      'bản rõ cũ được mở lại thì tính là vừa dùng, không bị bản mới đẩy ra',
+      () async {
+        final content = _plain(4000);
+        final olderTarget = File(
+          p.join(root.path, 'scope', 'cache', 'a', '5.mp4'),
+        );
+        final kho = cache(plainMaxBytes: 6000);
+        final first = await kho.ensureFile(
+          olderTarget,
+          download: downloader(content),
+        );
+        await kho.pendingTrim;
+        first.setLastModifiedSync(
+          DateTime.now().subtract(const Duration(minutes: 20)),
+        );
+        // Đang phát lại video cũ: lượt mở lại đánh dấu vừa dùng.
+        final replayed = await kho.lookup(olderTarget);
+        expect(replayed?.path, first.path);
+
+        final second = await kho.ensureFile(
+          File(p.join(root.path, 'scope', 'cache', 'a', '6.mp4')),
+          download: downloader(content),
+        );
+        await kho.pendingTrim;
+        await kho.trimPlaintextCopies();
+        expect(first.existsSync(), isTrue);
+        expect(second.existsSync(), isTrue);
+      },
+    );
   });
 }

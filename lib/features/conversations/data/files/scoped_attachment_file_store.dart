@@ -55,8 +55,8 @@ Future<void> clearPlaintextAttachmentCopies() =>
 /// `MediaDiskCache.trimInterval`).
 const attachmentTrimPeriod = Duration(minutes: 15);
 
-/// Dọn bản rõ không dùng quá 1 giờ / vượt 512 MB (xem
-/// [MediaDiskCache.trimPlaintextCopies]). Gọi khi app trở lại từ nền.
+/// Dọn bản rõ không dùng quá 1 giờ / vượt 512 MB, trừ bản vừa dùng trong 15
+/// phút (xem [MediaDiskCache.trimPlaintextCopies]). Gọi khi app trở lại từ nền.
 Future<void> trimPlaintextAttachmentCopies() =>
     attachmentMediaCache.trimPlaintextCopies();
 
