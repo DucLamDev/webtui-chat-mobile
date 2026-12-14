@@ -90,6 +90,9 @@ dependencies:
   webview_flutter: 4.14.1
   webview_flutter_android: 4.14.1
   webview_flutter_wkwebview: 3.26.2
+  # Lõi mã hoá đầu cuối (lib/features/e2ee): X25519, Ed25519, AES-GCM, HKDF.
+  # Ghim đúng bản: kết quả phải khớp từng byte với dữ liệu thử.
+  cryptography: 2.9.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
