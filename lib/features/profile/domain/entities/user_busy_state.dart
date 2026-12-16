@@ -77,6 +77,15 @@ final class UserBusyState {
     return parts.join(' · ');
   }
 
+  /// "Bận", hoặc "Bận · ghi chú · tới HH:mm" (dòng phụ ở Danh bạ, danh sách
+  /// thành viên nhóm, đầu phòng chat 1-1).
+  String labelText(DateTime now) {
+    final detail = detailText(now);
+    return detail.isEmpty
+        ? tr('Bận', 'Busy')
+        : tr('Bận · $detail', 'Busy · $detail');
+  }
+
   @override
   bool operator ==(Object other) =>
       other is UserBusyState &&

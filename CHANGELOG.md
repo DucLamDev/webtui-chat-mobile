@@ -13,9 +13,9 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   trí này". Thẻ vị trí có nút mở bản đồ. App không lấy vị trí khi chạy nền. Danh sách hội thoại, dòng "Đang trả lời",
   thread và tin ghim ghi gọn "Vị trí" thay cho đường dẫn bản đồ dài.
 - Trạng thái Bận: Hồ sơ → Trạng thái, chọn Bận 30 phút / 1 giờ / hết hôm nay / tới khi tắt, kèm ghi chú (tối đa 80 ký
-  tự). Người khác thấy chấm đỏ "Bận" ở đầu chat, danh bạ, chi tiết nhóm; tới giờ thì tự hết. Ở danh sách thành viên
-  nhóm, người đang Bận có nhãn "Bận" cạnh tên, nhãn "Trưởng nhóm" / "Phó nhóm" chuyển xuống dòng dưới cùng ghi chú. Bận
-  của người lâu không mở tổ chức này không còn tự mất sau nửa phút.
+  tự). Người khác thấy chấm đỏ và dòng "Bận · ghi chú · tới HH:mm" ở đầu chat, danh bạ, danh sách thành viên nhóm
+  (nhãn "Trưởng nhóm" / "Phó nhóm" vẫn ở cạnh tên); tới giờ thì tự hết. Bận của người lâu không mở tổ chức này không
+  còn tự mất sau nửa phút.
 - Các tính năng này chỉ hiện khi máy chủ hỗ trợ (máy chủ bản 1.88.0); chat mã hoá đầu cuối không có nhãn dán và vị
   trí. Mất mạng hoặc chưa chắc đã gửi được thì app báo rõ, không tự gửi lại.
 - Quyền mới: vị trí khi đang dùng app (Android: vị trí gần đúng và chính xác; iPhone: "Khi dùng app"). Trước khi phát

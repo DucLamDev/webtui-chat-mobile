@@ -1282,12 +1282,7 @@ Future<void> _handleChannelTap(
 
 /// Chấm trạng thái trên ảnh đồng nghiệp: chỉ trực tuyến / vắng mặt (ngoại
 /// tuyến không chấm, như dòng chat).
-String _busySubtitle(UserBusyState busy) {
-  final detail = busy.detailText(DateTime.now());
-  return detail.isEmpty
-      ? tr('Bận', 'Busy')
-      : tr('Bận · $detail', 'Busy · $detail');
-}
+String _busySubtitle(UserBusyState busy) => busy.labelText(DateTime.now());
 
 WebTuiPresenceStatus? _contactPresenceStatus(ConversationPresence? presence) {
   return switch (presence) {

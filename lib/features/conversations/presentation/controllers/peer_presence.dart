@@ -44,9 +44,7 @@ PeerPresenceLabel? peerPresenceLabel(PresenceSummary? presence, DateTime now) {
   if (presence.busyState.activeAt(now)) {
     final detail = presence.busyState.detailText(now);
     return PeerPresenceLabel(
-      text: detail.isEmpty
-          ? tr('Bận', 'Busy')
-          : tr('Bận · $detail', 'Busy · $detail'),
+      text: presence.busyState.labelText(now),
       online: presence.status == ConversationPresence.online,
       busy: true,
       busyDetail: detail,

@@ -660,32 +660,23 @@ class ChannelMembersTab extends StatelessWidget {
                 memberBusy: member.busyState,
                 now: DateTime.now(),
               );
-              final busyDetail = busy?.detailText(DateTime.now()) ?? '';
-              final roleLabel = groupRoleLabel(member.role);
-              // Một chỗ nhãn cạnh tên: Bận (đỏ) thắng vai trò; đang Bận thì
-              // vai trò xuống dòng phụ cùng ghi chú Bận để không mất.
-              final busyLine = busy == null
-                  ? ''
-                  : [
-                      ?roleLabel,
-                      if (busyDetail.isNotEmpty) busyDetail,
-                    ].join(' · ');
               final groupActions = groupActionsFor?.call(member) ?? const [];
               final manageGroupMember = groupActions.isEmpty
                   ? null
                   : () => onGroupMember?.call(member, groupActions);
               return WebTuiConversationListItem(
                 title: member.displayName,
-                badgeLabel: busy != null ? tr('Bận', 'Busy') : roleLabel,
-                badgeDanger: busy != null,
+                badgeLabel: groupRoleLabel(member.role),
                 onTap: manageGroupMember,
+                // Bận ở dòng phụ như Danh bạ ("Bận · ghi chú · tới HH:mm"),
+                // nhãn cạnh tên vẫn là vai trò trong nhóm.
                 preview: blockedUserIds.contains(member.userId)
                     ? tr(
                         'Đã chặn · Nội dung đang được ẩn',
                         'Blocked · Content hidden',
                       )
-                    : busyLine.isNotEmpty
-                    ? busyLine
+                    : busy != null
+                    ? busy.labelText(DateTime.now())
                     : member.email,
                 timeLabel: member.status,
                 avatarLabel: member.displayName,

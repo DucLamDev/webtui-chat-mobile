@@ -4823,17 +4823,15 @@ class _MessageQuickActions {
       if (onSelect != null && isSelectableMessage(message))
         _selectAction(message, onSelect!),
       // Tin nhãn dán / vị trí: máy chủ không cho sửa chữ.
-      if (message.isMine &&
-          !sharedContentBlocked &&
-          !postingRestricted &&
-          !message.hasStickerOrLocation)
-        MessageActionItem(
-          id: 'edit',
-          label: tr('Sửa', 'Edit'),
-          icon: WebTuiIcons.edit,
-          color: workAppBlue,
-          onSelected: () => onEdit(message),
-        ),
+      if (message.isMine && !sharedContentBlocked && !postingRestricted)
+        if (!message.hasStickerOrLocation)
+          MessageActionItem(
+            id: 'edit',
+            label: tr('Sửa', 'Edit'),
+            icon: WebTuiIcons.edit,
+            color: workAppBlue,
+            onSelected: () => onEdit(message),
+          ),
       if (onHide != null) _hideAction(message, onHide!),
       if (message.isMine)
         MessageActionItem(

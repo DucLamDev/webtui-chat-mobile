@@ -6,9 +6,11 @@ import 'package:webtui_chat/design_system/components/webtui_components.dart';
 import 'package:webtui_chat/features/conversations/data/repositories/web_socket_conversation_realtime_repository.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/chat_message.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/conversation_summary.dart';
+import 'package:webtui_chat/features/conversations/domain/entities/group_role.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/channel_detail_controller.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/peer_presence.dart';
 import 'package:webtui_chat/features/conversations/presentation/screens/channel_detail_screen.dart';
+import 'package:webtui_chat/features/conversations/presentation/widgets/group_management_widgets.dart';
 import 'package:webtui_chat/features/profile/domain/entities/user_busy_state.dart';
 
 import 'chat_room_body_harness.dart';
@@ -128,9 +130,9 @@ void main() {
     expect(find.text('Họp · tới 15:30'), findsOneWidget);
   });
 
-  testWidgets('danh sách thành viên: chấm đỏ + nhãn Bận, hết hạn thì mất', (
-    tester,
-  ) async {
+  testWidgets('danh sách thành viên: chấm đỏ + dòng "Bận · …" như Danh bạ, '
+      'nhãn vai trò giữ cạnh tên, hết hạn thì mất', (tester) async {
+    var role = GroupRole.member;
     ChannelMember member(UserBusyState busy) => ChannelMember(
       channelId: 'g',
       userId: 'thien',
@@ -140,6 +142,7 @@ void main() {
       status: 'active',
       joinedAt: DateTime.utc(2026, 11, 1),
       busyState: busy,
+      role: role,
     );
     final controller = TextEditingController();
     addTearDown(controller.dispose);
@@ -184,7 +187,22 @@ void main() {
       find.byType(WebTuiConversationListItem),
     );
     expect(item.status, WebTuiPresenceStatus.busy);
-    expect(item.badgeLabel, 'Bận');
+    expect(item.preview, startsWith('Bận · Họp · tới '));
+    expect(item.badgeLabel, isNull);
+    // Trưởng nhóm đang Bận: nhãn vai trò vẫn ở cạnh tên.
+    role = GroupRole.owner;
+    await pump(
+      UserBusyState(
+        busy: true,
+        until: DateTime.now().add(const Duration(hours: 1)),
+      ),
+    );
+    final owner = tester.widget<WebTuiConversationListItem>(
+      find.byType(WebTuiConversationListItem),
+    );
+    expect(owner.badgeLabel, groupRoleLabel(GroupRole.owner));
+    expect(owner.preview, startsWith('Bận · tới '));
+    expect(owner.status, WebTuiPresenceStatus.busy);
     await pump(
       UserBusyState(
         busy: true,
@@ -195,6 +213,7 @@ void main() {
       find.byType(WebTuiConversationListItem),
     );
     expect(expired.status, isNull);
-    expect(expired.badgeLabel, isNull);
+    expect(expired.preview, 'thien@x');
+    expect(expired.badgeLabel, groupRoleLabel(GroupRole.owner));
   });
 }

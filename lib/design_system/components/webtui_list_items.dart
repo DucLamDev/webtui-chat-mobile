@@ -24,7 +24,6 @@ class WebTuiConversationListItem extends StatelessWidget {
     this.squareAvatar = false,
     this.pinned = false,
     this.badgeLabel,
-    this.badgeDanger = false,
     this.unreadCount = 0,
     this.unreadMax = webTuiUnreadMaxGroup,
     this.status,
@@ -62,9 +61,6 @@ class WebTuiConversationListItem extends StatelessWidget {
 
   /// Nhãn nhỏ cạnh tên (ví dụ "BOT").
   final String? badgeLabel;
-
-  /// Nhãn đỏ (trạng thái Bận) thay vì nhãn xanh.
-  final bool badgeDanger;
   final int unreadCount;
 
   /// Trần số chưa đọc: [webTuiUnreadMaxDirect] cho chat 1-1 / bot, mặc định
@@ -174,7 +170,6 @@ class WebTuiConversationListItem extends StatelessWidget {
                                         Flexible(
                                           child: _InlineBadge(
                                             label: badgeLabel!,
-                                            danger: badgeDanger,
                                           ),
                                         ),
                                       ],
@@ -277,19 +272,16 @@ class WebTuiConversationListItem extends StatelessWidget {
 
 /// Nhãn nhỏ cạnh tên hội thoại (ví dụ Bot): chữ xanh đậm trên nền xanh nhạt.
 class _InlineBadge extends StatelessWidget {
-  const _InlineBadge({required this.label, this.danger = false});
+  const _InlineBadge({required this.label});
 
   final String label;
-  final bool danger;
 
   @override
   Widget build(BuildContext context) {
     final dark = WebTuiColors.brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: danger
-            ? WebTuiColors.of(context).danger.withValues(alpha: 0.14)
-            : WebTuiColors.of(context).primarySoft,
+        color: WebTuiColors.of(context).primarySoft,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Padding(
@@ -299,10 +291,8 @@ class _InlineBadge extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: WebTuiTypography.labelSmall.copyWith(
-            // Xanh / đỏ đậm hơn màu nhấn: đạt 4,5:1 trên nền nhạt.
-            color: danger
-                ? (dark ? const Color(0xFFFFB4AB) : const Color(0xFFB42318))
-                : (dark ? const Color(0xFF8CC2FF) : const Color(0xFF0957B0)),
+            // Xanh đậm hơn màu nhấn: đạt 4,5:1 trên nền xanh nhạt.
+            color: dark ? const Color(0xFF8CC2FF) : const Color(0xFF0957B0),
             fontSize: 11,
             letterSpacing: 0.2,
             fontWeight: FontWeight.w700,
