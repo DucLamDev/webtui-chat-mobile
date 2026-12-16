@@ -91,6 +91,7 @@ import '../../features/conversations/application/use_cases/channel_exit_use_case
 import '../../features/conversations/application/use_cases/channel_use_cases.dart';
 import '../../features/conversations/application/use_cases/collaboration_document_history_use_cases.dart';
 import '../../features/conversations/application/use_cases/collaboration_task_use_cases.dart';
+import '../../features/conversations/application/use_cases/group_management_use_cases.dart';
 import '../../features/conversations/application/use_cases/load_conversation_home_use_case.dart';
 import '../../features/conversations/application/use_cases/message_attachment_use_cases.dart';
 import '../../features/conversations/application/use_cases/message_extras_use_cases.dart';
@@ -106,6 +107,7 @@ import '../../features/conversations/data/datasources/call_remote_data_source.da
 import '../../features/conversations/data/datasources/collaboration_document_history_remote_data_source.dart';
 import '../../features/conversations/data/datasources/conversation_cache_data_source.dart';
 import '../../features/conversations/data/datasources/conversation_remote_data_source.dart';
+import '../../features/conversations/data/datasources/group_management_remote_data_source.dart';
 import '../../features/conversations/data/datasources/message_attachment_remote_data_source.dart';
 import '../../features/conversations/data/datasources/message_extras_remote_data_source.dart';
 import '../../features/conversations/data/datasources/message_outbox_data_source.dart';
@@ -120,6 +122,7 @@ import '../../features/conversations/data/repositories/channel_exit_repository_i
 import '../../features/conversations/data/repositories/collaboration_document_history_repository_impl.dart';
 import '../../features/conversations/data/repositories/collaboration_task_repository_impl.dart';
 import '../../features/conversations/data/repositories/conversation_repository_impl.dart';
+import '../../features/conversations/data/repositories/group_management_repository_impl.dart';
 import '../../features/conversations/data/repositories/image_picker_message_attachment_repository.dart';
 import '../../features/conversations/data/repositories/local_conversation_draft_repository.dart';
 import '../../features/conversations/data/repositories/local_conversation_list_prefs_repository.dart';
@@ -136,6 +139,7 @@ import '../../features/conversations/domain/repositories/collaboration_document_
 import '../../features/conversations/domain/repositories/collaboration_task_repository.dart';
 import '../../features/conversations/domain/repositories/conversation_list_prefs_repository.dart';
 import '../../features/conversations/domain/repositories/conversation_repository.dart';
+import '../../features/conversations/domain/repositories/group_management_repository.dart';
 import '../../features/conversations/domain/repositories/message_attachment_repository.dart';
 import '../../features/conversations/domain/repositories/message_extras_repository.dart';
 import '../../features/conversations/domain/repositories/message_outbox_repository.dart';
@@ -1469,6 +1473,20 @@ final changeChannelAvatarUseCaseProvider = Provider<ChangeChannelAvatarUseCase>(
     );
   },
 );
+
+final groupManagementRepositoryProvider = Provider<GroupManagementRepository>((
+  ref,
+) {
+  return GroupManagementRepositoryImpl(
+    GroupManagementRemoteDataSource(ref.watch(apiTransportProvider)),
+  );
+});
+
+final groupManagementUseCasesProvider = Provider<GroupManagementUseCases>((
+  ref,
+) {
+  return GroupManagementUseCases(ref.watch(groupManagementRepositoryProvider));
+});
 
 final channelExitRepositoryProvider = Provider<ChannelExitRepository>((ref) {
   return ChannelExitRepositoryImpl(

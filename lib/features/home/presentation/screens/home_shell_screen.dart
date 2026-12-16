@@ -572,13 +572,14 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
     final byChannelId = <String, ConversationSummary>{};
     for (final item in data.conversations) {
       final channelId = item.channelId.trim();
-      if (channelId.isNotEmpty) {
+      // Nhóm chỉ cho trưởng / phó nhóm nhắn mà mình không được nhắn: bỏ.
+      if (channelId.isNotEmpty && item.canPost) {
         byChannelId[channelId] = item;
       }
     }
     for (final item in data.channels) {
       final channelId = item.channelId.trim();
-      if (channelId.isNotEmpty && item.isMember) {
+      if (channelId.isNotEmpty && item.isMember && item.canPost) {
         byChannelId[channelId] = item;
       }
     }

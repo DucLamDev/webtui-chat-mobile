@@ -234,6 +234,9 @@ final class SelfHostedServerDiscovery {
         // Tab Công việc (lối tắt, đếm việc, lịch họp chung) và "Đã xem".
         workHub: capabilities['work_hub'] == true,
         readReceipts: capabilities['read_receipts'] == true,
+        // Quản lý nhóm (vai trò, chế độ nhắn) và danh sách cuộc gọi; thiếu = tắt.
+        groupManagement: capabilities['group_management'] == true,
+        callHistory: capabilities['call_history'] == true,
       ),
       logoUrl: logoUrl,
       adminBaseUri: _sameOriginPageUriOrNull(
@@ -484,6 +487,8 @@ final class SelfHostedCapabilities {
     this.noticeBot = false,
     this.workHub = false,
     this.readReceipts = false,
+    this.groupManagement = false,
+    this.callHistory = false,
   });
 
   final bool chat;
@@ -555,6 +560,12 @@ final class SelfHostedCapabilities {
   /// Máy chủ phát sự kiện đã đọc cho chat 1-1 ("Đã xem").
   final bool readReceipts;
 
+  /// Máy chủ có vai trò trong nhóm (trưởng / phó nhóm) và chế độ chỉ quản trị được nhắn.
+  final bool groupManagement;
+
+  /// Máy chủ có API danh sách cuộc gọi.
+  final bool callHistory;
+
   Map<String, bool> toJson() {
     return {
       'self_hosted': true,
@@ -589,6 +600,8 @@ final class SelfHostedCapabilities {
       'notice_bot': noticeBot,
       'work_hub': workHub,
       'read_receipts': readReceipts,
+      'group_management': groupManagement,
+      'call_history': callHistory,
     };
   }
 }

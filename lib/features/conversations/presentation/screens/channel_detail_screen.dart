@@ -20,12 +20,16 @@ import '../../domain/entities/channel_avatar_policy.dart';
 import '../../domain/entities/channel_file.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/group_management_policy.dart';
 import '../controllers/channel_detail_controller.dart';
 import '../controllers/channel_membership_events.dart';
+import '../controllers/collaboration_task_controller.dart';
 import '../controllers/conversation_home_controller.dart';
+import '../controllers/group_management_controller.dart';
 import '../controllers/peer_presence.dart';
 import '../widgets/channel_avatar_setting.dart';
 import '../widgets/channel_exit_actions.dart';
+import '../widgets/group_management_widgets.dart';
 import '../widgets/message_media_widgets.dart';
 
 class ChannelDetailScreen extends ConsumerStatefulWidget {
@@ -98,6 +102,10 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
         channelId: widget.channelId,
       );
     });
+    final groupManagement = ref.watch(groupManagementEnabledProvider);
+    final workspaceChannelManager = ref.watch(
+      canManageWorkspaceChannelsProvider,
+    );
     final canChangeAvatar = canChangeChannelAvatar(state.channel);
     final onChangeAvatar = canChangeAvatar && !state.isUpdatingAvatar
         ? () => _pickChannelAvatar(context, controller, workspaceId)
@@ -163,6 +171,11 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
                     errorMessage: state.avatarErrorMessage,
                     onChange: onChangeAvatar,
                   ),
+                  GroupManagementSettings(
+                    workspaceId: workspaceId,
+                    channel: state.channel,
+                    onApplied: controller.applyGroupChange,
+                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: WebTuiSpacing.lg,
@@ -191,6 +204,25 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
                       onApprove: controller.approveJoinRequest,
                       onReject: controller.rejectJoinRequest,
                       currentUserId: currentUserId,
+                      groupActionsFor: groupManagement
+                          ? (member) => groupMemberActions(
+                              channel: state.channel,
+                              member: member,
+                              currentUserId: currentUserId,
+                              hasWorkspaceChannelManage:
+                                  workspaceChannelManager,
+                            )
+                          : null,
+                      onGroupMember: (member, actions) =>
+                          showGroupMemberActions(
+                            context,
+                            ref,
+                            workspaceId: workspaceId,
+                            channel: state.channel!,
+                            member: member,
+                            actions: actions,
+                            onApplied: controller.reloadChannelSilently,
+                          ),
                       blockedUserIds: moderationState.blockedUserIds,
                       presenceByUserId:
                           ref
@@ -515,6 +547,8 @@ class ChannelMembersTab extends StatelessWidget {
     required this.blockedUserIds,
     required this.presenceByUserId,
     required this.onSafety,
+    this.groupActionsFor,
+    this.onGroupMember,
     super.key,
   });
 
@@ -532,12 +566,18 @@ class ChannelMembersTab extends StatelessWidget {
   final Map<String, ConversationPresence> presenceByUserId;
   final ValueChanged<ChannelMember> onSafety;
 
+  /// Việc quản lý nhóm làm được với một thành viên (`null`: máy chủ không có
+  /// quản lý nhóm, không hiện mục nào). Bấm dòng → [onGroupMember].
+  final List<GroupMemberAction> Function(ChannelMember member)? groupActionsFor;
+  final void Function(ChannelMember member, List<GroupMemberAction> actions)?
+  onGroupMember;
+
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (state.channel?.canManage == true)
+        if (state.channel?.canManageJoinRequests == true)
           Padding(
             padding: const EdgeInsets.fromLTRB(
               WebTuiSpacing.lg,
@@ -603,8 +643,14 @@ class ChannelMembersTab extends StatelessWidget {
             itemCount: state.members.length,
             itemBuilder: (context, index) {
               final member = state.members[index];
+              final groupActions = groupActionsFor?.call(member) ?? const [];
+              final manageGroupMember = groupActions.isEmpty
+                  ? null
+                  : () => onGroupMember?.call(member, groupActions);
               return WebTuiConversationListItem(
                 title: member.displayName,
+                badgeLabel: groupRoleLabel(member.role),
+                onTap: manageGroupMember,
                 preview: blockedUserIds.contains(member.userId)
                     ? tr(
                         'Đã chặn · Nội dung đang được ẩn',
@@ -622,17 +668,34 @@ class ChannelMembersTab extends StatelessWidget {
                     : () => onSafety(member),
                 trailing: member.userId == currentUserId
                     ? Text(tr('Bạn', 'You'))
-                    : IconButton(
-                        tooltip: tr(
-                          'Báo cáo hoặc chặn ${member.displayName}',
-                          'Report or block ${member.displayName}',
-                        ),
-                        onPressed: () => onSafety(member),
-                        icon: Icon(
-                          blockedUserIds.contains(member.userId)
-                              ? Icons.block_rounded
-                              : Icons.shield_outlined,
-                        ),
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (manageGroupMember != null)
+                            IconButton(
+                              key: ValueKey(
+                                'group-member-manage-${member.userId}',
+                              ),
+                              tooltip: tr(
+                                'Quản lý ${member.displayName} trong nhóm',
+                                'Manage ${member.displayName} in the group',
+                              ),
+                              onPressed: manageGroupMember,
+                              icon: const Icon(Icons.more_horiz_rounded),
+                            ),
+                          IconButton(
+                            tooltip: tr(
+                              'Báo cáo hoặc chặn ${member.displayName}',
+                              'Report or block ${member.displayName}',
+                            ),
+                            onPressed: () => onSafety(member),
+                            icon: Icon(
+                              blockedUserIds.contains(member.userId)
+                                  ? Icons.block_rounded
+                                  : Icons.shield_outlined,
+                            ),
+                          ),
+                        ],
                       ),
               );
             },

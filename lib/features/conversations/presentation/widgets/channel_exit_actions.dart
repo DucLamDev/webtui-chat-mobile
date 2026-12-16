@@ -324,15 +324,27 @@ void closeForRemovedChannel(
   if (navigate) GoRouter.maybeOf(context)?.go('/');
   messenger
     ?..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          signal.reason == ChannelRemovalReason.deleted
-              ? tr('Nhóm đã bị xoá', 'This group was deleted')
-              : tr('Bạn đã rời nhóm', 'You left this group'),
-        ),
-      ),
-    );
+    ..showSnackBar(SnackBar(content: Text(_removalMessage(signal))));
+}
+
+String _removalMessage(ChannelRemovalSignal signal) {
+  switch (signal.reason) {
+    case ChannelRemovalReason.deleted:
+      return tr('Nhóm đã bị xoá', 'This group was deleted');
+    case ChannelRemovalReason.removed:
+      final title = signal.groupTitle?.trim() ?? '';
+      return title.isEmpty
+          ? tr(
+              'Bạn đã được mời ra khỏi nhóm.',
+              'You were removed from the group.',
+            )
+          : tr(
+              'Bạn đã được mời ra khỏi nhóm $title.',
+              'You were removed from the group $title.',
+            );
+    case ChannelRemovalReason.left:
+      return tr('Bạn đã rời nhóm', 'You left this group');
+  }
 }
 
 /// Hộp xác nhận rời / xoá: bấm nút chính thì chạy [run] ngay trong hộp (nút

@@ -1,3 +1,5 @@
+import 'group_role.dart';
+
 enum ConversationKind { direct, channel }
 
 enum ChannelVisibility { public, private, direct }
@@ -34,6 +36,11 @@ final class ConversationSummary {
     this.noticeBot = false,
     this.slug,
     this.lastMessageAt,
+    this.myRole = GroupRole.none,
+    this.postingMode = PostingMode.everyone,
+    this.canPost = true,
+    this.canManageGroup = false,
+    this.canAssignAdmins = false,
   });
 
   final String id;
@@ -81,6 +88,24 @@ final class ConversationSummary {
   /// trường này. Chat 1-1 không dùng (thời điểm tin cuối nằm ở [updatedAt]).
   final DateTime? lastMessageAt;
 
+  /// Vai trò của mình trong nhóm, chế độ nhắn và các quyền quản lý nhóm (máy
+  /// chủ có `group_management`). Máy chủ / bộ nhớ đệm cũ không có: không vai
+  /// trò, ai cũng nhắn được ([canPost] mặc định `true`), không quyền quản lý.
+  /// [canManage] giữ nghĩa cũ (phòng họp / ghi hình), không dùng cho việc này.
+  final GroupRole myRole;
+  final PostingMode postingMode;
+  final bool canPost;
+
+  /// Đổi tên, chế độ nhắn, mời ra thành viên thường.
+  final bool canManageGroup;
+
+  /// Đặt / bỏ phó nhóm, mời ra phó nhóm.
+  final bool canAssignAdmins;
+
+  /// Thêm người / duyệt yêu cầu xin vào nhóm: theo `can_manage_group` (phó
+  /// nhóm cũng được); máy chủ cũ không trả trường này thì lùi về [canManage].
+  bool get canManageJoinRequests => canManageGroup || canManage;
+
   /// Kênh đã có tin nhắn (theo [lastMessageAt]).
   bool get hasMessages => lastMessageAt != null;
 
@@ -121,13 +146,15 @@ final class ConversationSummary {
     DateTime? lastMessageAt,
     bool? favorite,
     bool? muted,
+    String? title,
+    PostingMode? postingMode,
   }) {
     return ConversationSummary(
       id: id,
       workspaceId: workspaceId,
       channelId: channelId,
       kind: kind,
-      title: title,
+      title: title ?? this.title,
       preview: preview ?? this.preview,
       updatedAt: updatedAt ?? this.updatedAt,
       avatarLabel: avatarLabel,
@@ -149,6 +176,11 @@ final class ConversationSummary {
       noticeBot: noticeBot,
       slug: slug,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      myRole: myRole,
+      postingMode: postingMode ?? this.postingMode,
+      canPost: canPost,
+      canManageGroup: canManageGroup,
+      canAssignAdmins: canAssignAdmins,
     );
   }
 }

@@ -4,8 +4,11 @@ import 'conversation_summary.dart';
 /// - Nhóm (kênh `private`): mọi thành viên đang tham gia.
 /// - Kênh công khai: chỉ người quản lý (`can_manage`).
 /// - Không có cho chat 1-1, phiên bot riêng, chat bot thông báo.
+/// - Nhóm chỉ cho trưởng / phó nhóm nhắn mà mình không được nhắn
+///   ([ConversationSummary.canPost] = `false`): không đổi được.
 bool canChangeChannelAvatar(ConversationSummary? channel) {
   if (channel == null) return false;
+  if (!channel.canPost) return false;
   if (channel.kind != ConversationKind.channel ||
       channel.channelVisibility == ChannelVisibility.direct ||
       channel.privateSessionMode ||

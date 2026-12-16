@@ -29,6 +29,31 @@ void main() {
     expect(failure.message, 'Bạn không có quyền.');
   });
 
+  test('CHANNEL_POSTING_RESTRICTED luôn báo đúng câu của app', () {
+    final options = RequestOptions(path: '/channels/c/voice-room');
+    final exception = DioException(
+      requestOptions: options,
+      response: Response<Map<String, Object?>>(
+        requestOptions: options,
+        statusCode: 403,
+        data: const {
+          'error': {
+            'code': 'CHANNEL_POSTING_RESTRICTED',
+            'message': 'sender is not allowed to post in this channel',
+          },
+        },
+      ),
+      type: DioExceptionType.badResponse,
+    );
+
+    final failure = mapDioExceptionToFailure(exception);
+
+    expect(failure.kind, FailureKind.forbidden);
+    expect(failure.code, channelPostingRestrictedCode);
+    expect(failure.message, channelPostingRestrictedMessage);
+    expect(userFacingErrorMessage(exception), channelPostingRestrictedMessage);
+  });
+
   test('maps a bare 429 without blaming normal user interaction', () {
     final options = RequestOptions(path: '/auth/login');
     final exception = DioException(

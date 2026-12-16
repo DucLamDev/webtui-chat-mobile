@@ -183,16 +183,24 @@ final class MessageOutboxDispatcher {
 
   /// Gửi tin chờ của một hội thoại theo thứ tự tạo (phòng chat vừa gửi tin
   /// mới hoặc người dùng bấm gửi lại).
+  ///
+  /// [retryRejected] = `false` (lượt tự động): bỏ qua tin máy chủ đã từ chối
+  /// vì nhóm chỉ cho trưởng / phó nhóm nhắn, tránh gửi lại mỗi lần mở phòng.
   Future<MessageOutboxChannelDrainResult> drainChannel({
     required String workspaceId,
     required String channelId,
+    bool retryRejected = true,
   }) async {
     final ws = workspaceId.trim();
     final channel = channelId.trim();
     if (_disposed || ws.isEmpty || channel.isEmpty) {
       return const MessageOutboxChannelDrainResult();
     }
-    final result = await _drainChannelSerially(ws, channel);
+    final result = await _drainChannelSerially(
+      ws,
+      channel,
+      retryRejected: retryRejected,
+    );
     if (result.blockedByTransientFailure) {
       _scheduleAutoRetry(ws);
     }
@@ -243,7 +251,11 @@ final class MessageOutboxDispatcher {
       }
       for (final channelId in _channelsInCreationOrder(items)) {
         if (_disposed) return;
-        final result = await _drainChannelSerially(workspaceId, channelId);
+        final result = await _drainChannelSerially(
+          workspaceId,
+          channelId,
+          retryRejected: false,
+        );
         if (result.blockedByTransientFailure) {
           transientFailure = true;
         }
@@ -261,14 +273,21 @@ final class MessageOutboxDispatcher {
 
   Future<MessageOutboxChannelDrainResult> _drainChannelSerially(
     String workspaceId,
-    String channelId,
-  ) {
+    String channelId, {
+    required bool retryRejected,
+  }) {
     final key = '$workspaceId\u0000$channelId';
     final previous = _channelTails[key] ?? Future<void>.value();
     final completer = Completer<MessageOutboxChannelDrainResult>();
     final next = previous.then((_) async {
       try {
-        completer.complete(await _drainChannel(workspaceId, channelId));
+        completer.complete(
+          await _drainChannel(
+            workspaceId,
+            channelId,
+            retryRejected: retryRejected,
+          ),
+        );
       } on Object catch (error, stackTrace) {
         completer.completeError(error, stackTrace);
       }
@@ -286,8 +305,9 @@ final class MessageOutboxDispatcher {
 
   Future<MessageOutboxChannelDrainResult> _drainChannel(
     String workspaceId,
-    String channelId,
-  ) async {
+    String channelId, {
+    required bool retryRejected,
+  }) async {
     final updates = <String, MessageOutboxDispatchUpdate>{};
     final handled = <String>{};
     var blocked = false;
@@ -298,12 +318,19 @@ final class MessageOutboxDispatcher {
       try {
         // Đọc lại trước từng tin: tin vừa gửi xong đã bị xoá, tin mới thêm
         // trong lúc chạy cũng được gửi theo đúng thứ tự.
-        pending = sortOutboxItemsInCreationOrder(
-          await _repository.list(
-            workspaceId: workspaceId,
-            channelId: channelId,
-          ),
-        ).where((item) => !handled.contains(item.id)).toList(growable: false);
+        pending =
+            sortOutboxItemsInCreationOrder(
+                  await _repository.list(
+                    workspaceId: workspaceId,
+                    channelId: channelId,
+                  ),
+                )
+                .where((item) {
+                  if (handled.contains(item.id)) return false;
+                  return retryRejected ||
+                      !(item.isFailed && item.postingRestricted);
+                })
+                .toList(growable: false);
       } on Object {
         blocked = true;
         break;
@@ -605,7 +632,12 @@ final class MessageOutboxDispatcher {
           _emit(update);
           return update;
         case FailureResult<ChatMessage>(failure: final failure):
-          return _fail(sending, failure.message, failure.kind);
+          return _fail(
+            sending,
+            failure.message,
+            failure.kind,
+            postingRestricted: failure.hasCode(channelPostingRestrictedCode),
+          );
       }
     } on Object {
       return _fail(
@@ -624,10 +656,12 @@ final class MessageOutboxDispatcher {
     String error,
     FailureKind kind, {
     ChatMessage? message,
+    bool postingRestricted = false,
   }) async {
     final failed = sending.copyWith(
       status: MessageOutboxStatus.failed,
       lastError: error,
+      postingRestricted: postingRestricted,
       updatedAt: _now(),
     );
     await _saveQuietly(failed);
