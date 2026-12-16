@@ -3465,7 +3465,7 @@ class _ThreadPanel extends StatelessWidget {
                 child: Text(
                   message.isDeleted
                       ? tr('Tin nhắn đã được thu hồi', 'Message unsent')
-                      : message.body,
+                      : message.previewText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: WebTuiTypography.bodySmall.copyWith(
@@ -3686,7 +3686,8 @@ class _ComposerState extends State<_Composer> {
                       ? tr('Đang sửa tin nhắn', 'Editing message')
                       : tr('Đang trả lời', 'Replying'),
                   preview:
-                      (widget.editingMessage ?? widget.replyToMessage)?.body ??
+                      (widget.editingMessage ?? widget.replyToMessage)
+                          ?.previewText ??
                       '',
                   onCancel: widget.onCancelContext,
                 ),
@@ -4616,7 +4617,7 @@ Future<void> _showMessageActions(
     onHide: onHide,
     onSelect: onSelect,
   );
-  final body = _displayMessageBody(message).trim();
+  final body = messagePreviewText(_displayMessageBody(message)).trim();
   return showMessageActionOverlay(
     context,
     anchor: anchor,

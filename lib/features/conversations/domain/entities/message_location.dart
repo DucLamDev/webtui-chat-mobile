@@ -1,6 +1,8 @@
 // Vị trí chia sẻ (`metadata.location`). App dựng đường dẫn bản đồ từ toạ độ
 // trong metadata, không lấy từ `body` (máy chủ ghi đè body).
 
+import '../../../../l10n/app_strings.dart';
+
 const maxLocationLabelLength = 120;
 const maxLocationAccuracyMeters = 100000;
 
@@ -82,6 +84,28 @@ final class MessageLocation {
 
   /// `body` app gửi kèm (máy chủ ghi đè bằng đường dẫn của nó).
   String get sendBody => 'Vị trí: ${mapUri.toString().replaceAll('%2C', ',')}';
+}
+
+/// Đúng dạng chữ máy chủ ghi vào `body` của tin vị trí
+/// (`Vị trí: https://www.google.com/maps?q=<vĩ độ>,<kinh độ>`).
+final _serverLocationBody = RegExp(
+  r'^Vị trí: https://www\.google\.com/maps\?q=-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$',
+);
+
+/// Chữ một dòng của tin (danh sách hội thoại, đang trả lời, thread, tin ghim):
+/// tin vị trí thành "Vị trí" thay cho liên kết bản đồ dài. Nhận cả qua đúng
+/// dạng chữ máy chủ ghi vào `body`, vì nhiều nơi không có metadata (tin cuối
+/// trong danh sách hội thoại). Tin khác (kể cả nhãn dán: `body` đã là
+/// "[Nhãn dán] …") giữ nguyên [body].
+String messagePreviewText(
+  String body, {
+  Map<String, Object?> metadata = const {},
+}) {
+  if (MessageLocation.fromMetadata(metadata) != null ||
+      _serverLocationBody.hasMatch(body.trim())) {
+    return tr('Vị trí', 'Location');
+  }
+  return body;
 }
 
 String _coordinate(double value) {

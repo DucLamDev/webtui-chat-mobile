@@ -11,6 +11,7 @@ import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/collaboration_room.dart';
 import '../../domain/entities/conversation_summary.dart';
 import '../../domain/entities/inbox_channel_rules.dart';
+import '../../domain/entities/message_location.dart';
 import 'message_attachment_remote_data_source.dart';
 
 final class ConversationRemoteDataSource {
@@ -1400,7 +1401,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     preview:
         groupPreview ??
         (lastMessageBody.isNotEmpty
-            ? lastMessageBody
+            ? messagePreviewText(lastMessageBody)
             : stringField(map, const ['description', 'preview'])),
     avatarLabel: _avatarLabel(stringField(map, const ['name', 'title'])),
     avatarUrl: nullableStringField(map, const ['avatar_url', 'avatarUrl']),
@@ -1470,7 +1471,7 @@ ConversationSummary _directConversationFromMap(JsonMap map) {
       'username',
       'email',
     ], fallback: tr('Tin nhắn riêng', 'Direct message')),
-    preview: stringField(lastMessage, const ['body']),
+    preview: messagePreviewText(stringField(lastMessage, const ['body'])),
     avatarLabel: _avatarLabel(
       stringField(displaySource, const [
         'display_name',

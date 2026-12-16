@@ -2,6 +2,7 @@ import '../../../../l10n/app_strings.dart';
 import '../../domain/entities/channel_file.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/message_location.dart';
 
 final class ChannelDto {
   const ChannelDto({
@@ -168,7 +169,7 @@ final class DirectConversationDto {
           ? tr('Hội thoại riêng', 'Direct conversation')
           : title,
       preview: message?.body.trim().isNotEmpty == true
-          ? message!.body
+          ? messagePreviewText(message!.body)
           : tr('Chưa có tin nhắn', 'No messages yet'),
       avatarLabel: title.isEmpty
           ? tr('Hội thoại riêng', 'Direct conversation')

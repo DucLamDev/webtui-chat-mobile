@@ -206,28 +206,55 @@ Map<String, PresenceSummary> presenceSummaryByUser(
   };
 }
 
+/// Mốc hoạt động "không biết" cho bản ghi chỉ giữ Bận (xem
+/// [workspacePresenceSourceProvider]); [peerPresenceLabel] bỏ qua mốc trước năm
+/// 2000 nên không hiện "Hoạt động … trước".
+final _unknownHeartbeat = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
 /// Nguồn hiện diện chung của một workspace (một lượt `GET /presence` cho cả
 /// chấm xanh danh sách lẫn thanh trên phòng chat 1-1). Cập nhật: ngay khi có
 /// `PresenceChanged`, ngay khi [presenceRefreshTickProvider] tăng, và định kỳ
 /// [workspacePresenceRefreshInterval] làm dự phòng (máy chủ cũ chưa có sự
 /// kiện). Lỗi mạng thì giữ kết quả lần trước. Bộ hẹn giờ bị huỷ khi không còn
 /// màn nào nghe.
+///
+/// `GET /presence` chỉ có người còn bản ghi hiện diện ở workspace này; người
+/// lâu không mở workspace (máy chủ đã dọn bản ghi) vẫn có `PresenceChanged`
+/// khi đổi Bận. Bận nhận qua sự kiện của những người đó được giữ qua các lượt
+/// tải định kỳ (bản ghi ngoại tuyến, không mốc hoạt động), để Bận không nhảy
+/// về số liệu cũ của danh bạ / danh sách thành viên. Tải lại bắt buộc (quay
+/// lại từ nền, nối lại WebSocket) thì bỏ vì có thể đã lỡ sự kiện.
 final workspacePresenceSourceProvider = StreamProvider.autoDispose
     .family<Map<String, PresenceSummary>, String>((ref, workspaceId) {
       final repository = ref.watch(conversationRepositoryProvider);
       final controller = StreamController<Map<String, PresenceSummary>>();
       var current = <String, PresenceSummary>{};
+      final busyFromEvents = <String, UserBusyState>{};
       Timer? timer;
       var disposed = false;
       var generation = 0;
 
-      Future<void> load() async {
+      Future<void> load({bool forced = false}) async {
         timer?.cancel();
         final mine = ++generation;
+        if (forced) busyFromEvents.clear();
         final result = await repository.listPresence(workspaceId: workspaceId);
         if (disposed || mine != generation) return;
         if (result case Success<List<PresenceSummary>>(value: final list)) {
-          current = presenceSummaryByUser(list);
+          final next = presenceSummaryByUser(list);
+          for (final MapEntry(key: userId, value: busy)
+              in busyFromEvents.entries) {
+            next.putIfAbsent(
+              userId,
+              () => PresenceSummary(
+                userId: userId,
+                status: ConversationPresence.offline,
+                lastHeartbeatAt: _unknownHeartbeat,
+                busyState: busy,
+              ),
+            );
+          }
+          current = next;
           controller.add(Map.unmodifiable(current));
         }
         timer = Timer(
@@ -240,11 +267,13 @@ final workspacePresenceSourceProvider = StreamProvider.autoDispose
         if (disposed || change == null || change.workspaceId != workspaceId) {
           return;
         }
-        current = {...current, change.summary.userId: change.summary};
+        final summary = change.summary;
+        busyFromEvents[summary.userId] = summary.busyState;
+        current = {...current, summary.userId: summary};
         controller.add(Map.unmodifiable(current));
       });
       ref.listen<int>(presenceRefreshTickProvider, (_, _) {
-        if (!disposed) unawaited(load());
+        if (!disposed) unawaited(load(forced: true));
       });
       ref.onDispose(() {
         disposed = true;

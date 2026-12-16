@@ -942,7 +942,7 @@ final class ConversationHomeController
 /// Dòng phụ chat 1-1 từ tin realtime; `null` = giữ dòng cũ.
 String? _realtimePreview(ChatMessage message) {
   if (message.isSecret) return tr('Tin nhắn bí mật', 'Secret message');
-  if (message.body.trim().isNotEmpty) return message.body;
+  if (message.body.trim().isNotEmpty) return message.previewText;
   if (message.attachments.isNotEmpty) {
     return tr('Đã gửi tệp đính kèm', 'Sent an attachment');
   }

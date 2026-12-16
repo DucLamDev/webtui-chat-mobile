@@ -205,6 +205,60 @@ void main() {
     });
   });
 
+  group('chữ xem trước một dòng', () {
+    test('đúng dạng chữ máy chủ ghi cho tin vị trí thì thành "Vị trí"', () {
+      for (final body in [
+        'Vị trí: https://www.google.com/maps?q=21.0285,105.8048',
+        'Vị trí: https://www.google.com/maps?q=-33.8688,151.2093',
+        'Vị trí: https://www.google.com/maps?q=1,-2',
+        '  Vị trí: https://www.google.com/maps?q=10.5,20  ',
+      ]) {
+        expect(messagePreviewText(body), 'Vị trí', reason: body);
+      }
+      // Chữ app gửi kèm cũng cùng dạng.
+      const location = MessageLocation(latitude: 21.0285, longitude: 105.8048);
+      expect(messagePreviewText(location.sendBody), 'Vị trí');
+    });
+
+    test('chữ người dùng gõ có liên kết bản đồ thì giữ nguyên', () {
+      for (final body in [
+        'Gặp ở đây nhé https://www.google.com/maps?q=21.0285,105.8048',
+        'Vị trí: https://www.google.com/maps?q=21.0285,105.8048 cổng sau',
+        'Vị trí: https://evil.example/maps?q=21.0285,105.8048',
+        '[Nhãn dán] Mèo Cam cảm ơn',
+        'Xin chào',
+      ]) {
+        expect(messagePreviewText(body), body, reason: body);
+      }
+    });
+
+    test('có metadata.location hợp lệ thì "Vị trí" dù body khác', () {
+      expect(
+        messagePreviewText(
+          'x',
+          metadata: const {
+            'location': {'lat': 21.0285, 'lng': 105.8048},
+          },
+        ),
+        'Vị trí',
+      );
+      expect(
+        _message(const {
+          'location': {'lat': 21.0285, 'lng': 105.8048},
+        }).previewText,
+        'Vị trí',
+      );
+      // Tin đã xoá: giữ body (nơi gọi tự hiện "đã thu hồi").
+      expect(
+        _message(const {
+          'location': {'lat': 21.0285, 'lng': 105.8048},
+        }, deletedAt: DateTime(2026, 12, 16)).previewText,
+        'x',
+      );
+      expect(_message(const {}).previewText, 'x');
+    });
+  });
+
   group('chính sách hiển thị / lỗi', () {
     test('thiếu cờ, kênh mã hoá hoặc tin bí mật thì ẩn', () {
       expect(stickerLocationAvailable(serverFlag: true), isTrue);

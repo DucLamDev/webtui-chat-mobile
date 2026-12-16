@@ -134,6 +134,11 @@ final class ChatMessage {
   MessageLocation? get location =>
       isDeleted ? null : MessageLocation.fromMetadata(metadata);
 
+  /// Chữ một dòng (đang trả lời, thread, tin ghim, danh sách hội thoại): tin
+  /// vị trí thành "Vị trí" thay cho liên kết bản đồ dài; tin khác giữ `body`.
+  String get previewText =>
+      isDeleted ? body : messagePreviewText(body, metadata: metadata);
+
   /// Tin nhãn dán / vị trí: máy chủ không cho sửa chữ (PATCH trả 400).
   bool get hasStickerOrLocation =>
       metadata['sticker'] is Map || metadata['location'] is Map;

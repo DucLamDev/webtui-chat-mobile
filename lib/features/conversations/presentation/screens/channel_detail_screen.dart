@@ -748,7 +748,7 @@ class _PinnedTab extends StatelessWidget {
         for (final message in messages)
           WebTuiConversationListItem(
             title: 'Tin ghim',
-            preview: message.body,
+            preview: message.previewText,
             timeLabel: _timeLabel(message.createdAt),
             avatarLabel: 'Tin ghim',
           ),

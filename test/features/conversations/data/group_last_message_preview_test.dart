@@ -199,6 +199,33 @@ void main() {
       );
     });
 
+    test('tin cuối là vị trí: "Vị trí" thay cho liên kết bản đồ dài', () async {
+      const body = 'Vị trí: https://www.google.com/maps?q=21.0285,105.8048';
+      expect(
+        await previewOf(
+          channel(
+            lastMessage: {
+              'kind': 'text',
+              'body': body,
+              'sender_id': 'u-2',
+              'sender_name': 'Minh',
+            },
+          ),
+        ),
+        'Minh: Vị trí',
+      );
+      expect(
+        await previewOf(
+          channel(lastMessage: {'kind': 'text', 'body': body}, type: 'direct'),
+        ),
+        'Vị trí',
+      );
+      expect(
+        groupLastMessagePreview(kind: 'text', body: body, isMine: true),
+        'Bạn: Vị trí',
+      );
+    });
+
     test('máy chủ cũ không có last_message: giữ mô tả nhóm', () async {
       expect(await previewOf(channel()), 'Mô tả nhóm');
     });
