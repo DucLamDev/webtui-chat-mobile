@@ -8,8 +8,9 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
 - Thông tin nhóm: đổi tên nhóm (1–100 ký tự) và công tắc "Chỉ trưởng nhóm, phó nhóm được nhắn". Cạnh tên thành viên có
   nhãn "Trưởng nhóm" / "Phó nhóm". Bấm vào thành viên: đặt / bỏ phó nhóm, mời ra khỏi nhóm (hỏi lại trước). Mục nào hiện
   ra theo quyền máy chủ trả về; máy chủ kiểm lại ở mỗi lần làm.
-- Nhóm bật "chỉ trưởng nhóm, phó nhóm được nhắn": thành viên khác thấy dòng báo thay cho ô soạn tin, không gọi cả nhóm,
-  mở phòng thoại hay tạo lịch họp được. Tin đang chờ gửi bị máy chủ từ chối vì chế độ này thì dừng, không tự gửi lại.
+- Nhóm bật "chỉ trưởng nhóm, phó nhóm được nhắn": thành viên khác thấy dòng báo thay cho ô soạn tin (đổi qua lại mờ
+  dần, chữ đang gõ còn nguyên), không gọi cả nhóm, mở phòng thoại hay tạo lịch họp được. Tin đang chờ gửi bị máy chủ từ
+  chối vì chế độ này thì dừng, không tự gửi lại.
 - Bị mời ra khỏi nhóm: app báo "Bạn đã được mời ra khỏi nhóm …", đóng phòng chat đang mở và bỏ nhóm khỏi danh sách.
 - Danh bạ có thêm tab "Cuộc gọi": cuộc gọi đi, đến, nhỡ, từ chối, cả cuộc gọi nhóm; lọc "Gọi nhỡ", tìm theo tên, tải thêm
   cuộc gọi cũ. Gọi nhỡ hiện màu đỏ. Cuộc gọi 1-1 có nút gọi lại thoại / video (không có với cuộc gọi nhóm hay tài khoản

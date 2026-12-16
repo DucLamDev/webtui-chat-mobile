@@ -508,8 +508,39 @@ void main() {
         draftController: draft,
         directChat: false,
       );
+      await tester.pumpAndSettle();
       expect(find.byType(PostingRestrictedBar), findsNothing);
       expect(find.text('Bản nháp dở'), findsOneWidget);
+    });
+
+    testWidgets('chế độ bật khi đang mở nhóm: ô soạn mờ đi rồi mới tới thanh '
+        'báo', (tester) async {
+      final draft = TextEditingController(text: 'Đang gõ dở');
+      addTearDown(draft.dispose);
+      final messages = [
+        harnessText('m1', 'Chào', mine: false, at: harnessTime(9, 0)),
+      ];
+      await pumpChatRoom(
+        tester,
+        messages: messages,
+        draftController: draft,
+        directChat: false,
+      );
+      expect(find.byType(TextField), findsOneWidget);
+
+      // pumpChatRoom chạy tiếp 300 ms: ô soạn đã mờ hẳn, thanh báo đang hiện.
+      await pumpChatRoom(
+        tester,
+        messages: messages,
+        draftController: draft,
+        directChat: false,
+        postingRestricted: true,
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(PostingRestrictedBar), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byType(PostingRestrictedBar), findsOneWidget);
+      expect(draft.text, 'Đang gõ dở');
     });
 
     testWidgets('bảng thao tác tin không còn Trả lời / Sửa', (tester) async {

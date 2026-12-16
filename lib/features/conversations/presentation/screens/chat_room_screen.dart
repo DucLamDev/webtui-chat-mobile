@@ -2811,50 +2811,62 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
               failed: link.failed,
               onDismiss: () => widget.onDismissLinkPreview?.call(),
             ),
-          if (!widget.noticeBot &&
-              !widget.interactionBlocked &&
-              !widget.postingRestricted &&
-              widget.state.canSend)
-            SecretMessageComposer(
-              key: ValueKey(widget.state.scope.channelId),
-              workspaceId: widget.workspaceId,
-              channelId: widget.state.scope.channelId,
-              onSent: widget.onRetry,
-            ),
           if (widget.noticeBot)
             const NoticeBotReadOnlyBar()
-          else if (widget.postingRestricted)
-            const PostingRestrictedBar()
-          else if (widget.interactionBlocked)
-            _BlockedConversationComposer(
-              onManage: widget.onManageBlockedConversation,
-            )
           else
-            _Composer(
-              controller: widget.draftController,
-              focusNode: widget.draftFocusNode,
-              sending: widget.state.isSending,
-              canSend: widget.state.canSend,
-              isRecordingVoice: widget.state.isRecordingVoice,
-              voiceRecordingStartedAt: widget.state.voiceRecordingStartedAt,
-              attachments: widget.state.pendingAttachments,
-              replyToMessage: widget.state.replyToMessage,
-              editingMessage: widget.state.editingMessage,
-              onChanged: widget.onDraftChanged,
-              onPickAttachment: widget.onPickAttachment,
-              onScanQrCode: widget.onScanQrCode,
-              onStartVoiceRecording: widget.onStartVoiceRecording,
-              onStopVoiceRecording: widget.onStopVoiceRecording,
-              onCancelVoiceRecording: widget.onCancelVoiceRecording,
-              onRetryAttachment: widget.onRetryAttachment,
-              onRemoveAttachment: widget.onRemoveAttachment,
-              onSend: widget.onSend,
-              onSchedule: widget.onSchedule,
-              onCreatePoll: widget.onCreatePoll,
-              allowPolls: widget.allowPolls,
-              onCancelContext: widget.onCancelComposerContext,
+            // Nhóm đổi chế độ nhắn khi đang mở: ô soạn và thanh báo thay chỗ
+            // nhau mờ dần, không giật.
+            WebTuiFadeSwap<bool>(
+              key: ValueKey('composer-swap-${widget.state.scope.channelId}'),
+              value: widget.postingRestricted,
+              builder: (context, restricted) =>
+                  restricted ? const PostingRestrictedBar() : _buildComposer(),
             ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildComposer() {
+    if (widget.interactionBlocked) {
+      return _BlockedConversationComposer(
+        onManage: widget.onManageBlockedConversation,
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.state.canSend)
+          SecretMessageComposer(
+            key: ValueKey(widget.state.scope.channelId),
+            workspaceId: widget.workspaceId,
+            channelId: widget.state.scope.channelId,
+            onSent: widget.onRetry,
+          ),
+        _Composer(
+          controller: widget.draftController,
+          focusNode: widget.draftFocusNode,
+          sending: widget.state.isSending,
+          canSend: widget.state.canSend,
+          isRecordingVoice: widget.state.isRecordingVoice,
+          voiceRecordingStartedAt: widget.state.voiceRecordingStartedAt,
+          attachments: widget.state.pendingAttachments,
+          replyToMessage: widget.state.replyToMessage,
+          editingMessage: widget.state.editingMessage,
+          onChanged: widget.onDraftChanged,
+          onPickAttachment: widget.onPickAttachment,
+          onScanQrCode: widget.onScanQrCode,
+          onStartVoiceRecording: widget.onStartVoiceRecording,
+          onStopVoiceRecording: widget.onStopVoiceRecording,
+          onCancelVoiceRecording: widget.onCancelVoiceRecording,
+          onRetryAttachment: widget.onRetryAttachment,
+          onRemoveAttachment: widget.onRemoveAttachment,
+          onSend: widget.onSend,
+          onSchedule: widget.onSchedule,
+          onCreatePoll: widget.onCreatePoll,
+          allowPolls: widget.allowPolls,
+          onCancelContext: widget.onCancelComposerContext,
+        ),
       ],
     );
   }
