@@ -134,21 +134,21 @@ final class ShareViewController: UIViewController {
     from provider: NSItemProvider, type: UTType, to batch: ShareInbox.Batch
   ) async {
     let loaded = await provider.load(type)
-    let data: Data?
+    let encoded: Data?
     var name = "image.jpg"
     switch loaded {
     case let image as UIImage:
-      data = image.jpegData(compressionQuality: 0.9)
+      encoded = image.jpegData(compressionQuality: 0.9)
     case let url as URL:
       _ = SharedFileCopier.store(url, type: type, kind: .image, in: batch)
       return
     case let raw as Data:
-      data = raw
+      encoded = raw
       name = "image.\(type.preferredFilenameExtension ?? "jpg")"
     default:
-      data = nil
+      encoded = nil
     }
-    guard let data, let slot = try? batch.reserveFile(named: name) else { return }
+    guard let data = encoded, let slot = try? batch.reserveFile(named: name) else { return }
     guard (try? data.write(to: slot.url)) != nil else { return }
     batch.add(file: slot.relativePath, kind: .image, mimeType: SharedFileCopier.mimeType(of: slot.url))
   }

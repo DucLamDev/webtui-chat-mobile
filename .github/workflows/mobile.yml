@@ -133,18 +133,27 @@ jobs:
       - name: Build the unsigned iOS app with the share extension
         run: |
           set -euo pipefail
-          flutter build ios --release --no-codesign -t lib/main_prod.dart \
-            --build-name 1.0.0 --build-number 1
+          # Lỗi hiện thẳng trên trang PR (annotation), không phải mở cả nhật ký dựng mới biết.
+          fail() { echo "::error::$1"; exit 1; }
+          BUILD_LOG="$RUNNER_TEMP/ios-build.log"
+          if ! flutter build ios --release --no-codesign -t lib/main_prod.dart \
+            --build-name 1.0.0 --build-number 1 2>&1 | tee "$BUILD_LOG"; then
+            grep -E '([Ee]rror|ERROR):? ' "$BUILD_LOG" | sort -u | head -9 \
+              | sed -e 's/%/%25/g' -e 's/^[[:space:]]*/::error::/' || true
+            exit 1
+          fi
           APP=build/ios/iphoneos/Runner.app
           EXTENSION="$APP/PlugIns/ShareExtension.appex"
-          test -x "$EXTENSION/ShareExtension"
-          test -f "$EXTENSION/PrivacyInfo.xcprivacy"
+          test -x "$EXTENSION/ShareExtension" || fail "The app has no ShareExtension.appex"
+          test -f "$EXTENSION/PrivacyInfo.xcprivacy" || fail "The extension has no privacy manifest"
           plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
-          test "$(plist "$EXTENSION" CFBundleIdentifier)" = "$(plist "$APP" CFBundleIdentifier).ShareExtension"
+          same() { test "$2" = "$3" || fail "$1: extension has '$2', expected '$3'"; }
+          same "Bundle id" "$(plist "$EXTENSION" CFBundleIdentifier)" "$(plist "$APP" CFBundleIdentifier).ShareExtension"
           # Apple từ chối bản có số phiên bản của phần mở rộng lệch với app.
-          test "$(plist "$EXTENSION" CFBundleShortVersionString)" = "$(plist "$APP" CFBundleShortVersionString)"
-          test "$(plist "$EXTENSION" CFBundleVersion)" = "$(plist "$APP" CFBundleVersion)"
-          plist "$APP" CFBundleURLTypes | grep -F "ShareMedia-$(plist "$APP" CFBundleIdentifier)"
+          same "Version" "$(plist "$EXTENSION" CFBundleShortVersionString)" "$(plist "$APP" CFBundleShortVersionString)"
+          same "Build number" "$(plist "$EXTENSION" CFBundleVersion)" "$(plist "$APP" CFBundleVersion)"
+          plist "$APP" CFBundleURLTypes | grep -F "ShareMedia-$(plist "$APP" CFBundleIdentifier)" \
+            || fail "The app does not register the ShareMedia URL scheme"
 
   android-release:
     if: startsWith(github.ref, 'refs/tags/mobile-v')
