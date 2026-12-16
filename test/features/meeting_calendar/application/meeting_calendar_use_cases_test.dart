@@ -406,17 +406,20 @@ void main() {
       expect(repository.calls, containsAllInOrder(['guestOn', 'guestOff']));
     });
 
-    test('nhóm chọn được: chỉ nhóm đang là thành viên, bỏ bot', () async {
-      final conversations = FakeMeetingConversations();
-      final groups = await LoadMeetingPeopleUseCase(
-        conversations,
-      ).groups(workspaceId: 'ws');
-      expect(groups.valueOrNull!.map((g) => g.channelId), ['c-a', 'c-b']);
-      final members = await LoadMeetingPeopleUseCase(
-        conversations,
-      ).groupMembers(workspaceId: 'ws', channelId: 'c-a');
-      expect(members.valueOrNull!.map((p) => p.userId), ['u1']);
-    });
+    test(
+      'nhóm chọn được: chỉ nhóm đang là thành viên, bỏ bot, bỏ nhóm mình không được nhắn',
+      () async {
+        final conversations = FakeMeetingConversations();
+        final groups = await LoadMeetingPeopleUseCase(
+          conversations,
+        ).groups(workspaceId: 'ws');
+        expect(groups.valueOrNull!.map((g) => g.channelId), ['c-a', 'c-b']);
+        final members = await LoadMeetingPeopleUseCase(
+          conversations,
+        ).groupMembers(workspaceId: 'ws', channelId: 'c-a');
+        expect(members.valueOrNull!.map((p) => p.userId), ['u1']);
+      },
+    );
   });
 
   test('nhóm đang có link công khai khác: báo dễ hiểu', () {

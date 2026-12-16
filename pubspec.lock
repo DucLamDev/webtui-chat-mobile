@@ -1135,7 +1135,7 @@ packages:
       path: "third_party/receive_sharing_intent"
       relative: true
     source: path
-    version: "1.8.1+webtui.1"
+    version: "1.8.1+webtui.2"
   record:
     dependency: "direct main"
     description:

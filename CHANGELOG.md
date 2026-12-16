@@ -6,17 +6,71 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
 ## 1.91.0 · 16/12/2026
 ### Vuốt để trả lời, nhãn dán, gửi vị trí và trạng thái "Bận"
 - Vuốt một tin sang trái để trả lời ngay tin đó (rung nhẹ khi kéo đủ xa). Không áp dụng khi đang chọn nhiều tin, tin đã
-  xoá hoặc khung chat không gửi được.
+  xoá, khung chat không gửi được hoặc nhóm chỉ cho trưởng nhóm, phó nhóm nhắn.
 - Nhãn dán: nút nhãn dán cạnh nút biểu cảm trong ô soạn tin, bộ "Mèo Cam" 16 hình, chạm là gửi. Tin nhãn dán hiện thành
   hình lớn.
 - Gửi vị trí: mục "Vị trí" trong ô soạn tin hỏi quyền vị trí lúc bấm, lấy vị trí hiện tại và chỉ gửi khi bấm "Gửi vị
-  trí này". Thẻ vị trí có nút mở bản đồ. App không lấy vị trí khi chạy nền.
+  trí này". Thẻ vị trí có nút mở bản đồ. App không lấy vị trí khi chạy nền. Danh sách hội thoại, dòng "Đang trả lời",
+  thread và tin ghim ghi gọn "Vị trí" thay cho đường dẫn bản đồ dài.
 - Trạng thái Bận: Hồ sơ → Trạng thái, chọn Bận 30 phút / 1 giờ / hết hôm nay / tới khi tắt, kèm ghi chú (tối đa 80 ký
-  tự). Người khác thấy chấm đỏ "Bận" ở đầu chat, danh bạ, chi tiết nhóm; tới giờ thì tự hết.
+  tự). Người khác thấy chấm đỏ "Bận" ở đầu chat, danh bạ, chi tiết nhóm; tới giờ thì tự hết. Ở danh sách thành viên
+  nhóm, người đang Bận có nhãn "Bận" cạnh tên, nhãn "Trưởng nhóm" / "Phó nhóm" chuyển xuống dòng dưới cùng ghi chú. Bận
+  của người lâu không mở tổ chức này không còn tự mất sau nửa phút.
 - Các tính năng này chỉ hiện khi máy chủ hỗ trợ; chat mã hoá đầu cuối không có nhãn dán và vị trí. Mất mạng hoặc chưa
   chắc đã gửi được thì app báo rõ, không tự gửi lại.
 - Quyền mới: vị trí khi đang dùng app (Android: vị trí gần đúng và chính xác; iPhone: "Khi dùng app"). Trước khi phát
   hành cần cập nhật khai báo Data safety (Google Play) và nhãn quyền riêng tư (App Store).
+
+## 1.90.0 · 16/12/2026
+### Quản lý nhóm trong app và danh sách cuộc gọi (cả gọi nhỡ)
+- Thông tin nhóm: đổi tên nhóm (1–100 ký tự) và công tắc "Chỉ trưởng nhóm, phó nhóm được nhắn". Cạnh tên thành viên có
+  nhãn "Trưởng nhóm" / "Phó nhóm". Bấm vào thành viên: đặt / bỏ phó nhóm, mời ra khỏi nhóm (hỏi lại trước). Mục nào hiện
+  ra theo quyền máy chủ trả về; máy chủ kiểm lại ở mỗi lần làm.
+- Nhóm bật "chỉ trưởng nhóm, phó nhóm được nhắn": thành viên khác thấy dòng báo thay cho ô soạn tin (đổi qua lại mờ
+  dần, chữ đang gõ còn nguyên), không gọi cả nhóm, mở phòng thoại hay tạo lịch họp được. Tin đang chờ gửi bị máy chủ từ
+  chối vì chế độ này thì dừng, không tự gửi lại.
+- Bị mời ra khỏi nhóm: app báo "Bạn đã được mời ra khỏi nhóm …", đóng phòng chat đang mở và bỏ nhóm khỏi danh sách.
+- Danh bạ có thêm tab "Cuộc gọi": cuộc gọi đi, đến, nhỡ, từ chối, cả cuộc gọi nhóm; lọc "Gọi nhỡ", tìm theo tên, tải thêm
+  cuộc gọi cũ. Gọi nhỡ hiện màu đỏ. Cuộc gọi 1-1 có nút gọi lại thoại / video (không có với cuộc gọi nhóm hay tài khoản
+  đã xoá).
+- Các phần này chỉ hiện khi máy chủ đã có quản lý nhóm và lịch sử cuộc gọi (máy chủ bản 1.84.0 và 1.85.0).
+
+## 1.89.0 · 16/12/2026
+### iPhone: gửi ảnh, tệp, liên kết từ app khác vào chat
+- Bảng Chia sẻ của iPhone có mục "WebTUI Chat" (Android đã có từ trước)
+  Đang xem ảnh, video, tệp hay trang web ở app khác, bấm Chia sẻ rồi chọn WebTUI Chat: app mở ra để chọn cuộc trò chuyện
+  và gửi. Mỗi lần nhận tối đa 20 mục; có mục không đọc được thì báo rõ trước khi chuyển sang app. Ảnh HEIC của iPhone
+  được đổi sang JPEG (cạnh dài tối đa 4096 điểm ảnh) để máy nào cũng xem được. iPhone không cho tự mở app thì nội dung
+  được giữ sẵn trong 24 giờ: mở WebTUI Chat là chọn nơi gửi được ngay.
+- Đang ở màn đăng nhập mà chia sẻ vào app: đăng nhập xong là hiện bảng chọn nơi gửi
+  iPhone: kể cả khi app bị tắt giữa chừng (trong 24 giờ). Android: khi app chưa bị tắt; trước đây nội dung mất mà không
+  báo gì. Android mở một liên kết của app thì liên kết đó không còn bị coi là nội dung cần chia sẻ.
+- Mục này chỉ có trong bản phát hành sau khi làm xong phần chuẩn bị bên Apple
+  Các bước ở `docs/ios-testflight-release.md` mục 1.5. Chưa làm thì bản TestFlight / App Store vẫn dựng và chạy như cũ.
+- Yêu cầu gộp đụng mã iPhone được dựng thử trên máy macOS
+  Lỗi biên dịch lộ ra ngay lúc kiểm, không phải đợi tới lúc gắn thẻ phát hành.
+
+## 1.88.0 · 16/12/2026
+### App theo kịp web: xem ai đã xem tin, ghim / ẩn đồng bộ mọi máy, danh sách hẹn giờ và lời nhắc
+- Nhấn giữ một tin mình đã gửi → "Ai đã xem": danh sách người đã xem, đã nhận và chưa nhận. Không có với tin đang gửi,
+  gửi lỗi, đã thu hồi hay tin bí mật. Máy chủ chưa có tính năng này thì app báo rõ.
+- Ghim, ẩn và xoá hội thoại nay lưu trên máy chủ nên giống nhau trên mọi máy (app, web) của bạn. Lần đầu mở bản này,
+  ghim / ẩn cũ chỉ lưu trên máy được đẩy lên máy chủ (không đè ghim đã có trên máy chủ). Hội thoại đã ẩn hiện lại khi
+  có tin mới. Tối đa 5 hội thoại ghim. Mất mạng thì app báo chưa lưu được và trả về như cũ. Máy chủ cũ chưa có tính
+  năng này thì ghim / ẩn vẫn lưu trên máy như trước.
+- Hẹn giờ gửi có thêm "Chọn ngày giờ…" (sau hiện tại ít nhất 1 phút, tối đa 365 ngày tới); hẹn xong có nút "Xem".
+- Màn mới "Hẹn giờ & nhắc" (Công việc → Hẹn giờ & nhắc): tin hẹn giờ đang chờ hoặc gửi lỗi và các lời nhắc, ghi rõ
+  "Hẹn lúc" / "Nhắc lúc" và nơi gửi; huỷ tin hẹn giờ, xoá lời nhắc (hỏi lại trước khi làm). Tin trong chat mã hoá đầu
+  cuối chỉ hiện "Tin mã hoá".
+
+## 1.87.0 · 16/12/2026
+### Họp trong app: xem được màn hình người khác đang chia sẻ
+- Có người chia sẻ màn hình trong cuộc họp (thường từ máy tính) thì app hiện màn hình đó ở khung lớn phía trên
+  Hình vừa khung, không cắt mép; người tham gia thu nhỏ thành một dải bên dưới. Chụm hai ngón để phóng to, chạm hai lần để
+  về cỡ gốc. Chưa có hình thì hiện "Đang tải màn hình của …".
+- Nút xem toàn màn hình, xoay ngang để đọc chữ nhỏ dễ hơn
+  Người kia dừng chia sẻ hoặc rời họp thì app tự thoát toàn màn hình và quay về lưới người tham gia như cũ.
+- Nhiều người cùng chia sẻ: app hiện màn hình của người mới chia sẻ nhất, có hàng chọn để chuyển sang xem người khác.
 
 ## 1.85.1 · 14/12/2026
 ### Sửa lỗi

@@ -1049,6 +1049,7 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
     final result = await _outboxDispatcher.drainChannel(
       workspaceId: state.scope.workspaceId,
       channelId: state.scope.channelId,
+      retryRejected: !auto,
     );
     if (!mounted || auto) return;
     final failure =

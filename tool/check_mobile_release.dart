@@ -72,8 +72,8 @@ void main() {
       ],
       exactOccurrences: const {
         'uses: r0adkll/upload-google-play@': 1,
-        'flutter pub get': 5,
-        'flutter pub get --enforce-lockfile': 5,
+        'flutter pub get': 6,
+        'flutter pub get --enforce-lockfile': 6,
         'cache: gradle': 3,
       },
       mustNotContain: const [

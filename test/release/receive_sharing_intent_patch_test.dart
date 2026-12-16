@@ -17,7 +17,7 @@ void main() {
     expect(pubspec, contains('path: third_party/receive_sharing_intent'));
     expect(pubspec, isNot(contains('receive_sharing_intent: 1.8.1')));
     expect(lock, contains('path: "third_party/receive_sharing_intent"'));
-    expect(plugin, contains('version: 1.8.1+webtui.1'));
+    expect(plugin, contains('version: 1.8.1+webtui.2'));
     expect(File('$_pluginDir/WEBTUI_PATCH.md').existsSync(), isTrue);
     expect(File('$_pluginDir/LICENSE').existsSync(), isTrue);
   });
@@ -96,6 +96,37 @@ void main() {
       );
     },
   );
+
+  test(
+    'Android giữ nội dung tới khi Dart nghe, không nhận liên kết mở app',
+    () {
+      final plugin = source('$_kotlinDir/ReceiveSharingIntentPlugin.kt');
+
+      expect(plugin, contains('waiting.put(media.get(index))'));
+      // Liên kết quay về sau khi đăng nhập là ACTION_VIEW: coi là nội dung chia
+      // sẻ thì sau khi đăng nhập app sẽ mời gửi chính liên kết đó vào chat.
+      expect(plugin, isNot(contains('Intent.ACTION_VIEW')));
+    },
+  );
+
+  test('iPhone chỉ xoá khỏi App Group khi màn hình đã nhận', () {
+    const classes = '$_pluginDir/ios/Classes';
+    final plugin = source('$classes/SwiftReceiveSharingIntentPlugin.swift');
+    final inbox = source('$classes/ShareInbox.swift');
+
+    expect(inbox, contains('manager.copyItem(at: source, to: copy)'));
+    expect(inbox, isNot(contains('manager.moveItem')));
+    expect('remove(shareIds:'.allMatches(plugin), hasLength(1));
+    expect(
+      plugin.indexOf('remove(shareIds:'),
+      greaterThan(plugin.indexOf('case "reset":')),
+    );
+    expect(plugin, contains('arguments?["shareIds"] as? [String]'));
+    expect(
+      source('$_pluginDir/lib/src/receive_sharing_intent_mobile.dart'),
+      contains("invokeMethod('reset', {'shareIds': shareIds})"),
+    );
+  });
 
   test('phòng chat kiểm tệp chia sẻ trước khi đính kèm', () {
     final chatRoom = source(

@@ -115,38 +115,47 @@ void main() {
       expect(replied, isEmpty);
     });
 
-    testWidgets('tin đã xoá, bị chặn khung chat, bot chỉ đọc thì không vuốt', (
-      tester,
-    ) async {
-      final replied = <String>[];
-      final deleted = harnessText(
-        'm1',
-        'Đã xoá',
-        mine: false,
-        at: at,
-      ).copyWith(deletedAt: at);
-      await pumpChatRoom(
-        tester,
-        messages: [deleted],
-        onReply: (m) => replied.add(m.id),
-      );
-      expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
-      await pumpChatRoom(
-        tester,
-        messages: [harnessText('m2', 'Chào', mine: false, at: at)],
-        interactionBlocked: true,
-        onReply: (m) => replied.add(m.id),
-      );
-      expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
-      await pumpChatRoom(
-        tester,
-        messages: [harnessText('m3', 'Chào', mine: false, at: at)],
-        noticeBot: true,
-        onReply: (m) => replied.add(m.id),
-      );
-      expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
-      expect(replied, isEmpty);
-    });
+    testWidgets(
+      'tin đã xoá, bị chặn khung chat, bot chỉ đọc, nhóm chỉ quản trị được nhắn thì không vuốt',
+      (tester) async {
+        final replied = <String>[];
+        final deleted = harnessText(
+          'm1',
+          'Đã xoá',
+          mine: false,
+          at: at,
+        ).copyWith(deletedAt: at);
+        await pumpChatRoom(
+          tester,
+          messages: [deleted],
+          onReply: (m) => replied.add(m.id),
+        );
+        expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
+        await pumpChatRoom(
+          tester,
+          messages: [harnessText('m2', 'Chào', mine: false, at: at)],
+          interactionBlocked: true,
+          onReply: (m) => replied.add(m.id),
+        );
+        expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
+        await pumpChatRoom(
+          tester,
+          messages: [harnessText('m3', 'Chào', mine: false, at: at)],
+          noticeBot: true,
+          onReply: (m) => replied.add(m.id),
+        );
+        expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
+        // Nhóm chỉ quản trị được nhắn (thành viên thường): không trả lời được.
+        await pumpChatRoom(
+          tester,
+          messages: [harnessText('m4', 'Chào', mine: false, at: at)],
+          postingRestricted: true,
+          onReply: (m) => replied.add(m.id),
+        );
+        expect(find.byKey(const Key('swipe_to_reply')), findsNothing);
+        expect(replied, isEmpty);
+      },
+    );
 
     testWidgets('tin hệ thống không vuốt được', (tester) async {
       final replied = <String>[];

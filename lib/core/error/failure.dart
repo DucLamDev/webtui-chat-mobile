@@ -1,3 +1,16 @@
+import '../../l10n/app_strings.dart';
+
+/// Mã lỗi máy chủ trả khi nhóm chỉ cho trưởng / phó nhóm nhắn mà người gọi
+/// không có vai trò đó (gửi tin, đính tệp, họp, phòng thoại, gọi nhóm...).
+const channelPostingRestrictedCode = 'CHANNEL_POSTING_RESTRICTED';
+
+/// Câu báo cho [channelPostingRestrictedCode], dùng chung mọi màn (kể cả khi
+/// app đang chạy tiếng Anh mà máy chủ trả câu tiếng Việt).
+String get channelPostingRestrictedMessage => tr(
+  'Chỉ trưởng nhóm, phó nhóm được nhắn trong nhóm này.',
+  'Only the group owner and admins can post in this group.',
+);
+
 enum FailureKind {
   network,
   timeout,

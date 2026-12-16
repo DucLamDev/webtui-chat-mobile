@@ -238,6 +238,9 @@ final class SelfHostedServerDiscovery {
         stickers: capabilities['stickers'] == true,
         locations: capabilities['locations'] == true,
         userStatus: capabilities['user_status'] == true,
+        // Quản lý nhóm (vai trò, chế độ nhắn) và danh sách cuộc gọi; thiếu = tắt.
+        groupManagement: capabilities['group_management'] == true,
+        callHistory: capabilities['call_history'] == true,
       ),
       logoUrl: logoUrl,
       adminBaseUri: _sameOriginPageUriOrNull(
@@ -491,6 +494,8 @@ final class SelfHostedCapabilities {
     this.stickers = false,
     this.locations = false,
     this.userStatus = false,
+    this.groupManagement = false,
+    this.callHistory = false,
   });
 
   final bool chat;
@@ -571,6 +576,12 @@ final class SelfHostedCapabilities {
   /// Máy chủ có trạng thái Bận (`/users/me/status`, trường `busy` ở hiện diện).
   final bool userStatus;
 
+  /// Máy chủ có vai trò trong nhóm (trưởng / phó nhóm) và chế độ chỉ quản trị được nhắn.
+  final bool groupManagement;
+
+  /// Máy chủ có API danh sách cuộc gọi.
+  final bool callHistory;
+
   Map<String, bool> toJson() {
     return {
       'self_hosted': true,
@@ -608,6 +619,8 @@ final class SelfHostedCapabilities {
       'stickers': stickers,
       'locations': locations,
       'user_status': userStatus,
+      'group_management': groupManagement,
+      'call_history': callHistory,
     };
   }
 }

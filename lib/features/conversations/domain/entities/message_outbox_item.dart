@@ -76,6 +76,7 @@ final class MessageOutboxItem {
     this.status = MessageOutboxStatus.queued,
     this.attemptCount = 0,
     this.lastError,
+    this.postingRestricted = false,
   });
 
   final String id;
@@ -102,6 +103,11 @@ final class MessageOutboxItem {
   final MessageOutboxStatus status;
   final int attemptCount;
   final String? lastError;
+
+  /// Máy chủ từ chối vì nhóm chỉ cho trưởng / phó nhóm nhắn
+  /// (`CHANNEL_POSTING_RESTRICTED`): lỗi vĩnh viễn cho tới khi người dùng tự
+  /// bấm gửi lại, bộ gửi tự động không thử lại.
+  final bool postingRestricted;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -115,6 +121,7 @@ final class MessageOutboxItem {
     MessageOutboxStatus? status,
     int? attemptCount,
     String? lastError,
+    bool? postingRestricted,
     DateTime? updatedAt,
   }) {
     return MessageOutboxItem(
@@ -134,6 +141,7 @@ final class MessageOutboxItem {
       status: status ?? this.status,
       attemptCount: attemptCount ?? this.attemptCount,
       lastError: lastError ?? this.lastError,
+      postingRestricted: postingRestricted ?? this.postingRestricted,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

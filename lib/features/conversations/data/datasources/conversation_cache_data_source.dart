@@ -4,6 +4,7 @@ import '../../../../core/database/app_database.dart';
 import '../../../../core/security/instance_scope.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/group_role.dart';
 import '../../domain/entities/inbox_channel_rules.dart';
 
 final class ConversationCacheDataSource {
@@ -377,6 +378,14 @@ Map<String, Object?> _conversationToJson(ConversationSummary item) {
     'e2ee': item.e2ee,
     'slug': item.slug,
     'lastMessageAt': item.lastMessageAt?.toUtc().toIso8601String(),
+    'myRole': item.myRole.name,
+    'postingMode': item.postingMode.name,
+    'canPost': item.canPost,
+    'canManageGroup': item.canManageGroup,
+    'canAssignAdmins': item.canAssignAdmins,
+    'pinnedAt': item.pinnedAt?.toUtc().toIso8601String(),
+    'hiddenAt': item.hiddenAt?.toUtc().toIso8601String(),
+    'clearedAt': item.clearedAt?.toUtc().toIso8601String(),
   };
 }
 
@@ -404,7 +413,7 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
       _int(json['unreadCount']),
       privateSessionMode: _bool(json['privateSessionMode']),
     ),
-    favorite: _bool(json['favorite']),
+    favorite: _bool(json['favorite']) || _dateTime(json['pinnedAt']) != null,
     muted: _bool(json['muted']),
     memberCount: _int(json['memberCount']),
     participantIds: _stringList(json['participantIds']),
@@ -427,6 +436,15 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
     e2ee: _bool(json['e2ee']),
     slug: _nullableString(json['slug']),
     lastMessageAt: _dateTime(json['lastMessageAt']),
+    myRole: groupRoleFromApi(json['myRole']),
+    postingMode: postingModeFromApi(json['postingMode']),
+    // Bản lưu cũ không có trường này: được nhắn như trước.
+    canPost: json['canPost'] != false,
+    canManageGroup: _bool(json['canManageGroup']),
+    canAssignAdmins: _bool(json['canAssignAdmins']),
+    pinnedAt: _dateTime(json['pinnedAt']),
+    hiddenAt: _dateTime(json['hiddenAt']),
+    clearedAt: _dateTime(json['clearedAt']),
   );
 }
 

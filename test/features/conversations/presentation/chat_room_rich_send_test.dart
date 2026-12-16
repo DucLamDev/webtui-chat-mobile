@@ -323,6 +323,36 @@ final class _Repo implements ConversationRepository {
   final Completer<Result<ChatMessage>>? gate;
   final List<_Call> calls = [];
 
+  // Phòng chat đọc danh sách hội thoại (vai trò nhóm, chế độ nhắn): trả rỗng.
+  @override
+  Future<Result<List<ConversationSummary>>> listDirectConversations({
+    required String workspaceId,
+  }) async => const Success([]);
+
+  @override
+  Future<Result<List<ConversationSummary>>> listChannels({
+    required String workspaceId,
+  }) async => const Success([]);
+
+  @override
+  Future<Result<List<ContactSummary>>> listContacts() async =>
+      const Success([]);
+
+  @override
+  Future<Result<List<ContactSummary>>> listContactRequests({
+    String status = 'all',
+  }) async => const Success([]);
+
+  @override
+  Future<Result<List<ContactSummary>>> listWorkspaceMembers({
+    required String workspaceId,
+  }) async => const Success([]);
+
+  @override
+  Future<Result<List<PresenceSummary>>> listPresence({
+    required String workspaceId,
+  }) async => const Success([]);
+
   @override
   Future<Result<MessagePage>> listMessagePage({
     required String workspaceId,

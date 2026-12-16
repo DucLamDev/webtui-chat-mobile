@@ -20,6 +20,10 @@ Phase M4 triển khai feature-first Clean Architecture cho màn Tin nhắn, Danh
 - `PUT /api/v1/workspaces/{workspace_id}/channels/{channel_id}/read-state`
 - `GET/POST /api/v1/workspaces/{workspace_id}/channels/{channel_id}/messages`
 - `GET /api/v1/workspaces/{workspace_id}/channels/{channel_id}/pins`
+- `PATCH /api/v1/workspaces/{workspace_id}/channels/{channel_id}` (`name`, `posting_mode`)
+- `PUT /api/v1/workspaces/{workspace_id}/channels/{channel_id}/members/{user_id}/role`
+- `PATCH /api/v1/workspaces/{workspace_id}/channels/{channel_id}/members/{user_id}` (`status: removed`)
+- `GET /api/v1/workspaces/{workspace_id}/calls/history` (tab Cuộc gọi, `features/call_history`)
 - `GET /api/v1/contacts`
 - `GET /api/v1/workspaces/{workspace_id}/members`
 
@@ -45,3 +49,17 @@ Phase M4 triển khai feature-first Clean Architecture cho màn Tin nhắn, Danh
   (`GET /presence`, gộp nhiều thiết bị theo người, tải lại mỗi 30 giây). Không vẽ chấm theo trạng thái thành viên
   nhóm (`active` chỉ nghĩa là còn ở trong nhóm).
 - Tìm kiếm nhanh trong danh sách hiện tại chạy trên dữ liệu API đã tải; tìm kiếm nội dung đầy đủ dùng endpoint search phía server.
+- Quản lý nhóm (chỉ khi discovery có `group_management`): kênh trả `my_role`, `posting_mode`, `can_post`,
+  `can_manage_group`, `can_assign_admins` (thiếu = như trước: ai cũng nhắn được, không quyền quản lý). Màn thông tin
+  nhóm có Đổi tên (1–100 ký tự, quá dài báo ngay ở ô) và công tắc "Chỉ trưởng nhóm, phó nhóm được nhắn"; bấm thành
+  viên để đặt / bỏ phó nhóm, mời ra (luật hiện mục: `domain/entities/group_management_policy.dart`, máy chủ kiểm lại).
+- Nhóm ở chế độ chỉ trưởng / phó nhóm được nhắn mà `can_post = false`: ô soạn thay bằng dải chữ, ẩn Trả lời / Sửa,
+  gọi, mở phòng thoại, tạo lịch họp, gọi cả nhóm, đổi ảnh nhóm; nhóm không có trong danh sách chia sẻ / chuyển tiếp /
+  chọn nhóm khi tạo họp. Lỗi 403 `CHANNEL_POSTING_RESTRICTED` lọt qua luôn báo cùng một câu; tin chờ gửi bị từ chối
+  không tự gửi lại, chỉ gửi khi người dùng bấm. Đầu phòng theo tên / quyền nhắn mới nhất của danh sách hội thoại
+  (`groupLiveInfoProvider`, theo dõi cả khi danh sách được tạo sau phòng chat).
+- Sự kiện realtime: `ChannelUpdated` (tên, chế độ nhắn), `ChannelMemberUpdated` (vai trò; là mình thì tải lại danh
+  sách), `ChannelMemberLeft` kèm `reason: removed` (mình bị mời ra: bỏ nhóm, đóng phòng, báo kèm tên nhóm).
+- Tab Cuộc gọi ở Danh bạ (chỉ khi discovery có `call_history`): lọc Tất cả / Gọi nhỡ, phân trang bằng con trỏ, kéo để
+  làm mới, tự làm mới khi một cuộc gọi vừa kết thúc. Ô tìm lọc các dòng đã tải; đang tìm thì không tự tải trang sau,
+  có nút "Tải thêm". Gọi lại chỉ với cuộc gọi 1-1 khi người kia còn tài khoản (`peer.deleted`).

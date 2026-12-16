@@ -1,0 +1,4 @@
+// Số phiên bản phải trùng app chính (Apple từ chối bản lệch): lấy từ tệp Flutter sinh ra.
+#include? "../Flutter/Generated.xcconfig"
+// Do CI sinh khi ký bản phát hành; vắng mặt khi dựng thử không ký.
+#include? "../Flutter/ShareExtensionSigning.xcconfig"

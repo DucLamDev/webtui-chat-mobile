@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/foundation_providers.dart';
+import '../../../../core/error/failure.dart';
 import '../../../../core/result/result.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
@@ -15,10 +16,12 @@ import '../../domain/entities/business_channel_catalog.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_list_prefs.dart';
 import '../../domain/entities/conversation_realtime_event.dart';
+import '../../domain/entities/conversation_state.dart';
 import '../../domain/entities/conversation_summary.dart';
 import '../../domain/entities/inbox_channel_rules.dart';
 import '../../domain/repositories/conversation_list_prefs_repository.dart';
 import '../../domain/repositories/conversation_repository.dart';
+import '../../domain/repositories/conversation_state_repository.dart';
 import '../models/conversation_privacy_projection.dart';
 
 final conversationHomeControllerProvider = StateNotifierProvider.autoDispose
@@ -45,8 +48,43 @@ final conversationHomeControllerProvider = StateNotifierProvider.autoDispose
         realtime: ref.watch(incomingCallRealtimeRepositoryProvider),
         currentUserId: () => ref.read(profileControllerProvider).profile?.id,
         listPrefs: ref.watch(conversationListPrefsRepositoryProvider),
+        conversationState: ref.watch(conversationStateRepositoryProvider),
       )..load();
     });
+
+/// Số hội thoại ghim tối đa mỗi người (máy chủ kiểm lại).
+const pinLimit = 5;
+
+String pinLimitMessage() => tr(
+  'Chỉ ghim được tối đa $pinLimit hội thoại. Hãy bỏ ghim bớt rồi thử lại.',
+  'You can pin up to $pinLimit conversations. Unpin one and try again.',
+);
+
+/// Ghim / ẩn người dùng muốn (hoặc máy chủ đã xác nhận) cho một hội thoại.
+final class _WantedState {
+  const _WantedState({
+    required this.pinned,
+    required this.hidden,
+    this.pinnedAt,
+    this.hiddenAt,
+    this.clearedAt,
+  });
+
+  final bool pinned;
+  final bool hidden;
+  final DateTime? pinnedAt;
+  final DateTime? hiddenAt;
+  final DateTime? clearedAt;
+
+  _WantedState merge({bool? pinned, bool? hidden}) => _WantedState(
+    pinned: pinned ?? this.pinned,
+    hidden: hidden ?? this.hidden,
+    // Đổi giá trị thì mốc cũ không còn đúng, để bên dùng tự đặt mốc tạm.
+    pinnedAt: pinned == null ? pinnedAt : null,
+    hiddenAt: hidden == null ? hiddenAt : null,
+    clearedAt: clearedAt,
+  );
+}
 
 /// Bộ lọc hộp thư gộp (tin nhắn riêng + nhóm / kênh). `bot` chỉ hiện khi bật
 /// module nội bộ (automation).
@@ -119,14 +157,15 @@ final class ConversationHomeState {
   /// danh sách Tin nhắn) và tab "Automation" không hiển thị.
   final bool automationEnabled;
 
-  /// Ghim / chưa đọc / ẩn lưu trên máy, áp lên hộp thư (xem
-  /// [ConversationListPrefs]).
+  /// Đánh dấu chưa đọc lưu trên máy (và ghim / ẩn cũ chờ đẩy lên máy chủ), áp
+  /// lên hộp thư (xem [ConversationListPrefs]).
   final ConversationListPrefs listPrefs;
 
-  /// Bản hội thoại sau khi áp ghim / chưa đọc của máy (cho menu ấn giữ).
+  /// Bản hội thoại sau khi áp đánh dấu chưa đọc của máy (cho menu ấn giữ).
   ConversationSummary withListPrefs(ConversationSummary item) =>
       listPrefs.apply(item);
 
+  /// Đang ẩn (theo trạng thái máy chủ).
   bool isHiddenOnDevice(ConversationSummary item) => listPrefs.isHidden(item);
 
   /// Số tab của màn Kênh: Tất cả/Công khai/Riêng tư, cộng tab Automation khi bật.
@@ -412,12 +451,15 @@ final class ConversationHomeController
     ConversationRealtimeRepository? realtime,
     String? Function()? currentUserId,
     ConversationListPrefsRepository? listPrefs,
-  }) : _loadConversationHomeUseCase = loadConversationHomeUseCase,
+    ConversationStateRepository? conversationState,
+  }) : _workspaceId = workspaceId,
+       _loadConversationHomeUseCase = loadConversationHomeUseCase,
        _openDirectConversationUseCase = openDirectConversationUseCase,
        _openPrivateChannelSessionUseCase = openPrivateChannelSessionUseCase,
        _realtime = realtime,
        _currentUserId = currentUserId,
        _listPrefsRepository = listPrefs,
+       _stateRepository = conversationState,
        super(
          ConversationHomeState(
            workspaceId: workspaceId,
@@ -425,12 +467,32 @@ final class ConversationHomeController
          ),
        );
 
+  // Dùng được cả khi màn đã đóng (lúc đó không đọc được [state]).
+  final String _workspaceId;
   final LoadConversationHomeUseCase _loadConversationHomeUseCase;
   final OpenDirectConversationUseCase _openDirectConversationUseCase;
   final OpenPrivateChannelSessionUseCase _openPrivateChannelSessionUseCase;
   final ConversationRealtimeRepository? _realtime;
   final String? Function()? _currentUserId;
   final ConversationListPrefsRepository? _listPrefsRepository;
+  final ConversationStateRepository? _stateRepository;
+  // Ghim / ẩn đang chờ máy chủ, theo kênh: giá trị người dùng vừa chọn (hiện
+  // ngay, và giữ qua lần tải lại danh sách) cùng hàng đợi để các lần đổi nhanh
+  // của một hội thoại chạy lần lượt, đúng thứ tự.
+  final Map<String, _WantedState> _wanted = {};
+  final Map<String, int> _inFlight = {};
+  final Map<String, Future<void>> _stateQueue = {};
+  // Trạng thái máy chủ đã xác nhận gần nhất của kênh đang có thay đổi chờ; lỗi
+  // thì trả danh sách về đây.
+  final Map<String, _WantedState> _confirmed = {};
+  // Trạng thái máy chủ vừa xác nhận, kèm số thứ tự lần xác nhận: lần tải danh
+  // sách bắt đầu trước lần xác nhận đó mang dữ liệu cũ, không được ghi đè.
+  final Map<String, (int, _WantedState)> _settled = {};
+  int _settledCount = 0;
+  bool _migratingLegacy = false;
+  // Máy chủ cũ chưa có API trạng thái hội thoại (404 không mã lỗi): trong phiên
+  // này ghim / ẩn lưu trên máy như bản app trước, không gọi máy chủ nữa.
+  bool _localStateOnly = false;
   // Tài khoản đã đọc tuỳ chọn danh sách (đổi tài khoản thì đọc lại).
   String? _listPrefsUserId;
   StreamSubscription<ConversationRealtimeEvent>? _realtimeSubscription;
@@ -666,13 +728,14 @@ final class ConversationHomeController
     );
     await _loadListPrefs();
     if (!mounted) return;
+    final settledBefore = _settledCount;
     final result = await _loadConversationHomeUseCase.execute(
       workspaceId: state.workspaceId,
     );
     if (!mounted) return;
     switch (result) {
       case Success<ConversationHomeData>(value: final data):
-        _applyData(data);
+        _applyData(data, settledBefore: settledBefore);
       case FailureResult<ConversationHomeData>(failure: final failure):
         state = state.copyWith(isLoading: false, errorMessage: failure.message);
     }
@@ -684,21 +747,23 @@ final class ConversationHomeController
     if (state.isLoading) return true;
     await _loadListPrefs();
     if (!mounted) return false;
+    final settledBefore = _settledCount;
     final result = await _loadConversationHomeUseCase.execute(
       workspaceId: state.workspaceId,
     );
     if (!mounted) return false;
     if (result case Success<ConversationHomeData>(value: final data)) {
-      _applyData(data);
+      _applyData(data, settledBefore: settledBefore);
       return true;
     }
     return false;
   }
 
-  void _applyData(ConversationHomeData data) {
+  /// [settledBefore]: số lần máy chủ xác nhận ghim / ẩn lúc bắt đầu tải.
+  void _applyData(ConversationHomeData data, {required int settledBefore}) {
     state = state.copyWith(
-      conversations: data.conversations,
-      channels: data.channels,
+      conversations: _overlayPending(data.conversations, settledBefore),
+      channels: _overlayPending(data.channels, settledBefore),
       contacts: data.contacts,
       workspaceMembers: data.workspaceMembers,
       presenceByUserId: data.presenceByUserId,
@@ -710,6 +775,7 @@ final class ConversationHomeController
     );
     _unreadMessageIds.clear();
     _watchListRealtime();
+    unawaited(_migrateLegacyState());
   }
 
   /// Bỏ một nhóm khỏi danh sách ngay (đã rời / đã bị xoá), không chờ tải lại;
@@ -748,7 +814,12 @@ final class ConversationHomeController
       _listPrefsUserId = userId;
       state = state.copyWith(listPrefs: prefs);
     } on Object catch (error) {
-      // Đọc lỗi: danh sách vẫn chạy, chỉ thiếu ghim / ẩn của máy.
+      // Đọc lỗi: danh sách vẫn chạy, chỉ thiếu tuỳ chọn trên máy. Bỏ tuỳ chọn
+      // đang giữ (có thể của tài khoản trước) để không áp / đẩy nhầm lên tài
+      // khoản này; lần tải sau đọc lại.
+      if (mounted) {
+        state = state.copyWith(listPrefs: ConversationListPrefs.empty);
+      }
       debugPrint('Không đọc được ghim / ẩn trên máy: $error');
     }
   }
@@ -773,9 +844,22 @@ final class ConversationHomeController
     _setListPrefs(state.listPrefs.withMarkedUnread(channelId, false));
   }
 
-  /// Ghim / bỏ ghim hội thoại trên máy này.
-  void setPinned(ConversationSummary conversation, bool pinned) {
-    _setListPrefs(state.listPrefs.withPinned(conversation.channelId, pinned));
+  /// Số hội thoại đang ghim (mỗi kênh tính một lần).
+  int get _pinnedCount => {
+    for (final item in [...state.conversations, ...state.channels])
+      if (item.pinnedAt != null) item.channelId,
+  }.length;
+
+  /// Ghim / bỏ ghim hội thoại ở máy chủ: hiện ngay, lỗi thì trả về như cũ.
+  /// Trả `null` khi xong, hoặc câu báo lỗi (tiếng Việt) để hiện cho người dùng.
+  Future<String?> setPinned(ConversationSummary conversation, bool pinned) {
+    if (pinned &&
+        !_localStateOnly &&
+        conversation.pinnedAt == null &&
+        _pinnedCount >= pinLimit) {
+      return Future.value(pinLimitMessage());
+    }
+    return _changeState(conversation, pinned: pinned);
   }
 
   /// Đánh dấu chưa đọc (chấm / số 1 tới khi mở lại) hoặc đã đọc trên máy này.
@@ -794,28 +878,449 @@ final class ConversationHomeController
     }
   }
 
-  /// Ẩn trò chuyện khỏi danh sách (tin mới thì hiện lại) hoặc bỏ ẩn.
-  void setHidden(ConversationSummary conversation, bool hidden) {
-    _setListPrefs(
-      state.listPrefs.withHidden(
-        conversation.channelId,
-        hidden ? ConversationListPrefs.activityOf(conversation) : null,
-      ),
-    );
+  /// Ẩn trò chuyện khỏi danh sách (tin mới thì hiện lại) hoặc bỏ ẩn, lưu ở
+  /// máy chủ. Trả `null` khi xong hoặc câu báo lỗi.
+  Future<String?> setHidden(ConversationSummary conversation, bool hidden) {
+    if (hidden) _clearMarkedUnread(conversation.channelId);
+    return _changeState(conversation, hidden: hidden);
   }
 
-  /// Gỡ chat 1-1 khỏi danh sách trên máy này (tin trên máy chủ vẫn còn; có
-  /// tin mới thì hiện lại): bỏ ghim, bỏ chưa đọc.
-  void removeFromList(ConversationSummary conversation) {
-    _setListPrefs(
-      state.listPrefs.removed(
-        conversation.channelId,
-        ConversationListPrefs.activityOf(conversation),
-      ),
-    );
+  /// Gỡ chat 1-1 khỏi danh sách (tin trên máy chủ vẫn còn; có tin mới thì hiện
+  /// lại): bỏ ghim và ẩn, lưu ở máy chủ.
+  Future<String?> removeFromList(ConversationSummary conversation) {
+    _clearMarkedUnread(conversation.channelId);
     final selected = state.selectedConversation;
     if (selected != null && _sameConversation(selected, conversation)) {
       state = state.copyWith(clearSelection: true);
+    }
+    return _changeState(conversation, pinned: false, hidden: true);
+  }
+
+  /// Ghim / ẩn được lưu ở máy chủ (`true`, có trên mọi thiết bị), chỉ trên máy
+  /// này (`false`, máy chủ cũ), hoặc chưa biết (`null`, chưa gọi lần nào).
+  bool? get savesStateOnServer {
+    if (_localStateOnly) return false;
+    if (_settledCount > 0) return true;
+    for (final item in [...state.conversations, ...state.channels]) {
+      // Kênh đang chờ máy chủ mang mốc tạm của app, không nói lên điều gì.
+      if (_wanted.containsKey(item.channelId)) continue;
+      if (item.pinnedAt != null ||
+          item.hiddenAt != null ||
+          item.clearedAt != null) {
+        return true;
+      }
+    }
+    return null;
+  }
+
+  String? get _userId => _currentUserId?.call()?.trim();
+
+  /// Ghi nhận trạng thái máy chủ vừa trả cho một kênh.
+  _WantedState _settle(String channelId, ConversationUserState server) {
+    final value = _WantedState(
+      pinned: server.pinnedAt != null,
+      hidden: server.hiddenAt != null,
+      pinnedAt: server.pinnedAt,
+      hiddenAt: server.hiddenAt,
+      clearedAt: server.clearedAt,
+    );
+    _settled[channelId] = (++_settledCount, value);
+    return value;
+  }
+
+  /// Đổi ghim / ẩn của một hội thoại: cập nhật danh sách ngay, gọi máy chủ
+  /// theo hàng đợi của kênh đó, và khi hàng đợi hết thì lấy trạng thái máy chủ
+  /// làm chuẩn (lỗi → về giá trị đã xác nhận trước đó).
+  Future<String?> _changeState(
+    ConversationSummary conversation, {
+    bool? pinned,
+    bool? hidden,
+  }) async {
+    final repository = _stateRepository;
+    final userId = _userId;
+    final id = conversation.channelId;
+    final current = _findByChannel(id) ?? conversation;
+    if (repository == null) {
+      _patchState(
+        id,
+        _WantedState(
+          pinned: pinned ?? current.pinnedAt != null,
+          hidden: hidden ?? current.hiddenAt != null,
+          hiddenAt: hidden == null ? current.hiddenAt : null,
+        ),
+      );
+      return null;
+    }
+    final activity = ConversationListPrefs.activityOf(current);
+    if (_localStateOnly) {
+      _applyLocalState(id, pinned: pinned, hidden: hidden, activity: activity);
+      return null;
+    }
+    // Bỏ ghim / bỏ ẩn thì bỏ luôn bản cũ trên máy, kẻo nó vẫn giữ ghim / ẩn.
+    _dropLegacyState(id, unpin: pinned == false, unhide: hidden == false);
+    // Giá trị máy chủ đã xác nhận: chụp một lần khi bắt đầu có việc chờ.
+    _confirmed.putIfAbsent(
+      id,
+      () => _WantedState(
+        pinned: current.pinnedAt != null,
+        hidden: current.hiddenAt != null,
+        pinnedAt: current.pinnedAt,
+        hiddenAt: current.hiddenAt,
+        clearedAt: current.clearedAt,
+      ),
+    );
+    final wanted = (_wanted[id] ?? _confirmed[id]!).merge(
+      pinned: pinned,
+      hidden: hidden,
+    );
+    _wanted[id] = wanted;
+    _inFlight[id] = (_inFlight[id] ?? 0) + 1;
+    _patchState(id, wanted, activity: activity);
+
+    final completer = Completer<String?>();
+    var savedOnDevice = false;
+    final previous = _stateQueue[id] ?? Future<void>.value();
+    final run = previous.then((_) async {
+      if (_localStateOnly) {
+        savedOnDevice = true;
+        completer.complete(null);
+        return;
+      }
+      final result = await repository.update(
+        workspaceId: _workspaceId,
+        channelId: id,
+        pinned: pinned,
+        hidden: hidden,
+      );
+      switch (result) {
+        case Success<ConversationUserState>(value: final server):
+          _confirmed[id] = _settle(id, server);
+          // Lựa chọn mới đã lưu ở máy chủ: bản cũ trên máy hết giá trị, không
+          // được đẩy lên nữa (ẩn thì máy chủ cũng bỏ ghim).
+          await _forgetLegacy(
+            userId,
+            id,
+            pin: pinned != null || hidden == true,
+            hide: hidden != null,
+          );
+          completer.complete(null);
+        case FailureResult<ConversationUserState>(failure: final failure)
+            when _isMissingStateApi(failure):
+          _localStateOnly = true;
+          savedOnDevice = true;
+          completer.complete(null);
+        case FailureResult<ConversationUserState>(failure: final failure):
+          completer.complete(_stateFailureMessage(failure));
+      }
+    });
+    _stateQueue[id] = run;
+    await run;
+    final left = (_inFlight[id] ?? 1) - 1;
+    if (left > 0) {
+      _inFlight[id] = left;
+    } else {
+      // Hết việc chờ: hiện đúng trạng thái máy chủ (đã đổi hoặc đã từ chối).
+      _inFlight.remove(id);
+      _wanted.remove(id);
+      _stateQueue.remove(id);
+      final confirmed = _confirmed.remove(id);
+      if (mounted && confirmed != null) _patchState(id, confirmed, exact: true);
+    }
+    if (savedOnDevice && mounted) {
+      _applyLocalState(id, pinned: pinned, hidden: hidden, activity: activity);
+    }
+    return completer.future;
+  }
+
+  /// 404 mà không có mã lỗi: máy chủ cũ chưa có đường dẫn trạng thái hội
+  /// thoại. 404 có mã (`CHANNEL_NOT_FOUND`: không còn trong hội thoại) là lỗi
+  /// thật của hội thoại đó.
+  static bool _isMissingStateApi(Failure failure) =>
+      failure.kind == FailureKind.notFound &&
+      (failure.code?.trim().isEmpty ?? true);
+
+  /// Ghim / ẩn lưu trên máy (máy chủ cũ), như bản app trước.
+  void _applyLocalState(
+    String channelId, {
+    bool? pinned,
+    bool? hidden,
+    required DateTime activity,
+  }) {
+    var prefs = state.listPrefs;
+    if (pinned != null) prefs = prefs.withPinned(channelId, pinned);
+    if (hidden != null) {
+      prefs = prefs.withHidden(channelId, hidden ? activity : null);
+    }
+    _setListPrefs(prefs);
+  }
+
+  /// Xoá một mục ghim / ẩn cũ khỏi bản lưu của [userId] và ghi ngay. Màn danh
+  /// sách đã đóng hoặc đã đổi tài khoản thì sửa thẳng bản lưu trên máy.
+  Future<void> _forgetLegacy(
+    String? userId,
+    String channelId, {
+    bool pin = false,
+    bool hide = false,
+  }) async {
+    if (mounted && _userId == userId && _listPrefsUserId == userId) {
+      _dropLegacyState(channelId, unpin: pin, unhide: hide);
+      return;
+    }
+    final repository = _listPrefsRepository;
+    if (repository == null || userId == null || userId.isEmpty) return;
+    try {
+      final saved = await repository.read(
+        userId: userId,
+        workspaceId: _workspaceId,
+      );
+      var next = saved;
+      if (pin && next.pinned.contains(channelId)) {
+        next = next.withPinned(channelId, false);
+      }
+      if (hide && next.hiddenAt.containsKey(channelId)) {
+        next = next.withHidden(channelId, null);
+      }
+      if (identical(next, saved)) return;
+      await repository.save(
+        userId: userId,
+        workspaceId: _workspaceId,
+        prefs: next,
+      );
+    } on Object catch (error) {
+      debugPrint('Không xoá được ghim / ẩn cũ trên máy: $error');
+    }
+  }
+
+  void _dropLegacyState(
+    String channelId, {
+    required bool unpin,
+    required bool unhide,
+  }) {
+    var prefs = state.listPrefs;
+    if (unpin && prefs.pinned.contains(channelId)) {
+      prefs = prefs.withPinned(channelId, false);
+    }
+    if (unhide && prefs.hiddenAt.containsKey(channelId)) {
+      prefs = prefs.withHidden(channelId, null);
+    }
+    if (!identical(prefs, state.listPrefs)) _setListPrefs(prefs);
+  }
+
+  String _stateFailureMessage(Failure failure) {
+    if (failure.kind == FailureKind.network ||
+        failure.kind == FailureKind.timeout) {
+      return tr(
+        'Không có kết nối nên chưa lưu được. Thử lại khi có mạng.',
+        'No connection, so the change wasn\'t saved. Try again when online.',
+      );
+    }
+    if (failure.hasCode('CONVERSATION_PIN_LIMIT')) return pinLimitMessage();
+    return failure.message.trim().isEmpty
+        ? tr(
+            'Chưa lưu được thay đổi, thử lại sau.',
+            'Couldn\'t save the change, try again.',
+          )
+        : failure.message;
+  }
+
+  ConversationSummary? _findByChannel(String channelId) {
+    for (final item in [...state.conversations, ...state.channels]) {
+      if (item.channelId == channelId) return item;
+    }
+    return null;
+  }
+
+  /// Áp giá trị ghim / ẩn lên mọi bản của kênh trong danh sách. [exact] đặt
+  /// đúng mốc máy chủ trả; không thì dùng mốc tạm (giờ máy) cho tới khi máy
+  /// chủ xác nhận.
+  void _patchState(
+    String channelId,
+    _WantedState value, {
+    DateTime? activity,
+    bool exact = false,
+  }) {
+    List<ConversationSummary> patch(List<ConversationSummary> items) => [
+      for (final item in items)
+        item.channelId == channelId
+            ? _applyWanted(item, value, exact: exact, activity: activity)
+            : item,
+    ];
+    state = state.copyWith(
+      conversations: patch(state.conversations),
+      channels: patch(state.channels),
+    );
+  }
+
+  ConversationSummary _applyWanted(
+    ConversationSummary item,
+    _WantedState value, {
+    bool exact = false,
+    DateTime? activity,
+  }) {
+    final now = DateTime.now().toUtc();
+    final pinnedAt = value.pinned
+        ? (value.pinnedAt ?? item.pinnedAt ?? now)
+        : null;
+    // Mốc ẩn tạm không được sớm hơn tin cuối, kẻo lệch đồng hồ làm ẩn không có hiệu lực.
+    final base = activity ?? ConversationListPrefs.activityOf(item);
+    // Mốc ẩn cũ đã bị tin mới vượt qua (hội thoại từng hiện lại) cũng không
+    // còn hiệu lực: ẩn lại thì phải dùng mốc mới.
+    final oldHiddenAt = item.hiddenAt;
+    final hiddenAt = value.hidden
+        ? (value.hiddenAt ??
+              (oldHiddenAt != null && !base.isAfter(oldHiddenAt)
+                  ? oldHiddenAt
+                  : (now.isAfter(base) ? now : base)))
+        : null;
+    return item.withConversationState(
+      pinnedAt: pinnedAt,
+      hiddenAt: hiddenAt,
+      clearedAt: exact ? value.clearedAt : item.clearedAt,
+    );
+  }
+
+  /// Giữ thay đổi đang chờ máy chủ qua lần tải lại danh sách để không nhấp
+  /// nháy; thay đổi máy chủ đã xác nhận sau khi lần tải này bắt đầu cũng được
+  /// giữ, vì danh sách vừa về có thể chụp trước thay đổi đó.
+  List<ConversationSummary> _overlayPending(
+    List<ConversationSummary> items,
+    int settledBefore,
+  ) {
+    ConversationSummary overlay(ConversationSummary item) {
+      final wanted = _wanted[item.channelId];
+      if (wanted != null) return _applyWanted(item, wanted);
+      final settled = _settled[item.channelId];
+      if (settled != null && settled.$1 > settledBefore) {
+        return _applyWanted(item, settled.$2, exact: true);
+      }
+      return item;
+    }
+
+    if (_wanted.isEmpty && _settledCount == settledBefore) return items;
+    return items.map(overlay).toList(growable: false);
+  }
+
+  /// Lần đầu sau khi nâng cấp: ghim / ẩn cũ lưu trên máy được đẩy lên máy chủ
+  /// MỘT lần cho tài khoản + workspace này, không đè thứ máy chủ đã có. Mục nào
+  /// xong thì xoá khỏi bản lưu ngay, để lần sau không đẩy lại đè thay đổi mới
+  /// từ web. Mất mạng thì phần còn lại giữ nguyên, lần tải sau làm tiếp.
+  Future<void> _migrateLegacyState() async {
+    final legacy = state.listPrefs;
+    if (_stateRepository == null ||
+        _localStateOnly ||
+        _migratingLegacy ||
+        !legacy.hasLegacyState) {
+      return;
+    }
+    final userId = _userId;
+    bool active() => mounted && !_localStateOnly && _userId == userId;
+    _migratingLegacy = true;
+    var skipped = false;
+    try {
+      // Trong lúc chờ từng lệnh, người dùng có thể đã đổi mục khác: luôn kiểm
+      // lại bản lưu hiện tại, và nhường kênh đang có thao tác chờ máy chủ.
+      for (final id in legacy.pinned) {
+        if (!active()) return;
+        if (!state.listPrefs.pinned.contains(id)) continue;
+        if (_inFlight.containsKey(id)) {
+          skipped = true;
+          continue;
+        }
+        final item = _findByChannel(id);
+        if (item == null) continue;
+        if (item.pinnedAt == null &&
+            !await _pushLegacy(userId, id, pinned: true)) {
+          return;
+        }
+        await _forgetLegacy(userId, id, pin: true);
+      }
+      for (final id in legacy.hiddenAt.keys) {
+        if (!active()) return;
+        final at = state.listPrefs.hiddenAt[id];
+        if (at == null) continue;
+        if (_inFlight.containsKey(id)) {
+          skipped = true;
+          continue;
+        }
+        final item = _findByChannel(id);
+        if (item == null) continue;
+        final activity = ConversationListPrefs.activityOf(item);
+        // Mốc ẩn của máy chủ cũ hơn tin cuối thì hội thoại đã hiện lại ở đó.
+        final hiddenOnServer =
+            item.hiddenAt != null && !activity.isAfter(item.hiddenAt!);
+        // Đã có tin mới hơn mốc ẩn cũ thì vốn đã hiện lại, không cần ẩn.
+        if (!hiddenOnServer &&
+            !activity.isAfter(at) &&
+            !await _pushLegacy(userId, id, hidden: true)) {
+          return;
+        }
+        await _forgetLegacy(userId, id, hide: true);
+      }
+      // Còn lại là hội thoại không có trong danh sách nữa: bỏ luôn.
+      if (!skipped && active()) {
+        _setListPrefs(state.listPrefs.withoutLegacyState());
+      }
+    } finally {
+      _migratingLegacy = false;
+    }
+  }
+
+  /// `true` khi coi như xong việc này (đã lưu, hoặc máy chủ từ chối hẳn như quá
+  /// 5 ghim / hội thoại không còn); `false` khi lỗi tạm (mạng, máy chủ) cần thử
+  /// lại, hoặc máy chủ cũ chưa có API (giữ bản trên máy). Lệnh nằm trong hàng
+  /// đợi của kênh: thao tác người dùng bấm lúc này chạy sau nó.
+  Future<bool> _pushLegacy(
+    String? userId,
+    String id, {
+    bool? pinned,
+    bool? hidden,
+  }) async {
+    final run = _sendLegacy(userId, id, pinned: pinned, hidden: hidden);
+    _stateQueue[id] = run;
+    final done = await run;
+    if (identical(_stateQueue[id], run)) unawaited(_stateQueue.remove(id));
+    return done;
+  }
+
+  Future<bool> _sendLegacy(
+    String? userId,
+    String id, {
+    bool? pinned,
+    bool? hidden,
+  }) async {
+    final result = await _stateRepository!.update(
+      workspaceId: _workspaceId,
+      channelId: id,
+      pinned: pinned,
+      hidden: hidden,
+    );
+    switch (result) {
+      case Success<ConversationUserState>(value: final server):
+        if (mounted && _userId == userId) {
+          final value = _settle(id, server);
+          if (_inFlight.containsKey(id)) {
+            // Người dùng vừa đổi hội thoại này: giữ lựa chọn của họ trên màn
+            // hình, chỉ cập nhật mốc để trả về nếu lệnh của họ lỗi.
+            _confirmed[id] = value;
+          } else {
+            _patchState(id, value, exact: true);
+          }
+        }
+        return true;
+      case FailureResult<ConversationUserState>(failure: final failure)
+          when _isMissingStateApi(failure):
+        // Máy chủ cũ: giữ ghim / ẩn trên máy, dùng tiếp như trước.
+        _localStateOnly = true;
+        return false;
+      case FailureResult<ConversationUserState>(failure: final failure):
+        return switch (failure.kind) {
+          // Không còn trong hội thoại: bỏ mục này. 404 mã khác: chưa chắc, giữ.
+          FailureKind.notFound => failure.hasCode('CHANNEL_NOT_FOUND'),
+          FailureKind.conflict ||
+          FailureKind.forbidden ||
+          FailureKind.validation => true,
+          _ => false,
+        };
     }
   }
 

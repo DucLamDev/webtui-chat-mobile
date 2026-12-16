@@ -1,4 +1,5 @@
 import '../../../profile/domain/entities/user_busy_state.dart';
+import 'group_role.dart';
 import 'message_card.dart';
 import 'message_location.dart';
 import 'message_sticker.dart';
@@ -387,6 +388,7 @@ final class ChannelMember {
     this.lastReadMessageId,
     this.lastReadAt,
     this.busyState = UserBusyState.idle,
+    this.role = GroupRole.member,
   });
 
   final String channelId;
@@ -405,6 +407,9 @@ final class ChannelMember {
 
   /// Thời điểm thành viên đọc tới (máy chủ cũ không trả thì `null`).
   final DateTime? lastReadAt;
+
+  /// Vai trò trong nhóm; máy chủ cũ không trả thì coi là thành viên.
+  final GroupRole role;
 }
 
 /// Kiểu MIME máy chủ lưu được tin trước, đuôi tệp chỉ dùng khi MIME thiếu / chung

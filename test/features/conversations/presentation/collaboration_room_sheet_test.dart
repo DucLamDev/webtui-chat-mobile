@@ -4,11 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/network/api_transport.dart';
+import 'package:webtui_chat/core/network/self_hosted_server_discovery.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/features/conversations/application/use_cases/channel_use_cases.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/chat_message.dart';
+import 'package:webtui_chat/features/conversations/domain/entities/conversation_summary.dart';
 import 'package:webtui_chat/features/conversations/domain/repositories/conversation_repository.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/collaboration_task_controller.dart';
+import 'package:webtui_chat/features/conversations/presentation/controllers/group_management_controller.dart';
 import 'package:webtui_chat/features/conversations/presentation/widgets/collaboration_room_sheet.dart';
 import 'package:webtui_chat/features/workspace/domain/repositories/workspace_session_repository.dart';
 
@@ -29,44 +32,7 @@ void main() {
     testWidgets('mở bảng cộng tác ở tab $tab hiện nội dung, không lỗi vẽ', (
       tester,
     ) async {
-      tester.view.physicalSize = const Size(1080, 2340);
-      tester.view.devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            apiTransportProvider.overrideWithValue(_BackendLikeTransport()),
-            workspaceSessionRepositoryProvider.overrideWithValue(
-              _ActiveWorkspaceSession(),
-            ),
-            canManageWorkspaceChannelsProvider.overrideWithValue(false),
-            listChannelMembersUseCaseProvider.overrideWithValue(
-              ListChannelMembersUseCase(_NoMembersRepository()),
-            ),
-          ],
-          child: MaterialApp(
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: FilledButton(
-                    onPressed: () => showCollaborationRoomSheet(
-                      context,
-                      workspaceId: 'ws-1',
-                      channelId: 'ch-1',
-                      title: 'Phòng dự án',
-                      conversation: null,
-                      initialTab: tab,
-                    ),
-                    child: const Text('Mở'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('Mở'));
-      await tester.pumpAndSettle();
+      await _openSheet(tester, tab: tab);
 
       expect(tester.takeException(), isNull);
       expect(find.text('Phòng dự án'), findsWidgets);
@@ -83,7 +49,145 @@ void main() {
       }
     });
   }
+
+  testWidgets(
+    'nhóm chỉ trưởng / phó nhóm được nhắn: không mở phòng thoại, tạo họp, gọi cả nhóm',
+    (tester) async {
+      await _openSheet(
+        tester,
+        tab: 1,
+        conversation: _group(canPost: false),
+        groupCalls: true,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('voice-room-restricted')), findsOneWidget);
+      expect(
+        find.byKey(const Key('create-meeting-restricted')),
+        findsOneWidget,
+      );
+      expect(find.text('Tạo lịch họp'), findsNothing);
+      expect(find.text('Bắt đầu'), findsNothing);
+      await _scrollMeetingTabTo(tester, const Key('group-call-restricted'));
+      expect(find.byKey(const Key('group-call-restricted')), findsOneWidget);
+    },
+  );
+
+  testWidgets('được nhắn thì vẫn có nút mở phòng thoại, tạo họp', (
+    tester,
+  ) async {
+    await _openSheet(
+      tester,
+      tab: 1,
+      conversation: _group(canPost: true),
+      groupCalls: true,
+    );
+
+    expect(find.byKey(const Key('voice-room-restricted')), findsNothing);
+    expect(find.byKey(const Key('create-meeting-restricted')), findsNothing);
+    expect(find.byKey(const Key('group-call-restricted')), findsNothing);
+    expect(find.text('Tạo lịch họp'), findsOneWidget);
+    await _scrollMeetingTabTo(tester, const Key('group-call-button'));
+    expect(find.byKey(const Key('group-call-button')), findsOneWidget);
+  });
 }
+
+ConversationSummary _group({required bool canPost}) => ConversationSummary(
+  id: 'ch-1',
+  workspaceId: 'ws-1',
+  channelId: 'ch-1',
+  kind: ConversationKind.channel,
+  title: 'Phòng dự án',
+  preview: '',
+  updatedAt: DateTime.utc(2026, 11, 2),
+  channelVisibility: ChannelVisibility.private,
+  membershipStatus: MembershipStatus.active,
+  canManage: true,
+  canPost: canPost,
+);
+
+Future<void> _openSheet(
+  WidgetTester tester, {
+  required int tab,
+  ConversationSummary? conversation,
+  bool groupCalls = false,
+}) async {
+  tester.view.physicalSize = const Size(1080, 2340);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiTransportProvider.overrideWithValue(_BackendLikeTransport()),
+        workspaceSessionRepositoryProvider.overrideWithValue(
+          _ActiveWorkspaceSession(),
+        ),
+        canManageWorkspaceChannelsProvider.overrideWithValue(false),
+        listChannelMembersUseCaseProvider.overrideWithValue(
+          ListChannelMembersUseCase(_NoMembersRepository()),
+        ),
+        activeServerDiscoveryProvider.overrideWithValue(
+          _discovery(groupCalls: groupCalls),
+        ),
+        // Bảng mở từ phòng chat (danh sách hội thoại đã có); ở đây không dựng
+        // danh sách, quyền nhắn theo hội thoại truyền vào.
+        groupLiveInfoProvider.overrideWith((ref, scope) => null),
+      ],
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => showCollaborationRoomSheet(
+                  context,
+                  workspaceId: 'ws-1',
+                  channelId: 'ch-1',
+                  title: 'Phòng dự án',
+                  conversation: conversation,
+                  initialTab: tab,
+                ),
+                child: const Text('Mở'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('Mở'));
+  await tester.pumpAndSettle();
+}
+
+/// Thẻ "Họp video nhóm" nằm dưới màn: cuộn danh sách tab Họp tới [key].
+Future<void> _scrollMeetingTabTo(WidgetTester tester, Key key) async {
+  await tester.scrollUntilVisible(
+    find.byKey(key),
+    200,
+    scrollable: find
+        .ancestor(
+          of: find.text('Voice room'),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await tester.pumpAndSettle();
+}
+
+SelfHostedServerDiscovery _discovery({required bool groupCalls}) =>
+    SelfHostedServerDiscovery(
+      instanceId: '11111111-1111-4111-8111-111111111111',
+      discoveryVersion: '1',
+      domain: 'localhost',
+      name: 'Company Chat',
+      apiBaseUri: Uri.parse('http://localhost:8080'),
+      wsBaseUri: Uri.parse('ws://localhost:8080/ws'),
+      registrationMode: 'open',
+      appVersion: 'test',
+      apiContractVersion: 1,
+      serverVersion: 'test',
+      minimumSupportedMobileVersion: '1.0.0',
+      capabilities: SelfHostedCapabilities(groupCalls: groupCalls),
+    );
 
 final class _BackendLikeTransport implements ApiTransport {
   @override

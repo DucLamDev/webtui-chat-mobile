@@ -13,6 +13,10 @@ import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../approvals/presentation/widgets/approval_inbox_entry.dart';
 import '../../../business/presentation/widgets/business_inbox_entry.dart';
+import '../../../call_history/domain/entities/call_history_item.dart';
+import '../../../call_history/presentation/controllers/call_history_controller.dart';
+import '../../../call_history/presentation/models/call_history_navigation.dart';
+import '../../../call_history/presentation/widgets/call_history_sliver.dart';
 import '../../../customer_tickets/application/customer_ticket_channel_route.dart';
 import '../../../customer_tickets/presentation/controllers/customer_ticket_access_provider.dart';
 import '../../../customer_tickets/presentation/widgets/customer_ticket_inbox_entry.dart';
@@ -201,6 +205,7 @@ class ContactsHomeView extends ConsumerStatefulWidget {
 
   static const colleaguesTab = 0;
   static const channelsTab = 1;
+  static const callsTab = 2;
 
   final String workspaceId;
   final int initialTab;
@@ -219,6 +224,14 @@ class _ContactsHomeViewState extends ConsumerState<ContactsHomeView> {
     final state = ref.watch(provider);
     final controller = ref.read(provider.notifier);
     _listenPresence(ref, workspaceId);
+    // Tab Cuộc gọi chỉ có khi máy chủ có `call_history`.
+    final callsEnabled = ref.watch(callHistoryEnabledProvider);
+    if (!callsEnabled && _tab == ContactsHomeView.callsTab) {
+      // Cờ tắt (đổi sang máy chủ cũ) lúc đang ở tab Cuộc gọi: về Đồng nghiệp,
+      // không để thanh tab không có tab nào được chọn.
+      _tab = ContactsHomeView.colleaguesTab;
+    }
+    final callsTab = callsEnabled && _tab == ContactsHomeView.callsTab;
     final channelsTab = _tab == ContactsHomeView.channelsTab;
     final currentUserId = ref.watch(
       profileControllerProvider.select((state) => state.profile?.id),
@@ -239,7 +252,9 @@ class _ContactsHomeViewState extends ConsumerState<ContactsHomeView> {
           pinned: true,
           delegate: ContactsPinnedHeader(
             search: WebTuiSearchBar(
-              hintText: channelsTab
+              hintText: callsTab
+                  ? tr('Tìm cuộc gọi theo tên...', 'Search calls by name...')
+                  : channelsTab
                   ? tr('Tìm nhóm theo tên...', 'Search groups by name...')
                   : tr('Tìm đồng nghiệp...', 'Search colleagues...'),
               onChanged: controller.setSearchQuery,
@@ -258,13 +273,31 @@ class _ContactsHomeViewState extends ConsumerState<ContactsHomeView> {
                   label: tr('Nhóm', 'Groups'),
                   count: channelCount,
                 ),
+                if (callsEnabled)
+                  ContactsUnderlineTab(
+                    key: const ValueKey('contacts-tab-calls'),
+                    label: tr('Cuộc gọi', 'Calls'),
+                  ),
               ],
               selectedIndex: _tab,
               onSelected: (index) => setState(() => _tab = index),
             ),
           ),
         ),
-        if (channelsTab)
+        if (callsTab)
+          CallHistorySliver(
+            workspaceId: workspaceId,
+            query: state.searchQuery,
+            onOpenChat: (item) => _openCall(context, state, controller, item),
+            onCallBack: (item, mode) => _openCall(
+              context,
+              state,
+              controller,
+              item,
+              startCall: mode.name,
+            ),
+          )
+        else if (channelsTab)
           ..._channelSlivers(context, state, controller)
         else
           ..._colleagueSlivers(context, state, controller, contacts),
@@ -278,7 +311,44 @@ class _ContactsHomeViewState extends ConsumerState<ContactsHomeView> {
         ),
       ],
     );
-    return ColoredBox(color: WebTuiColors.page, child: scroll);
+    return ColoredBox(
+      color: WebTuiColors.page,
+      child: callsTab
+          ? RefreshIndicator(
+              onRefresh: () =>
+                  CallHistorySliver.refreshCallHistory(ref, workspaceId),
+              child: scroll,
+            )
+          : scroll,
+    );
+  }
+
+  /// Bấm dòng cuộc gọi: mở đoạn chat; [startCall] thì gọi lại bằng luồng gọi
+  /// sẵn có của phòng chat (kiểm mic, đang có cuộc gọi khác, bị chặn).
+  void _openCall(
+    BuildContext context,
+    ConversationHomeState state,
+    ConversationHomeController controller,
+    CallHistoryItem item, {
+    String? startCall,
+  }) {
+    ConversationSummary? known;
+    for (final candidate in [...state.conversations, ...state.channels]) {
+      if (candidate.channelId == item.channelId) {
+        known = candidate;
+        break;
+      }
+    }
+    _openChat(
+      context,
+      conversationForCall(
+        item: item,
+        workspaceId: widget.workspaceId,
+        known: known,
+      ),
+      onReturn: controller.syncSilently,
+      startCall: startCall,
+    );
   }
 
   List<Widget> _colleagueSlivers(

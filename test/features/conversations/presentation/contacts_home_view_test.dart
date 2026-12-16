@@ -13,6 +13,10 @@ import 'package:webtui_chat/design_system/components/webtui_person_silhouette.da
 import 'package:webtui_chat/design_system/icons/webtui_icons.dart';
 import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
 import 'package:webtui_chat/design_system/tokens/webtui_density.dart';
+import 'package:webtui_chat/features/call_history/application/use_cases/load_call_history_use_case.dart';
+import 'package:webtui_chat/features/call_history/domain/entities/call_history_item.dart';
+import 'package:webtui_chat/features/call_history/domain/repositories/call_history_repository.dart';
+import 'package:webtui_chat/features/call_history/presentation/controllers/call_history_controller.dart';
 import 'package:webtui_chat/features/conversations/application/use_cases/channel_use_cases.dart';
 import 'package:webtui_chat/features/conversations/application/use_cases/load_conversation_home_use_case.dart';
 import 'package:webtui_chat/features/conversations/application/use_cases/open_direct_conversation_use_case.dart';
@@ -39,6 +43,7 @@ void main() {
     List<ContactSummary> members = const [],
     Future<Result<List<ConversationSummary>>> Function()? loadChannels,
     bool settle = true,
+    StateProvider<bool>? callsFlag,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -76,6 +81,19 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // Mặc định máy chủ chưa có danh sách cuộc gọi: giữ hai tab như trước.
+          if (callsFlag == null)
+            callHistoryEnabledProvider.overrideWithValue(false)
+          else
+            callHistoryEnabledProvider.overrideWith(
+              (ref) => ref.watch(callsFlag),
+            ),
+          callHistoryControllerProvider.overrideWith(
+            (ref, id) => CallHistoryController(
+              workspaceId: id,
+              loadUseCase: LoadCallHistoryUseCase(_NoCalls()),
+            ),
+          ),
           moderationRepositoryProvider.overrideWithValue(_Moderation()),
           customerTicketAccessProvider.overrideWith(
             (ref) => const CustomerTicketAccess(
@@ -157,6 +175,33 @@ void main() {
     expect(find.text('Bạn bè trong workspace'), findsNothing);
     expect(find.text('Lan'), findsOneWidget);
     expect(find.text('Dự án A'), findsNothing);
+  });
+
+  testWidgets('cờ call_history tắt khi đang ở tab Cuộc gọi: về Đồng nghiệp', (
+    tester,
+  ) async {
+    final flag = StateProvider<bool>((ref) => true);
+    await pump(tester, members: [_member('u-lan', 'Lan')], callsFlag: flag);
+    await tester.tap(find.byKey(const ValueKey('contacts-tab-calls')));
+    await tester.pumpAndSettle();
+    expect(tabsBar(tester).selectedIndex, 2);
+    expect(find.text('Chưa có cuộc gọi nào'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ContactsHomeView)),
+    );
+    container.read(flag.notifier).state = false;
+    await tester.pumpAndSettle();
+
+    final tabs = tabsBar(tester);
+    expect(tabs.tabs, hasLength(2));
+    expect(tabs.selectedIndex, 0);
+    expect(find.text('Lan'), findsOneWidget);
+
+    // Bật lại cờ: vẫn ở Đồng nghiệp, không nhảy về tab Cuộc gọi cũ.
+    container.read(flag.notifier).state = true;
+    await tester.pumpAndSettle();
+    expect(tabsBar(tester).selectedIndex, 0);
   });
 
   testWidgets('tab Kênh: kênh đã tham gia (cả kênh chưa có tin) và có thể '
@@ -580,4 +625,15 @@ final class _Session implements WorkspaceSessionRepository {
 
   @override
   Future<void> saveActiveWorkspaceId(String workspaceId) async {}
+}
+
+/// Kho danh sách cuộc gọi luôn rỗng (tab Cuộc gọi không gọi máy chủ thật).
+final class _NoCalls implements CallHistoryRepository {
+  @override
+  Future<Result<CallHistoryPage>> load({
+    required String workspaceId,
+    required CallHistoryFilter filter,
+    String? cursor,
+    int limit = callHistoryPageSize,
+  }) async => const Success(CallHistoryPage(calls: []));
 }

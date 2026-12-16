@@ -278,6 +278,7 @@ ConversationSummary fakeChannel(
   String title, {
   MembershipStatus status = MembershipStatus.active,
   bool noticeBot = false,
+  bool canPost = true,
 }) {
   return ConversationSummary(
     id: id,
@@ -290,6 +291,7 @@ ConversationSummary fakeChannel(
     membershipStatus: status,
     noticeBot: noticeBot,
     channelVisibility: ChannelVisibility.private,
+    canPost: canPost,
   );
 }
 
@@ -328,6 +330,8 @@ final class FakeMeetingConversations implements ConversationRepository {
       fakeChannel('c-a', 'An toàn', status: MembershipStatus.muted),
       fakeChannel('c-left', 'Đã rời', status: MembershipStatus.left),
       fakeChannel('c-bot', 'Bot', noticeBot: true),
+      // Nhóm chỉ trưởng / phó nhóm được nhắn, mình không được nhắn.
+      fakeChannel('c-locked', 'Chỉ quản trị nhắn', canPost: false),
     ]);
   }
 

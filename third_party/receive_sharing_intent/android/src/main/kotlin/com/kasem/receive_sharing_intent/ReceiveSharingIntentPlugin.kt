@@ -33,7 +33,6 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         EventChannel.StreamHandler, NewIntentListener {
 
     private var initialMedia: JSONArray? = null
-    private var latestMedia: JSONArray? = null
 
     private var eventSinkMedia: EventChannel.EventSink? = null
 
@@ -72,7 +71,6 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
             "getInitialMedia" -> result.success(initialMedia?.toString())
             "reset" -> {
                 initialMedia = null
-                latestMedia = null
                 result.success(null)
             }
 
@@ -80,31 +78,21 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         }
     }
 
-    private fun handleIntent(intent: Intent, initial: Boolean) {
-        when {
-            // Sharing or opening media (image, video, text, file)
-            intent.type != null && (
-                    intent.action == Intent.ACTION_VIEW
-                            || intent.action == Intent.ACTION_SEND
-                            || intent.action == Intent.ACTION_SEND_MULTIPLE) -> {
-
-                val value = getMediaUris(intent)
-                if (initial) initialMedia = value
-                latestMedia = value
-                eventSinkMedia?.success(latestMedia?.toString())
-            }
-
-            // Opening URL
-            intent.action == Intent.ACTION_VIEW -> {
-                val value = JSONArray(
-                        listOf(JSONObject()
-                                .put("path", intent.dataString)
-                                .put("type", MediaType.URL.value))
-                )
-                if (initial) initialMedia = value
-                latestMedia = value
-                eventSinkMedia?.success(latestMedia?.toString())
-            }
+    // WebTUI patch: chỉ nhận nội dung được chia sẻ. Liên kết mở app (ACTION_VIEW, gồm cả địa chỉ quay về sau khi
+    // đăng nhập) do MainActivity xử lý, không phải nội dung để gửi vào chat.
+    private fun handleIntent(intent: Intent) {
+        if (intent.type == null) return
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        val media = getMediaUris(intent) ?: return
+        val sink = eventSinkMedia
+        if (sink != null) {
+            sink.success(media.toString())
+            return
+        }
+        // Dart chưa nghe (chưa vào màn chính lần nào): giữ mọi lần chia sẻ cho getInitialMedia.
+        val waiting = initialMedia ?: JSONArray().also { initialMedia = it }
+        for (index in 0 until media.length()) {
+            waiting.put(media.get(index))
         }
     }
 
@@ -112,11 +100,6 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
         if (intent == null) return null
 
         return when (intent.action) {
-            Intent.ACTION_VIEW -> {
-                val uri = intent.data
-                toJsonObject(uri, null, intent.type)?.let { JSONArray(listOf(it)) }
-            }
-
             Intent.ACTION_SEND -> {
                 val uri = intent.parcelable<Uri>(Intent.EXTRA_STREAM)
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -202,7 +185,7 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         this.binding = binding
         binding.addOnNewIntentListener(this)
-        handleIntent(binding.activity.intent, true)
+        handleIntent(binding.activity.intent)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
@@ -219,7 +202,7 @@ class ReceiveSharingIntentPlugin : FlutterPlugin, ActivityAware, MethodCallHandl
     }
 
     override fun onNewIntent(intent: Intent): Boolean {
-        handleIntent(intent, false)
+        handleIntent(intent)
         return false
     }
 
