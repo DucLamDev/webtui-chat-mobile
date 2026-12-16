@@ -358,13 +358,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '$announcementsPath/:announcement_id',
         name: 'announcement-detail',
-        builder: (context, state) => _workspaceScoped(
-          state,
-          (workspaceId) => AnnouncementDetailScreen(
+        builder: (context, state) => _workspaceScoped(state, (workspaceId) {
+          final id = state.pathParameters['announcement_id'] ?? '';
+          return AnnouncementDetailScreen(
+            // Chuyển thẳng từ bài này sang bài khác là màn mới: mốc đã đọc /
+            // đã xác nhận của bài trước không dính sang.
+            key: ValueKey('announcement_$workspaceId/$id'),
             workspaceId: workspaceId,
-            announcementId: state.pathParameters['announcement_id'] ?? '',
-          ),
-        ),
+            announcementId: id,
+          );
+        }),
       ),
     ],
   );

@@ -27,8 +27,8 @@ String announcementFailureText(Object error) {
     }
     if (failure.hasCode('ANNOUNCEMENT_REMIND_TOO_SOON')) {
       return tr(
-        'Bạn vừa nhắc xong. Mỗi giờ chỉ nhắc được một lần, hãy thử lại sau.',
-        'You just sent a reminder. You can remind once an hour, please try again later.',
+        'Thông báo này vừa được nhắc. Mỗi giờ chỉ nhắc được một lần, hãy thử lại sau.',
+        'A reminder was just sent. This announcement can be reminded once an hour, please try again later.',
       );
     }
     if (failure.kind == FailureKind.forbidden) {

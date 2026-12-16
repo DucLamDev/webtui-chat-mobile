@@ -20,8 +20,9 @@ enum AnnouncementRecipientFilter {
   final String wire;
 }
 
-/// Nhãn trạng thái trên một dòng thông báo.
-enum AnnouncementBadge { needsAck, unread, withdrawn }
+/// Nhãn trạng thái trên một dòng thông báo. [requiresAck] chỉ dùng ở màn chi
+/// tiết: nói loại bài, không nói mình còn phải làm gì.
+enum AnnouncementBadge { needsAck, unread, withdrawn, requiresAck }
 
 final class AnnouncementAuthor {
   const AnnouncementAuthor({
@@ -102,6 +103,16 @@ final class Announcement {
     if (isWithdrawn) AnnouncementBadge.withdrawn,
     if (needsAck) AnnouncementBadge.needsAck,
     if (isUnread) AnnouncementBadge.unread,
+  ];
+
+  /// Nhãn ở màn chi tiết: chỉ loại không đổi trong lúc đang đọc. "Chưa đọc" và
+  /// "Cần xác nhận" của danh sách mất ngay khi mở / xác nhận xong, để ở đây thì
+  /// chữ của bài bị nhảy lên.
+  List<AnnouncementBadge> get detailBadges => [
+    if (isWithdrawn)
+      AnnouncementBadge.withdrawn
+    else if (requireAck)
+      AnnouncementBadge.requiresAck,
   ];
 
   Announcement withReceipt(AnnouncementReceipt receipt) => Announcement(

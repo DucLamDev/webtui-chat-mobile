@@ -426,5 +426,29 @@ void main() {
       expect(handled, isFalse);
       expect(value.queuedCount, 2);
     });
+
+    test('lỗi im lặng (ảnh không tải được lúc mất mạng) không báo', () async {
+      final value = await reporter();
+      final seen = <Object>[];
+      final original = FlutterError.onError;
+      final originalPlatform = PlatformDispatcher.instance.onError;
+      addTearDown(() {
+        value.uninstallHandlers();
+        FlutterError.onError = original;
+        PlatformDispatcher.instance.onError = originalPlatform;
+      });
+      FlutterError.onError = (details) => seen.add(details.exception);
+      value.installHandlers();
+      FlutterError.onError!(
+        FlutterErrorDetails(
+          exception: const SocketException('Mất mạng'),
+          stack: StackTrace.current,
+          silent: true,
+        ),
+      );
+      // Trình xử lý cũ vẫn nhận, chỉ không thành báo cáo.
+      expect(seen, hasLength(1));
+      expect(value.queuedCount, 0);
+    });
   });
 }

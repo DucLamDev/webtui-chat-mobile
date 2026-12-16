@@ -8,6 +8,7 @@ import '../../../../core/error/error_mapper.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../design_system/components/webtui_avatar.dart';
 import '../../../../design_system/components/webtui_dialogs.dart';
+import '../../../../design_system/components/webtui_fade_swap.dart';
 import '../../../../design_system/components/webtui_filter_chips.dart';
 import '../../../../design_system/components/webtui_states.dart';
 import '../../../../design_system/icons/webtui_icons.dart';
@@ -57,6 +58,18 @@ class _AnnouncementDetailScreenState
     announcementId: widget.announcementId.trim(),
   );
 
+  /// Gộp mốc vừa nhận với mốc đã có: trả lời "đã đọc" về sau trả lời "đã xác
+  /// nhận" (mạng chậm) không được làm nút xác nhận hiện lại.
+  void _applyReceipt(AnnouncementReceipt receipt) {
+    setState(() {
+      _receipt = AnnouncementReceipt(
+        myReadAt: receipt.myReadAt ?? _receipt?.myReadAt,
+        myAcknowledgedAt:
+            receipt.myAcknowledgedAt ?? _receipt?.myAcknowledgedAt,
+      );
+    });
+  }
+
   void _snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -77,7 +90,7 @@ class _AnnouncementDetailScreenState
       final receipt = result.valueOrNull;
       if (!mounted || receipt == null) return;
       _readDone = true;
-      setState(() => _receipt = receipt);
+      _applyReceipt(receipt);
       ref.invalidate(announcementSummaryProvider);
     }());
   }
@@ -89,7 +102,9 @@ class _AnnouncementDetailScreenState
         .read(announcementRepositoryProvider)
         .acknowledge(workspaceId: widget.workspaceId, announcementId: item.id);
     if (!mounted) return;
-    setState(() => _acknowledging = false);
+    final receipt = result.valueOrNull;
+    // Xác nhận xong: giữ vòng xoay tới khi nút mờ hẳn, không nháy lại chữ.
+    setState(() => _acknowledging = receipt?.myAcknowledgedAt != null);
     final failure = result.failureOrNull;
     if (failure != null) {
       _snack(announcementFailureText(failure));
@@ -99,7 +114,7 @@ class _AnnouncementDetailScreenState
       }
       return;
     }
-    setState(() => _receipt = result.valueOrNull);
+    if (receipt != null) _applyReceipt(receipt);
     ref.invalidate(announcementSummaryProvider);
   }
 
@@ -297,24 +312,31 @@ class _AnnouncementDetailScreenState
               ),
             ],
           ),
-          if (item.badges.isNotEmpty) ...[
+          if (item.detailBadges.isNotEmpty) ...[
             const SizedBox(height: 12),
-            AnnouncementBadges(badges: item.badges),
+            AnnouncementBadges(badges: item.detailBadges),
           ],
           const SizedBox(height: 16),
-          if (item.isWithdrawn)
-            _withdrawnNote(item)
-          else
+          if (item.isWithdrawn) _withdrawnNote(item),
+          // Bài đã thu hồi: máy chủ chỉ còn gửi nội dung cho người có quyền
+          // quản lý, để xem lại đã đăng gì.
+          if (item.isWithdrawn && item.body.trim().isNotEmpty)
+            const SizedBox(height: 16),
+          if (!item.isWithdrawn || item.body.trim().isNotEmpty)
             LinkifiedText(
               text: item.body,
               onOpenLink: (url) => openAnnouncementLink(context, ref, url),
             ),
-          if (item.canAcknowledge) ...[
+          if (item.canAcknowledge || item.hasAcknowledged) ...[
             const SizedBox(height: 24),
-            _ackButton(item),
-          ] else if (item.hasAcknowledged) ...[
-            const SizedBox(height: 24),
-            _ackDone(item),
+            WebTuiFadeSwap<bool>(
+              // Có khoá: số dòng phía trên đổi thì khối này vẫn được giữ lại
+              // (không dựng mới, mất đoạn mờ dần).
+              key: const ValueKey('announcement_ack'),
+              value: item.hasAcknowledged,
+              builder: (context, done) =>
+                  done ? _ackDone(item) : _ackButton(item),
+            ),
           ],
           if (item.canManage) ...[
             const SizedBox(height: 24),

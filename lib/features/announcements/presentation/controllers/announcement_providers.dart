@@ -126,33 +126,71 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
   final PageFetch<T> _fetch;
   final String Function(T item) _idOf;
   int _generation = 0;
+  bool _reloading = false;
 
-  /// Tải lại trang đầu. `false` khi lỗi (đã có dữ liệu thì giữ nguyên dữ
+  /// Người dùng cuộn tới cuối trong lúc đang tải lại: tải thêm ngay sau đó.
+  bool _moreAfterReload = false;
+
+  /// Tải lại từ đầu cho đủ số dòng đang có, để người đang xem trang sau không
+  /// bị kéo về trang đầu. `false` khi lỗi (đã có dữ liệu thì giữ nguyên dữ
   /// liệu cũ, nơi gọi tự báo cho người dùng).
   Future<bool> reload() async {
     final mine = ++_generation;
-    final hadItems = state.items.isNotEmpty;
-    if (!hadItems) state = const PagedState();
-    final result = await _fetch(null);
-    if (!mounted || mine != _generation) return true;
-    final ok = result.failureOrNull == null;
-    state = result.when(
-      success: (page) => PagedState(
-        items: page.items,
-        nextCursor: page.nextCursor,
+    final before = state;
+    final wanted = before.items.length;
+    _reloading = true;
+    if (wanted == 0) {
+      state = PagedState<T>();
+    } else if (before.loadingMore) {
+      // Lượt tải thêm đang chạy sẽ bị bỏ kết quả: không để vòng xoay treo lại.
+      state = PagedState<T>(
+        items: before.items,
+        nextCursor: before.nextCursor,
         loading: false,
-      ),
-      failure: (failure) {
+      );
+      _moreAfterReload = true;
+    }
+    final items = <T>[];
+    final seen = <String>{};
+    String? cursor;
+    var fresh = 0;
+    do {
+      final result = await _fetch(cursor);
+      if (!mounted || mine != _generation) return true;
+      final failure = result.failureOrNull;
+      if (failure != null) {
+        _reloading = false;
+        _moreAfterReload = false;
         // Làm mới lỗi mà đã có dữ liệu: giữ dữ liệu cũ, không xoá trắng màn.
-        if (hadItems) return state;
-        return PagedState(
-          loading: false,
-          error: announcementFailureText(failure),
-          forbidden: failure.kind == FailureKind.forbidden,
-        );
-      },
-    );
-    return ok;
+        if (wanted == 0) {
+          state = PagedState<T>(
+            loading: false,
+            error: announcementFailureText(failure),
+            forbidden: failure.kind == FailureKind.forbidden,
+          );
+        }
+        return false;
+      }
+      final page = result.valueOrNull!;
+      fresh = 0;
+      for (final item in page.items) {
+        if (!seen.add(_idOf(item))) continue;
+        items.add(item);
+        fresh++;
+      }
+      cursor = page.nextCursor;
+      // Trang không có gì mới thì dừng: con trỏ lặp không được gọi mãi.
+    } while (items.length < wanted &&
+        fresh > 0 &&
+        cursor != null &&
+        cursor.isNotEmpty);
+    _reloading = false;
+    state = PagedState<T>(items: items, nextCursor: cursor, loading: false);
+    if (_moreAfterReload) {
+      _moreAfterReload = false;
+      unawaited(loadMore());
+    }
+    return true;
   }
 
   /// Tải trang kế. Trang kế vừa lỗi thì chỉ tải lại khi người dùng bấm thử
@@ -166,8 +204,13 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
         cursor.isEmpty) {
       return;
     }
+    if (_reloading) {
+      // Con trỏ đang có sắp bị thay: nối trang bây giờ sẽ hụt một đoạn giữa.
+      _moreAfterReload = true;
+      return;
+    }
     final mine = _generation;
-    state = PagedState(
+    state = PagedState<T>(
       items: state.items,
       nextCursor: cursor,
       loading: false,
@@ -178,7 +221,7 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
     state = result.when(
       success: (page) {
         final seen = {for (final item in state.items) _idOf(item)};
-        return PagedState(
+        return PagedState<T>(
           items: [
             ...state.items,
             for (final item in page.items)
@@ -188,7 +231,7 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
           loading: false,
         );
       },
-      failure: (failure) => PagedState(
+      failure: (failure) => PagedState<T>(
         items: state.items,
         nextCursor: cursor,
         loading: false,

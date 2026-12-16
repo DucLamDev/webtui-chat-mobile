@@ -128,6 +128,9 @@ final class ClientErrorReporter {
       } else {
         FlutterError.presentError(details);
       }
+      // Lỗi "im lặng" (ảnh không tải được lúc mất mạng...) không phải lỗi của
+      // app: báo cả loại này sẽ che mất lỗi thật.
+      if (details.silent) return;
       final exception = details.exception;
       record(
         kind: ClientErrorKind.flutter,

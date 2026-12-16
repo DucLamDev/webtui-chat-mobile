@@ -23,6 +23,10 @@ String announcementBadgeLabel(AnnouncementBadge badge) => switch (badge) {
   AnnouncementBadge.needsAck => tr('Cần xác nhận', 'Needs confirmation'),
   AnnouncementBadge.unread => tr('Chưa đọc', 'Unread'),
   AnnouncementBadge.withdrawn => tr('Đã thu hồi', 'Withdrawn'),
+  AnnouncementBadge.requiresAck => tr(
+    'Yêu cầu xác nhận',
+    'Confirmation required',
+  ),
 };
 
 const _amberTextLight = Color(0xFF8F5400);
@@ -34,7 +38,7 @@ Color _badgeColor(AnnouncementBadge badge) {
   return switch (badge) {
     AnnouncementBadge.needsAck =>
       dark ? WebTuiColors.accentAmber : _amberTextLight,
-    AnnouncementBadge.unread =>
+    AnnouncementBadge.unread || AnnouncementBadge.requiresAck =>
       dark ? WebTuiColors.primary : WebTuiColors.primaryPressed,
     AnnouncementBadge.withdrawn =>
       dark ? WebTuiColors.textMuted : WebTuiColors.textSecondary,
@@ -238,7 +242,8 @@ class AnnouncementProgress extends StatelessWidget {
         ? (item.acknowledgedCount ?? 0)
         : (item.readCount ?? 0);
     final ratio = total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
-    final percent = (ratio * 100).round();
+    // Làm tròn xuống: còn một người chưa xong thì chưa được ghi 100%.
+    final percent = (ratio * 100).floor();
     final label = item.requireAck
         ? tr('$done / $total đã xác nhận', '$done / $total confirmed')
         : tr('$done / $total đã đọc', '$done / $total read');

@@ -8,14 +8,17 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
 - App tự ghi lỗi và lần sập (cả lỗi lúc mở app, lỗi khi đang nhận thông báo hay cuộc gọi lúc app chạy nền) rồi gửi cho
   quản trị công ty ở lần mở sau. Quản trị xem trong trang quản trị, mục "Lỗi ứng dụng". Gửi: loại lỗi, vị trí lỗi trong
   mã, tên màn hình, phiên bản app và hệ điều hành, gắn với tài khoản gặp lỗi. Số điện thoại, email, đường link, tên tệp
-  và mã bí mật được che trước khi lưu. Chưa gửi dòng máy và số bản dựng.
+  và mã bí mật được che trước khi lưu. Chưa gửi dòng máy và số bản dựng. Ảnh không tải được (mất mạng) không bị tính
+  là lỗi app.
 - Báo lỗi chỉ gửi bằng đúng tài khoản và máy chủ đã gặp lỗi; đăng xuất hoặc xoá tài khoản thì xoá báo lỗi đang chờ của
   máy chủ đó. Lỗi trùng chỉ tăng số lần; giữ tối đa 50 báo cáo chờ gửi, trong 7 ngày.
 - Cài đặt có công tắc "Tự gửi báo lỗi cho quản trị công ty" (mặc định bật). Tắt thì không ghi và xoá báo lỗi đang chờ.
 - Thông báo công ty (Công việc → Thông báo công ty): danh sách "Tất cả" / "Cần xử lý", số bài chờ xử lý trên ô. Mở bài
-  là tính đã đọc; bài cần xác nhận có nút "Đã đọc và xác nhận". Bấm thông báo đẩy thì mở thẳng bài.
+  là tính đã đọc; bài cần xác nhận có nút "Đã đọc và xác nhận". Bấm thông báo đẩy thì mở thẳng bài. Mở một bài rồi
+  quay lại vẫn ở đúng chỗ đang xem trong danh sách; mất mạng rồi có lại thì danh sách và số chờ xử lý tự cập nhật.
 - Người đăng bài (quyền quản lý thông báo) xem tiến độ đã đọc / đã xác nhận, lọc người nhận, nhắc người chưa đọc hoặc
-  chưa xác nhận (mỗi giờ một lần), thu hồi bài. Soạn bài mới vẫn làm trên web.
+  chưa xác nhận (mỗi giờ một lần), thu hồi bài. Bài đã thu hồi: người nhận chỉ còn thấy tiêu đề, người đăng vẫn xem
+  lại được nội dung. Tiến độ chỉ ghi 100% khi mọi người đã xong. Soạn bài mới vẫn làm trên web.
 - Chỉ hiện khi máy chủ đã có hai tính năng này (máy chủ bản 1.86.0 và 1.87.0). Trước khi phát hành: khai thêm "Dữ liệu
   sự cố" (Crash logs) trong Data safety (Google Play) và nhãn quyền riêng tư (App Store); tệp khai báo iPhone đã thêm.
 

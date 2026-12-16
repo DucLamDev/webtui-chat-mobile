@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -224,6 +226,43 @@ void main() {
       expect(find.text('Bài trùng'), findsNothing);
     });
 
+    testWidgets('mở bài ở trang sau rồi quay lại: vẫn ở chỗ đang xem', (
+      tester,
+    ) async {
+      AnnouncementPage page(int from, String? next) => AnnouncementPage(
+        items: [
+          for (var i = from; i < from + 12; i++)
+            fakeAnnouncement(
+              'p$i',
+              title: 'Bài $i',
+              myReadAt: DateTime.utc(2026),
+            ),
+        ],
+        nextCursor: next,
+      );
+      final repo = FakeAnnouncementRepository(
+        pages: {'': page(0, 'c2'), 'c2': page(12, null)},
+        detail: fakeAnnouncement('p20', myReadAt: DateTime.utc(2026)),
+      );
+      await tester.pumpWidget(_app(repo));
+      await tester.pumpAndSettle();
+      final item = find.byKey(const ValueKey('announcement_p20'));
+      await tester.scrollUntilVisible(
+        item,
+        300,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      final before = tester.getTopLeft(item).dy;
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(find.byType(AnnouncementDetailScreen), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(item, findsOneWidget);
+      expect(tester.getTopLeft(item).dy, moreOrLessEquals(before));
+    });
+
     testWidgets('tải thêm lỗi: cuộn không tự gọi lại, chỉ thử qua nút', (
       tester,
     ) async {
@@ -431,6 +470,87 @@ void main() {
       },
     );
 
+    testWidgets('trả lời "đã đọc" về sau "đã xác nhận": nút không hiện lại', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final repo = FakeAnnouncementRepository(
+        detail: fakeAnnouncement('a1', requireAck: true),
+      )..readGate = gate;
+      await tester.pumpWidget(_detail(repo));
+      await tester.pumpAndSettle();
+      expect(repo.calls, contains('read a1'));
+      await tester.tap(find.byKey(const Key('announcement_ack_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('announcement_ack_done')), findsOneWidget);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('announcement_ack_done')), findsOneWidget);
+      expect(find.byKey(const Key('announcement_ack_button')), findsNothing);
+    });
+
+    testWidgets('mở bài, xác nhận xong: chữ của bài không bị nhảy', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      final repo = FakeAnnouncementRepository(
+        detail: fakeAnnouncement('a1', requireAck: true),
+      )..readGate = gate;
+      await tester.pumpWidget(_detail(repo));
+      await tester.pumpAndSettle();
+      final body = find.byKey(const Key('announcement_body'));
+      final before = tester.getTopLeft(body).dy;
+      expect(find.text('Yêu cầu xác nhận'), findsOneWidget);
+      expect(find.text('Chưa đọc'), findsNothing);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(body).dy, before);
+      await tester.tap(find.byKey(const Key('announcement_ack_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('announcement_ack_done')), findsOneWidget);
+      expect(tester.getTopLeft(body).dy, before);
+    });
+
+    testWidgets('xác nhận xong: nút mờ dần rồi mới hiện dòng đã xác nhận', (
+      tester,
+    ) async {
+      final repo = FakeAnnouncementRepository(
+        detail: fakeAnnouncement('a1', requireAck: true),
+      );
+      await tester.pumpWidget(_detail(repo));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('announcement_ack_button'));
+      final done = find.byKey(const Key('announcement_ack_done'));
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      // Đang mờ đi: nút còn đó (vòng xoay, không nháy lại chữ), không bấm được.
+      expect(button, findsOneWidget);
+      expect(done, findsNothing);
+      expect(find.text('Đã đọc và xác nhận'), findsNothing);
+      expect(button.hitTestable(), findsNothing);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(done, findsOneWidget);
+    });
+
+    testWidgets('máy bật giảm chuyển động: đổi ngay', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final repo = FakeAnnouncementRepository(
+        detail: fakeAnnouncement('a1', requireAck: true),
+      );
+      await tester.pumpWidget(_detail(repo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('announcement_ack_button')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('announcement_ack_done')), findsOneWidget);
+    });
+
     for (final brightness in Brightness.values) {
       testWidgets('nút xác nhận đủ tương phản 4,5:1 (${brightness.name})', (
         tester,
@@ -509,6 +629,30 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('announcement_body')), findsNothing);
+    });
+
+    testWidgets('bài thu hồi: người có quyền vẫn xem lại được nội dung', (
+      tester,
+    ) async {
+      final repo = FakeAnnouncementRepository(
+        detail: fakeAnnouncement(
+          'a1',
+          body: 'Nội dung đã đăng',
+          canManage: true,
+          isRecipient: false,
+          withdrawnAt: DateTime.utc(2026, 12, 16),
+        ),
+      );
+      await tester.pumpWidget(_detail(repo));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('announcement_withdrawn_note')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Nội dung đã đăng', findRichText: true),
+        findsOneWidget,
+      );
     });
 
     testWidgets('liên kết http(s) trong nội dung bấm được', (tester) async {
@@ -631,6 +775,30 @@ void main() {
       await tester.tap(find.byKey(const Key('recipients_filter_pending')));
       await tester.pumpAndSettle();
       expect(repo.calls, contains('recipients pending '));
+    });
+
+    testWidgets('còn một người chưa xác nhận thì chưa ghi 100%', (
+      tester,
+    ) async {
+      for (final (done, label) in [(299, '99%'), (300, '100%')]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AnnouncementProgress(
+                announcement: fakeAnnouncement(
+                  'a1',
+                  requireAck: true,
+                  canManage: true,
+                  recipientCount: 300,
+                  readCount: 300,
+                  acknowledgedCount: done,
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(find.text(label), findsOneWidget);
+      }
     });
 
     testWidgets('hàng lọc người nhận thẳng lề với chữ trong thẻ quản lý', (

@@ -1889,8 +1889,10 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           if (event.type == ConversationRealtimeEventType.reconnected) {
             // Mỗi phòng đang mở cũng nhận sự kiện này; danh sách chỉ tải 1 lần.
             if (event.channelId.isNotEmpty) return;
-            // Sự kiện hiện diện trong lúc mất kết nối không được đẩy lại.
+            // Sự kiện hiện diện, thông báo công ty trong lúc mất kết nối không
+            // được đẩy lại.
             refreshPresenceNow(ref.read);
+            bumpAnnouncements(ref.read);
             final home = conversationHomeControllerProvider(workspaceId);
             unawaited(ref.read(home.notifier).syncSilently());
             // WebSocket nối lại = có mạng lại: gửi tin chờ của mọi hội thoại.

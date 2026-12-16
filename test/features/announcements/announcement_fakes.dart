@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:webtui_chat/core/error/failure.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/features/announcements/domain/entities/announcement.dart';
@@ -70,6 +72,9 @@ final class FakeAnnouncementRepository implements AnnouncementRepository {
   /// Con trỏ trang tải thêm bị lỗi mạng.
   final failingCursors = <String>{};
 
+  /// Đặt thì trả lời "đã đọc" chỉ về khi hoàn thành (mạng chậm).
+  Completer<void>? readGate;
+
   final calls = <String>[];
 
   @override
@@ -113,6 +118,7 @@ final class FakeAnnouncementRepository implements AnnouncementRepository {
     required String announcementId,
   }) async {
     calls.add('read $announcementId');
+    await readGate?.future;
     final failure = readFailure;
     if (failure != null) return FailureResult(failure);
     return Success(AnnouncementReceipt(myReadAt: DateTime.utc(2026, 12, 16)));
