@@ -142,4 +142,23 @@ void main() {
     expect(controller.state.items, ['a']);
     expect(controller.state.error, isNull);
   });
+
+  test('danh sách rỗng tải lại ngầm: giữ màn rỗng, không nháy vòng xoay, '
+      'lỗi cũng không thay màn rỗng bằng màn lỗi', () async {
+    await server.reply(0, [], null);
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.items, isEmpty);
+    final reloading = controller.reload();
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.error, isNull);
+    await server.fail(1);
+    expect(await reloading, isFalse);
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.error, isNull);
+    final again = controller.reload();
+    expect(controller.state.loading, isFalse);
+    await server.reply(2, ['moi'], null);
+    expect(await again, isTrue);
+    expect(controller.state.items, ['moi']);
+  });
 }

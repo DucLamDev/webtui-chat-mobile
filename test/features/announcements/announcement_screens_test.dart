@@ -850,6 +850,40 @@ void main() {
       );
     });
 
+    testWidgets(
+      'vừa bị thu quyền quản lý: bấm Nhắc báo "không có quyền làm việc này", '
+      'tải lại và ẩn nút quản lý',
+      (tester) async {
+        final repo = manager();
+        await tester.pumpWidget(_detail(repo));
+        await tester.pumpAndSettle();
+        final remind = find.byKey(const Key('announcement_remind_button'));
+        await tester.scrollUntilVisible(
+          remind,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(remind);
+        await tester.pumpAndSettle();
+        // Máy chủ đã thu quyền: Nhắc trả 403, bài tải lại không còn quyền.
+        repo.remindFailure = fakeFailure(FailureKind.forbidden);
+        repo.detail = fakeAnnouncement(
+          'a1',
+          requireAck: true,
+          recipientCount: 8,
+          readCount: 6,
+          acknowledgedCount: 2,
+        );
+        final gets = repo.calls.where((c) => c == 'get a1').length;
+        await tester.tap(remind);
+        await tester.pumpAndSettle();
+        expect(find.text('Bạn không có quyền làm việc này.'), findsOneWidget);
+        expect(find.text('Bạn không có quyền xem mục này.'), findsNothing);
+        expect(repo.calls.where((c) => c == 'get a1').length, gets + 1);
+        expect(remind, findsNothing);
+      },
+    );
+
     testWidgets('bài không cần xác nhận: nút nhắc người chưa đọc', (
       tester,
     ) async {

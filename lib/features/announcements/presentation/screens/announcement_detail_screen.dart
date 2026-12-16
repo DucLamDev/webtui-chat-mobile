@@ -107,7 +107,7 @@ class _AnnouncementDetailScreenState
     setState(() => _acknowledging = receipt?.myAcknowledgedAt != null);
     final failure = result.failureOrNull;
     if (failure != null) {
-      _snack(announcementFailureText(failure));
+      _snack(announcementFailureText(failure, action: true));
       // Bài vừa bị thu hồi / đổi: tải lại để màn khớp máy chủ.
       if (failure.hasCode('ANNOUNCEMENT_WITHDRAWN')) {
         bumpAnnouncements(ref.read);
@@ -128,7 +128,9 @@ class _AnnouncementDetailScreenState
     setState(() => _reminding = false);
     final failure = result.failureOrNull;
     if (failure != null) {
-      _snack(announcementFailureText(failure));
+      _snack(announcementFailureText(failure, action: true));
+      // Vừa bị thu quyền quản lý: tải lại để ẩn nút Nhắc / Thu hồi.
+      if (failure.kind == FailureKind.forbidden) bumpAnnouncements(ref.read);
       return;
     }
     final count = result.valueOrNull?.remindedCount ?? 0;
@@ -160,8 +162,9 @@ class _AnnouncementDetailScreenState
     setState(() => _withdrawing = false);
     final failure = result.failureOrNull;
     if (failure != null) {
-      _snack(announcementFailureText(failure));
-      if (failure.hasCode('ANNOUNCEMENT_WITHDRAWN')) {
+      _snack(announcementFailureText(failure, action: true));
+      if (failure.hasCode('ANNOUNCEMENT_WITHDRAWN') ||
+          failure.kind == FailureKind.forbidden) {
         bumpAnnouncements(ref.read);
       }
       return;

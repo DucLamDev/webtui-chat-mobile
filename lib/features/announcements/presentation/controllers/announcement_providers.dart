@@ -138,8 +138,11 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
     final mine = ++_generation;
     final before = state;
     final wanted = before.items.length;
+    // Đã tải xong (kể cả danh sách rỗng): tải lại ngầm, giữ màn đang thấy.
+    // Vòng xoay / màn lỗi chỉ cho lần tải đầu và lần thử lại sau lỗi.
+    final loaded = !before.loading && before.error == null;
     _reloading = true;
-    if (wanted == 0) {
+    if (!loaded) {
       state = PagedState<T>();
     } else if (before.loadingMore) {
       // Lượt tải thêm đang chạy sẽ bị bỏ kết quả: không để vòng xoay treo lại.
@@ -161,8 +164,8 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
       if (failure != null) {
         _reloading = false;
         _moreAfterReload = false;
-        // Làm mới lỗi mà đã có dữ liệu: giữ dữ liệu cũ, không xoá trắng màn.
-        if (wanted == 0) {
+        // Làm mới lỗi mà đã tải xong: giữ dữ liệu cũ, không xoá trắng màn.
+        if (!loaded) {
           state = PagedState<T>(
             loading: false,
             error: announcementFailureText(failure),

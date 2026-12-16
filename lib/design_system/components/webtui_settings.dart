@@ -39,9 +39,12 @@ class WebTuiSettingRow extends StatelessWidget {
   /// Dòng mở màn khác có mũi tên; dòng hành động (Đăng xuất) thì không.
   final bool showChevron;
 
-  /// Số dòng tối đa của tiêu đề / dòng phụ (`null` = không giới hạn) cho dòng
-  /// cần đọc trọn câu giải thích (vd. công tắc gửi dữ liệu).
+  /// Số dòng tối đa của tiêu đề; nhãn dài cạnh công tắc đặt 2 để xuống dòng
+  /// thay vì bị cắt ở màn hẹp.
   final int titleMaxLines;
+
+  /// Số dòng tối đa của dòng phụ (`null` = không giới hạn) cho dòng cần đọc
+  /// trọn câu giải thích (vd. công tắc gửi dữ liệu).
   final int? subtitleMaxLines;
 
   @override

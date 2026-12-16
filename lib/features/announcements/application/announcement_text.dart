@@ -3,8 +3,9 @@ import '../../../core/error/failure.dart';
 import '../../../l10n/app_strings.dart';
 
 /// Câu báo lỗi dễ hiểu cho Thông báo công ty (mã lỗi riêng của máy chủ được
-/// đổi thành câu cụ thể; còn lại dùng câu chung của app).
-String announcementFailureText(Object error) {
+/// đổi thành câu cụ thể; còn lại dùng câu chung của app). [action]: lỗi của
+/// một thao tác (xác nhận, nhắc, thu hồi) chứ không phải lúc xem.
+String announcementFailureText(Object error, {bool action = false}) {
   final failure = error is FailureException ? error.failure : error;
   if (failure is Failure) {
     if (failure.hasCode('ANNOUNCEMENT_NOT_FOUND')) {
@@ -32,10 +33,15 @@ String announcementFailureText(Object error) {
       );
     }
     if (failure.kind == FailureKind.forbidden) {
-      return tr(
-        'Bạn không có quyền xem mục này.',
-        'You don\'t have permission to view this.',
-      );
+      return action
+          ? tr(
+              'Bạn không có quyền làm việc này.',
+              'You don\'t have permission to do this.',
+            )
+          : tr(
+              'Bạn không có quyền xem mục này.',
+              'You don\'t have permission to view this.',
+            );
     }
   }
   return userFacingErrorMessage(error);
