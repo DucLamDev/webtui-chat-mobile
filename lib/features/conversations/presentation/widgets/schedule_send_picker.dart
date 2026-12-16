@@ -64,6 +64,21 @@ Future<DateTime?> pickScheduleSendTime(
   return when;
 }
 
+/// Thanh báo sau khi hẹn giờ xong, có nút "Xem" mở danh sách hẹn giờ. Tự mất
+/// sau 5 giây: thanh báo có nút bấm mặc định nằm lại mãi nên phải tắt `persist`.
+SnackBar messageScheduledSnackBar({required VoidCallback onView}) {
+  return SnackBar(
+    content: Text(tr('Đã lên lịch gửi tin nhắn.', 'Message scheduled.')),
+    duration: const Duration(seconds: 5),
+    persist: false,
+    action: SnackBarAction(
+      key: const Key('scheduled_view'),
+      label: tr('Xem', 'View'),
+      onPressed: onView,
+    ),
+  );
+}
+
 Future<DateTime?> _pickCustom(BuildContext context, DateTime now) async {
   final start = now.add(const Duration(hours: 1));
   final date = await showDatePicker(

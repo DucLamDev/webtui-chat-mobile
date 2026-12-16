@@ -1707,18 +1707,13 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       await controller.persistDraft();
       if (context.mounted) {
         _replaceDraftText('');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              tr('Đã lên lịch gửi tin nhắn.', 'Message scheduled.'),
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            messageScheduledSnackBar(
+              onView: () => router.push(scheduledItemsLocation(workspaceId)),
             ),
-            action: SnackBarAction(
-              key: const Key('scheduled_view'),
-              label: tr('Xem', 'View'),
-              onPressed: () => router.push(scheduledItemsLocation(workspaceId)),
-            ),
-          ),
-        );
+          );
       }
     } on Object catch (error) {
       if (context.mounted) {

@@ -37,6 +37,36 @@ void main() {
     });
   });
 
+  testWidgets('thanh báo đã hẹn giờ: có nút Xem và tự mất', (tester) async {
+    var viewed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(messageScheduledSnackBar(onView: () => viewed++)),
+              child: const Text('hẹn'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('hẹn'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã lên lịch gửi tin nhắn.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Đã lên lịch gửi tin nhắn.'), findsNothing);
+
+    await tester.tap(find.text('hẹn'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xem'));
+    await tester.pumpAndSettle();
+    expect(viewed, 1);
+  });
+
   group('hộp chọn giờ gửi', () {
     DateTime? result;
     var done = false;

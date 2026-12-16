@@ -1197,6 +1197,288 @@ void main() {
         expect(controller.state.listPrefs.hasLegacyState, isFalse);
       },
     );
+
+    // Để các lệnh chuyển chạy ngầm chạy hết.
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+    test('chuyển dở: mục đã lên máy chủ không bị đẩy lại ở lần sau', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = ConversationListPrefs(
+          pinned: const {'dm-old'},
+          hiddenAt: {'dm-new': DateTime.utc(2026, 11, 2)},
+        );
+      final stateRepo = _FakeStateRepository()..failFor['dm-new'] = _offline;
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await settle();
+      expect(stateRepo.server['dm-old']!.pinnedAt, isNotNull);
+      final saved = prefsRepo.saved['me:workspace-1']!;
+      expect(saved.pinned, isEmpty, reason: 'mục xong thì ghi ngay');
+      expect(saved.hiddenAt.keys, ['dm-new']);
+
+      // Bỏ ghim trên web (danh sách trả về không còn ghim) rồi đồng bộ lại.
+      stateRepo.server.remove('dm-old');
+      stateRepo.calls.clear();
+      await controller.syncSilently();
+      await settle();
+      expect(stateRepo.calls.map((c) => c.channelId), ['dm-new']);
+      expect(stateRepo.server['dm-old'], isNull);
+    });
+
+    test('mục máy chủ đã ghim sẵn: bỏ bản cũ ngay dù mục khác lỗi', () async {
+      final repository = twoChats();
+      repository.conversations = [
+        repository.conversations.first,
+        _summary(
+          id: 'dm-old',
+          channelId: 'dm-old',
+          updatedAt: DateTime.utc(2026, 11, 1),
+          pinnedAt: DateTime.utc(2026, 11, 20),
+        ),
+      ];
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-old', 'dm-new'},
+        );
+      final stateRepo = _FakeStateRepository()..failFor['dm-new'] = _offline;
+      final controller = _controller(
+        repository,
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await settle();
+      expect(prefsRepo.saved['me:workspace-1']!.pinned, {'dm-new'});
+    });
+
+    test('đóng danh sách giữa lúc chuyển: mục đã xong vẫn được ghi', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-old', 'dm-new'},
+        );
+      final stateRepo = _FakeStateRepository()
+        ..gateFor['dm-old'] = Completer<void>();
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      await controller.load();
+      controller.dispose();
+      stateRepo.gateFor['dm-old']!.complete();
+      await settle();
+      expect(stateRepo.calls, hasLength(1));
+      expect(prefsRepo.saved['me:workspace-1']!.pinned, {'dm-new'});
+    });
+
+    test('bỏ ghim mục chưa tới lượt chuyển: không bị ghim lại', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-new', 'dm-old'},
+        );
+      final stateRepo = _FakeStateRepository()
+        ..gateFor['dm-new'] = Completer<void>();
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(stateRepo.calls.single.channelId, 'dm-new');
+
+      // Đang chờ lệnh của dm-new thì người dùng bỏ ghim dm-old.
+      final old = controller.state.conversations.firstWhere(
+        (c) => c.channelId == 'dm-old',
+      );
+      expect(await controller.setPinned(old, false), isNull);
+      stateRepo.gateFor['dm-new']!.complete();
+      await settle();
+
+      expect(
+        stateRepo.calls.where((c) => c.channelId == 'dm-old').single.pinned,
+        isFalse,
+      );
+      expect(stateRepo.server['dm-old']!.pinnedAt, isNull);
+      expect(controller.state.listPrefs.hasLegacyState, isFalse);
+    });
+
+    test(
+      'bỏ ghim đúng mục đang chuyển: lệnh chạy sau, không ghim lại',
+      () async {
+        final prefsRepo = _FakeListPrefsRepository()
+          ..saved['me:workspace-1'] = const ConversationListPrefs(
+            pinned: {'dm-old'},
+          );
+        final stateRepo = _FakeStateRepository()
+          ..gateFor['dm-old'] = Completer<void>();
+        final controller = _controller(
+          twoChats(),
+          listPrefs: prefsRepo,
+          conversationState: stateRepo,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        final pending = controller.setPinned(
+          controller.state.inbox.first,
+          false,
+        );
+        await settle();
+        expect(stateRepo.calls, hasLength(1), reason: 'phải chờ lệnh chuyển');
+        expect(ids(controller), ['dm-new', 'dm-old']);
+        stateRepo.gateFor['dm-old']!.complete();
+        expect(await pending, isNull);
+        expect(stateRepo.calls.map((c) => c.pinned), [true, false]);
+        expect(controller.state.inbox.any((c) => c.favorite), isFalse);
+      },
+    );
+
+    test('ẩn mục có ghim cũ chưa chuyển: không bị ghim lại', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-new', 'dm-old'},
+        );
+      final stateRepo = _FakeStateRepository()
+        ..gateFor['dm-new'] = Completer<void>();
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      final old = controller.state.conversations.firstWhere(
+        (c) => c.channelId == 'dm-old',
+      );
+      expect(await controller.setHidden(old, true), isNull);
+      stateRepo.gateFor['dm-new']!.complete();
+      await settle();
+      expect(stateRepo.server['dm-old']!.pinnedAt, isNull);
+      expect(ids(controller), ['dm-new']);
+    });
+
+    test(
+      'máy chủ có mốc ẩn hết hiệu lực: lần ẩn cũ trên máy vẫn được đẩy',
+      () async {
+        final repository = twoChats();
+        repository.conversations = [
+          _summary(
+            id: 'dm-new',
+            channelId: 'dm-new',
+            updatedAt: DateTime.utc(2026, 11, 2),
+            hiddenAt: DateTime.utc(2026, 10, 1),
+          ),
+          repository.conversations.last,
+        ];
+        final stateRepo = _FakeStateRepository();
+        final controller = _controller(
+          repository,
+          listPrefs: _FakeListPrefsRepository()
+            ..saved['me:workspace-1'] = ConversationListPrefs(
+              hiddenAt: {'dm-new': DateTime.utc(2026, 11, 2)},
+            ),
+          conversationState: stateRepo,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        await settle();
+        expect(stateRepo.calls.single.hidden, isTrue);
+        expect(controller.state.listPrefs.hasLegacyState, isFalse);
+        expect(ids(controller), ['dm-old']);
+      },
+    );
+
+    test(
+      'hội thoại từng ẩn rồi hiện lại: ẩn lần nữa mất ngay, ghim thì không',
+      () async {
+        final repository = twoChats();
+        repository.conversations = [
+          _summary(
+            id: 'dm-new',
+            channelId: 'dm-new',
+            updatedAt: DateTime.utc(2026, 11, 2),
+            hiddenAt: DateTime.utc(2026, 10, 1),
+          ),
+          repository.conversations.last,
+        ];
+        final stateRepo = _FakeStateRepository()..gate = Completer<void>();
+        final controller = _controller(
+          repository,
+          conversationState: stateRepo,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        final pin = controller.setPinned(controller.state.inbox.first, true);
+        expect(ids(controller), ['dm-new', 'dm-old']);
+        final hide = controller.setHidden(controller.state.inbox.first, true);
+        expect(ids(controller), ['dm-old'], reason: 'chưa chờ máy chủ');
+        stateRepo.gate!.complete();
+        expect(await pin, isNull);
+        expect(await hide, isNull);
+        expect(ids(controller), ['dm-old']);
+      },
+    );
+
+    test(
+      'danh sách tải trước khi ghim về sau khi ghim xong: giữ ghim',
+      () async {
+        final repository = twoChats();
+        final stateRepo = _FakeStateRepository();
+        final controller = _controller(
+          repository,
+          conversationState: stateRepo,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        repository.listGate = Completer<void>();
+        final sync = controller.syncSilently();
+        await settle();
+        expect(
+          await controller.setPinned(controller.state.inbox.last, true),
+          isNull,
+        );
+        repository.listGate!.complete();
+        await sync;
+        expect(ids(controller), ['dm-old', 'dm-new']);
+        expect(
+          controller.state.inbox.first.pinnedAt,
+          stateRepo.server['dm-old']!.pinnedAt,
+        );
+
+        // Lần tải bắt đầu sau đó thì theo máy chủ (đã bỏ ghim ở web).
+        repository.listGate = null;
+        await controller.syncSilently();
+        expect(ids(controller), ['dm-new', 'dm-old']);
+      },
+    );
+
+    test('biết ghim / ẩn lưu ở máy chủ hay chỉ trên máy', () async {
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(twoChats(), conversationState: stateRepo);
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.savesStateOnServer, isNull);
+      await controller.setPinned(controller.state.inbox.last, true);
+      expect(controller.savesStateOnServer, isTrue);
+
+      final old = _controller(
+        twoChats(),
+        conversationState: _FakeStateRepository()..failWith = _missingApi,
+      );
+      addTearDown(old.dispose);
+      await old.load();
+      await old.setPinned(old.state.inbox.last, true);
+      expect(old.savesStateOnServer, isFalse);
+    });
   });
 }
 
@@ -1233,6 +1515,10 @@ final class _FakeStateRepository implements ConversationStateRepository {
   final List<({String channelId, bool? pinned, bool? hidden})> calls = [];
   Failure? failWith;
   Completer<void>? gate;
+
+  /// Lỗi / cổng chặn riêng cho từng kênh (ưu tiên hơn [failWith] / [gate]).
+  final Map<String, Failure> failFor = {};
+  final Map<String, Completer<void>> gateFor = {};
   DateTime clock = DateTime.utc(2026, 12, 1, 8);
 
   @override
@@ -1243,20 +1529,21 @@ final class _FakeStateRepository implements ConversationStateRepository {
     bool? hidden,
   }) async {
     calls.add((channelId: channelId, pinned: pinned, hidden: hidden));
-    final hold = gate;
+    final hold = gateFor[channelId] ?? gate;
     if (hold != null) await hold.future;
-    final fail = failWith;
+    final fail = failFor[channelId] ?? failWith;
     if (fail != null) return FailureResult(fail);
     clock = clock.add(const Duration(minutes: 1));
     final old = server[channelId];
     final next = ConversationUserState(
       channelId: channelId,
-      pinnedAt: pinned == null
+      // Như máy chủ: ẩn thì bỏ ghim, mốc ẩn là lúc ẩn gần nhất.
+      pinnedAt: hidden == true
+          ? null
+          : pinned == null
           ? old?.pinnedAt
           : (pinned ? old?.pinnedAt ?? clock : null),
-      hiddenAt: hidden == null
-          ? old?.hiddenAt
-          : (hidden ? old?.hiddenAt ?? clock : null),
+      hiddenAt: hidden == null ? old?.hiddenAt : (hidden ? clock : null),
       clearedAt: old?.clearedAt,
     );
     server[channelId] = next;
@@ -1458,11 +1745,16 @@ final class _FakeConversationRepository implements ConversationRepository {
   int channelLoads = 0;
   int contactLoads = 0;
 
+  /// Chặn lần tải danh sách: dữ liệu đã chụp nhưng về muộn.
+  Completer<void>? listGate;
+
   @override
   Future<Result<List<ConversationSummary>>> listDirectConversations({
     required String workspaceId,
   }) async {
-    return Success(conversations);
+    final snapshot = conversations;
+    await listGate?.future;
+    return Success(snapshot);
   }
 
   @override

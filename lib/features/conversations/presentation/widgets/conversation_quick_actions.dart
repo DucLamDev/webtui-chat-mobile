@@ -32,11 +32,11 @@ enum ConversationQuickAction {
 
 /// Danh sách thao tác cho một hội thoại, theo thứ tự hiện trên menu.
 ///
-/// - Ghim, chưa đọc, ẩn: lưu trên máy (máy chủ chưa có API).
+/// - Ghim, ẩn: lưu ở máy chủ (máy chủ cũ: trên máy). Chưa đọc: lưu trên máy.
 /// - Tắt thông báo: máy chủ (cài đặt báo của kênh).
 /// - Kênh nghiệp vụ: chỉ đánh dấu đã đọc / chưa đọc.
 /// - Xoá: nhóm xoá được → Xoá nhóm; rời được → Rời nhóm; còn lại (chat 1-1,
-///   chat bot, kênh không rời được) → gỡ khỏi danh sách trên máy.
+///   chat bot, kênh không rời được) → gỡ khỏi danh sách.
 /// - Báo xấu: chỉ chat 1-1 với người (máy chủ chỉ nhận báo cáo người / tin).
 List<ConversationQuickAction> conversationQuickActions(
   ConversationSummary conversation, {
@@ -305,6 +305,33 @@ Future<bool> _markReadOnServer(
   return result.isSuccess;
 }
 
+/// Câu hỏi lại trước khi xoá hội thoại khỏi danh sách. [savedOnServer]: `true`
+/// có hiệu lực trên mọi thiết bị, `false` chỉ máy này (máy chủ cũ), `null` chưa
+/// biết thì không hứa phạm vi.
+@visibleForTesting
+String removeConversationMessage(String title, {required bool? savedOnServer}) {
+  return switch (savedOnServer) {
+    true => tr(
+      '"$title" sẽ được gỡ khỏi danh sách trên mọi thiết bị của bạn. '
+          'Có tin nhắn mới thì hội thoại hiện lại.',
+      '"$title" will be removed from your list on all your devices. '
+          'It comes back when a new message arrives.',
+    ),
+    false => tr(
+      '"$title" sẽ được gỡ khỏi danh sách trên máy này. '
+          'Có tin nhắn mới thì hội thoại hiện lại.',
+      '"$title" will be removed from your list on this device. '
+          'It comes back when a new message arrives.',
+    ),
+    null => tr(
+      '"$title" sẽ được gỡ khỏi danh sách. '
+          'Có tin nhắn mới thì hội thoại hiện lại.',
+      '"$title" will be removed from your list. '
+          'It comes back when a new message arrives.',
+    ),
+  };
+}
+
 Future<void> runConversationQuickAction(
   BuildContext context,
   WidgetRef ref, {
@@ -395,11 +422,9 @@ Future<void> runConversationQuickAction(
       final confirmed = await showWebTuiConfirmDialog(
         context,
         title: tr('Xoá hội thoại?', 'Delete conversation?'),
-        message: tr(
-          '"${conversation.title}" sẽ được gỡ khỏi danh sách (trên mọi thiết '
-              'bị của bạn). Có tin nhắn mới thì hội thoại hiện lại.',
-          '"${conversation.title}" will be removed from your list on all '
-              'your devices. It comes back when a new message arrives.',
+        message: removeConversationMessage(
+          conversation.title,
+          savedOnServer: controller.savesStateOnServer,
         ),
         confirmLabel: tr('Xoá', 'Delete'),
         destructive: true,

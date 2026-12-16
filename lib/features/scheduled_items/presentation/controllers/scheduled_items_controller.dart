@@ -76,6 +76,8 @@ final class ScheduledItemsController
   final String workspaceId;
   // Lượt tải mới nhất mới được ghi kết quả (kéo làm mới liên tiếp không lẫn).
   int _generation = 0;
+  // Mục đã huỷ / xoá xong: lượt tải bắt đầu trước đó về sau không hiện lại.
+  final Set<String> _removedIds = {};
 
   /// Tải cả hai phần; [silent] giữ danh sách đang hiện (kéo để làm mới).
   Future<void> load({bool silent = false}) async {
@@ -102,7 +104,9 @@ final class ScheduledItemsController
         // Tin đã gửi / đã huỷ không cần hiện; tin gửi lỗi vẫn hiện để biết.
         (items) => [
           for (final item in items)
-            if (item.isPending || item.isFailed) item,
+            if ((item.isPending || item.isFailed) &&
+                !_removedIds.contains(item.id))
+              item,
         ],
       ),
       reminders: _section(
@@ -110,7 +114,7 @@ final class ScheduledItemsController
         state.reminders,
         (items) => [
           for (final item in items)
-            if (item.isPending) item,
+            if (item.isPending && !_removedIds.contains(item.id)) item,
         ],
       ),
     );
@@ -187,6 +191,7 @@ final class ScheduledItemsController
     state = state.copyWith(busyIds: {...state.busyIds}..remove(id));
     switch (result) {
       case Success<void>():
+        _removedIds.add(id);
         onRemoved();
         return null;
       case FailureResult<void>(failure: final failure):

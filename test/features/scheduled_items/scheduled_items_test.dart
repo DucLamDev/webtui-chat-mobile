@@ -45,6 +45,7 @@ final class _Repo implements ScheduledItemsRepository {
   Result<List<MessageReminderItem>> reminders = const Success([]);
   Failure? cancelFailure;
   Completer<void>? gate;
+  Completer<void>? listGate;
   final cancelled = <String>[];
   final deleted = <String>[];
   int listCalls = 0;
@@ -54,7 +55,9 @@ final class _Repo implements ScheduledItemsRepository {
     required String workspaceId,
   }) async {
     listCalls++;
-    return scheduled;
+    final result = scheduled;
+    await listGate?.future;
+    return result;
   }
 
   @override
@@ -166,6 +169,23 @@ void main() {
       expect(repo.listCalls, greaterThan(calls));
       expect(c.state.busyIds, isEmpty);
     });
+
+    test(
+      'danh sách tải trước khi huỷ về muộn: mục đã huỷ không hiện lại',
+      () async {
+        final repo = _Repo()..scheduled = Success([_msg('a'), _msg('b')]);
+        final c = _controller(repo);
+        addTearDown(c.dispose);
+        await c.load();
+
+        repo.listGate = Completer<void>();
+        final reload = c.load(silent: true);
+        expect(await c.cancelScheduled('a'), isNull);
+        repo.listGate!.complete();
+        await reload;
+        expect(c.state.scheduled.items.map((e) => e.id), ['b']);
+      },
+    );
 
     test('xoá lời nhắc', () async {
       final repo = _Repo()..reminders = Success([_rem('r1'), _rem('r2')]);
