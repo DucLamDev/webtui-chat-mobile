@@ -580,6 +580,7 @@ final class SelfHostedCapabilities {
 
   /// Máy chủ có trạng thái Bận (`/users/me/status`, trường `busy` ở hiện diện).
   final bool userStatus;
+
   /// Máy chủ nhận báo lỗi tự gửi của app (`client-errors`).
   final bool clientErrors;
 
