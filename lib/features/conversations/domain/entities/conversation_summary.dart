@@ -41,6 +41,9 @@ final class ConversationSummary {
     this.canPost = true,
     this.canManageGroup = false,
     this.canAssignAdmins = false,
+    this.pinnedAt,
+    this.hiddenAt,
+    this.clearedAt,
   });
 
   final String id;
@@ -106,6 +109,13 @@ final class ConversationSummary {
   /// nhóm cũng được); máy chủ cũ không trả trường này thì lùi về [canManage].
   bool get canManageJoinRequests => canManageGroup || canManage;
 
+  /// Trạng thái hội thoại riêng của người dùng, lưu ở máy chủ nên web và mọi
+  /// máy thấy giống nhau (`pinned_at`, `hidden_at`, `cleared_at`). `null` =
+  /// không ghim / không ẩn / chưa xoá phía mình.
+  final DateTime? pinnedAt;
+  final DateTime? hiddenAt;
+  final DateTime? clearedAt;
+
   /// Kênh đã có tin nhắn (theo [lastMessageAt]).
   bool get hasMessages => lastMessageAt != null;
 
@@ -148,6 +158,9 @@ final class ConversationSummary {
     bool? muted,
     String? title,
     PostingMode? postingMode,
+    DateTime? pinnedAt,
+    DateTime? hiddenAt,
+    DateTime? clearedAt,
   }) {
     return ConversationSummary(
       id: id,
@@ -181,6 +194,54 @@ final class ConversationSummary {
       canPost: canPost,
       canManageGroup: canManageGroup,
       canAssignAdmins: canAssignAdmins,
+      pinnedAt: pinnedAt ?? this.pinnedAt,
+      hiddenAt: hiddenAt ?? this.hiddenAt,
+      clearedAt: clearedAt ?? this.clearedAt,
+    );
+  }
+
+  /// Bản có đúng trạng thái ghim / ẩn / xoá cho trước (`null` là bỏ), khác
+  /// [copyWith] chỉ ghi đè giá trị khác `null`. [favorite] theo [pinnedAt].
+  ConversationSummary withConversationState({
+    DateTime? pinnedAt,
+    DateTime? hiddenAt,
+    DateTime? clearedAt,
+  }) {
+    return ConversationSummary(
+      id: id,
+      workspaceId: workspaceId,
+      channelId: channelId,
+      kind: kind,
+      title: title,
+      preview: preview,
+      updatedAt: updatedAt,
+      avatarLabel: avatarLabel,
+      avatarUrl: avatarUrl,
+      gender: gender,
+      peerUserId: peerUserId,
+      unreadCount: unreadCount,
+      favorite: pinnedAt != null,
+      muted: muted,
+      memberCount: memberCount,
+      participantIds: participantIds,
+      channelVisibility: channelVisibility,
+      membershipStatus: membershipStatus,
+      canManage: canManage,
+      canLeave: canLeave,
+      canDelete: canDelete,
+      privateSessionMode: privateSessionMode,
+      isAutomation: isAutomation,
+      noticeBot: noticeBot,
+      slug: slug,
+      lastMessageAt: lastMessageAt,
+      myRole: myRole,
+      postingMode: postingMode,
+      canPost: canPost,
+      canManageGroup: canManageGroup,
+      canAssignAdmins: canAssignAdmins,
+      pinnedAt: pinnedAt,
+      hiddenAt: hiddenAt,
+      clearedAt: clearedAt,
     );
   }
 }

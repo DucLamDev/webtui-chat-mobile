@@ -45,6 +45,43 @@ List<GroupMemberAction> _actions(
 );
 
 void main() {
+  group('vai trò nhóm và ghim / ẩn không làm mất nhau', () {
+    final pinnedAt = DateTime.utc(2026, 12, 12);
+    final group = ConversationSummary(
+      id: 'c1',
+      workspaceId: 'ws',
+      channelId: 'c1',
+      kind: ConversationKind.channel,
+      title: 'Nhóm',
+      preview: '',
+      updatedAt: DateTime.utc(2026, 12, 10),
+      myRole: GroupRole.admin,
+      postingMode: PostingMode.admins,
+      canPost: false,
+      canManageGroup: true,
+      canAssignAdmins: true,
+    );
+
+    test('ghim rồi vẫn giữ vai trò, chế độ nhắn và các quyền', () {
+      final pinned = group.withConversationState(pinnedAt: pinnedAt);
+      expect(pinned.favorite, isTrue);
+      expect(pinned.myRole, GroupRole.admin);
+      expect(pinned.postingMode, PostingMode.admins);
+      expect(pinned.canPost, isFalse);
+      expect(pinned.canManageGroup, isTrue);
+      expect(pinned.canAssignAdmins, isTrue);
+    });
+
+    test('đổi tên, đổi chế độ nhắn vẫn giữ ghim', () {
+      final renamed = group
+          .withConversationState(pinnedAt: pinnedAt)
+          .copyWith(title: 'Nhóm mới', postingMode: PostingMode.everyone);
+      expect(renamed.title, 'Nhóm mới');
+      expect(renamed.postingMode, PostingMode.everyone);
+      expect(renamed.pinnedAt, pinnedAt);
+    });
+  });
+
   group('ai thấy mục nào với một thành viên', () {
     test('trưởng nhóm (đủ hai quyền): thành viên thường và phó nhóm', () {
       final owner = _channel(manage: true, assign: true);

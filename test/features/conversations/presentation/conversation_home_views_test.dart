@@ -21,6 +21,7 @@ import 'package:webtui_chat/features/conversations/presentation/controllers/conv
 import 'package:webtui_chat/features/conversations/presentation/controllers/messages_tab_unread.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/notice_bot_identity.dart';
 import 'package:webtui_chat/features/conversations/presentation/widgets/conversation_home_views.dart';
+import 'package:webtui_chat/features/conversations/presentation/widgets/conversation_quick_actions.dart';
 import 'package:webtui_chat/features/customer_tickets/application/customer_ticket_access_policy.dart';
 import 'package:webtui_chat/features/customer_tickets/presentation/controllers/customer_ticket_access_provider.dart';
 import 'package:webtui_chat/features/inbox/application/inbox_access_policy.dart';
@@ -645,6 +646,42 @@ void main() {
           'conversation-action-'.length,
         ),
     ];
+
+    testWidgets('mỗi mục có icon đầu dòng; Xoá: icon cùng màu đỏ với chữ', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        automation: false,
+        directs: [_item('dm-a', 'An', channel: false, peer: 'user-an')],
+      );
+      await tester.longPress(find.text('An'));
+      await tester.pumpAndSettle();
+      final names = menuLabels(tester);
+      expect(names, isNotEmpty);
+      for (final name in names) {
+        final item = find.byKey(ValueKey('conversation-action-$name'));
+        final action = ConversationQuickAction.values.byName(name);
+        expect(
+          find.descendant(
+            of: item,
+            matching: find.byIcon(conversationQuickActionIcon(action)),
+          ),
+          findsOneWidget,
+          reason: name,
+        );
+      }
+      final remove = find.byKey(
+        const ValueKey('conversation-action-removeFromList'),
+      );
+      final icon = tester.widget<Icon>(
+        find.descendant(of: remove, matching: find.byType(Icon)),
+      );
+      final label = tester.widget<Text>(
+        find.descendant(of: remove, matching: find.text('Xoá hội thoại')),
+      );
+      expect(icon.color, label.style!.color);
+    });
 
     testWidgets('chat 1-1: đủ thao tác kiểu Zalo, bấm Ghim thì lên đầu', (
       tester,

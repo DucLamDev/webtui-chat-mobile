@@ -382,6 +382,9 @@ Map<String, Object?> _conversationToJson(ConversationSummary item) {
     'canPost': item.canPost,
     'canManageGroup': item.canManageGroup,
     'canAssignAdmins': item.canAssignAdmins,
+    'pinnedAt': item.pinnedAt?.toUtc().toIso8601String(),
+    'hiddenAt': item.hiddenAt?.toUtc().toIso8601String(),
+    'clearedAt': item.clearedAt?.toUtc().toIso8601String(),
   };
 }
 
@@ -409,7 +412,7 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
       _int(json['unreadCount']),
       privateSessionMode: _bool(json['privateSessionMode']),
     ),
-    favorite: _bool(json['favorite']),
+    favorite: _bool(json['favorite']) || _dateTime(json['pinnedAt']) != null,
     muted: _bool(json['muted']),
     memberCount: _int(json['memberCount']),
     participantIds: _stringList(json['participantIds']),
@@ -437,6 +440,9 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
     canPost: json['canPost'] != false,
     canManageGroup: _bool(json['canManageGroup']),
     canAssignAdmins: _bool(json['canAssignAdmins']),
+    pinnedAt: _dateTime(json['pinnedAt']),
+    hiddenAt: _dateTime(json['hiddenAt']),
+    clearedAt: _dateTime(json['clearedAt']),
   );
 }
 

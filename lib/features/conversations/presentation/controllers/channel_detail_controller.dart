@@ -292,6 +292,9 @@ final class ChannelDetailController extends StateNotifier<ChannelDetailState> {
       canPost: current.canPost,
       canManageGroup: current.canManageGroup,
       canAssignAdmins: current.canAssignAdmins,
+      pinnedAt: current.pinnedAt,
+      hiddenAt: current.hiddenAt,
+      clearedAt: current.clearedAt,
     );
   }
 

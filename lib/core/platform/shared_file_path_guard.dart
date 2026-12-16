@@ -4,8 +4,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 /// Thư mục con trong thư mục tạm của app mà plugin chia sẻ (bản trong
-/// `third_party/receive_sharing_intent`) chép tệp nhận được vào. Phải khớp
-/// `SharedFileNames.SHARE_CACHE_DIR` phía Android.
+/// `third_party/receive_sharing_intent`) đưa tệp nhận được vào. Phải khớp
+/// `SharedFileNames.SHARE_CACHE_DIR` phía Android và `cacheDirectoryName` phía
+/// iPhone.
 const String sharedIntentCacheDirName = 'receive_sharing_intent';
 
 enum SharedFileRejection {
@@ -121,11 +122,11 @@ final class SharedFilePathGuard {
   }
 }
 
-/// Guard theo nền tảng đang chạy. Android: chỉ nhận thư mục chia sẻ tạm mà
-/// plugin chép vào. Nền tảng khác chưa có luồng nhận tệp chia sẻ nên không
-/// nhận tệp nào.
+/// Guard theo nền tảng đang chạy. Android và iPhone chỉ nhận thư mục chia sẻ
+/// tạm mà plugin đưa tệp vào (trên iPhone là `Library/Caches`). Nền tảng khác
+/// không có luồng nhận tệp chia sẻ nên không nhận tệp nào.
 Future<SharedFilePathGuard> createPlatformSharedFilePathGuard() async {
-  if (!Platform.isAndroid) {
+  if (!Platform.isAndroid && !Platform.isIOS) {
     return const SharedFilePathGuard(allowedRoots: []);
   }
   final temporary = await getTemporaryDirectory();
@@ -137,9 +138,11 @@ Future<SharedFilePathGuard> createPlatformSharedFilePathGuard() async {
     privateRoots: [
       support.path,
       documents.path,
-      p.join(appDataDir, 'databases'),
-      p.join(appDataDir, 'shared_prefs'),
-      p.join(appDataDir, 'no_backup'),
+      if (Platform.isAndroid) ...[
+        p.join(appDataDir, 'databases'),
+        p.join(appDataDir, 'shared_prefs'),
+        p.join(appDataDir, 'no_backup'),
+      ],
     ],
   );
 }

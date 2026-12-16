@@ -51,4 +51,13 @@ void main() {
     );
     expect(position.left, 12);
   });
+
+  test('câu hỏi xoá hội thoại nói đúng phạm vi lưu', () {
+    String message(bool? savedOnServer) =>
+        removeConversationMessage('An', savedOnServer: savedOnServer);
+    expect(message(true), contains('trên mọi thiết bị của bạn'));
+    expect(message(false), contains('trên máy này'));
+    expect(message(null), isNot(contains('thiết bị')));
+    expect(message(null), isNot(contains('trên máy này')));
+  });
 }

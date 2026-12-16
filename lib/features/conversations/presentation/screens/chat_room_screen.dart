@@ -25,6 +25,7 @@ import '../../../customer_tickets/presentation/controllers/customer_ticket_acces
 import '../../../moderation/presentation/controllers/moderation_controller.dart';
 import '../../../moderation/presentation/widgets/moderation_actions.dart';
 import '../../../my_notes/presentation/widgets/save_message_to_my_note.dart';
+import '../../../scheduled_items/presentation/screens/scheduled_items_screen.dart';
 import '../../../work_hub/presentation/widgets/work_apps_grid.dart';
 import '../../../workspace/presentation/controllers/workspace_controller.dart';
 import '../../application/chat_message_extras.dart';
@@ -62,8 +63,10 @@ import '../widgets/message_cards/streaming_message_bubble.dart';
 import '../widgets/message_extras_widgets.dart';
 import '../widgets/message_media_widgets.dart';
 import '../widgets/message_parts/secret_message_widgets.dart';
+import '../widgets/message_receipts_sheet.dart';
 import '../widgets/notice_bot_mute_action.dart';
 import '../widgets/notice_bot_read_only_bar.dart';
+import '../widgets/schedule_send_picker.dart';
 import '../widgets/task_editor_sheet.dart';
 import '../widgets/voice_transcript_view.dart';
 import 'qr_scanner_screen.dart';
@@ -1714,59 +1717,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       );
       return;
     }
-    final delay = await showModalBottomSheet<Duration>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            WebTuiSpacing.lg,
-            WebTuiSpacing.sm,
-            WebTuiSpacing.lg,
-            WebTuiSpacing.lg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                tr('Hẹn giờ gửi', 'Schedule send'),
-                style: WebTuiTypography.titleMedium.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: WebTuiSpacing.md),
-              ListTile(
-                leading: const Icon(Icons.timer_outlined),
-                title: Text(tr('Sau 15 phút', 'In 15 minutes')),
-                onTap: () =>
-                    Navigator.pop(context, const Duration(minutes: 15)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.schedule_outlined),
-                title: Text(tr('Sau 1 giờ', 'In 1 hour')),
-                onTap: () => Navigator.pop(context, const Duration(hours: 1)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.wb_sunny_outlined),
-                title: Text(tr('Sáng mai', 'Tomorrow morning')),
-                onTap: () {
-                  final now = DateTime.now();
-                  final tomorrow = DateTime(
-                    now.year,
-                    now.month,
-                    now.day + 1,
-                    8,
-                  );
-                  Navigator.pop(context, tomorrow.difference(now));
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (delay == null) return;
+    // Giữ bộ điều hướng trước: nút "Xem" của thông báo có thể bấm sau khi rời phòng.
+    final router = GoRouter.of(context);
+    final when = await pickScheduleSendTime(context);
+    if (when == null || !context.mounted) return;
     try {
       await ref
           .read(conversationRemoteDataSourceProvider)
@@ -1774,19 +1728,19 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
             workspaceId: workspaceId,
             channelId: widget.channelId,
             body: body,
-            scheduledFor: DateTime.now().add(delay),
+            scheduledFor: when,
           );
       controller.updateDraft('');
       await controller.persistDraft();
       if (context.mounted) {
         _replaceDraftText('');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              tr('Đã lên lịch gửi tin nhắn.', 'Message scheduled.'),
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            messageScheduledSnackBar(
+              onView: () => router.push(scheduledItemsLocation(workspaceId)),
             ),
-          ),
-        );
+          );
       }
     } on Object catch (error) {
       if (context.mounted) {
@@ -4724,6 +4678,14 @@ class _MessageQuickActions {
             ),
           ),
         ),
+      if (_canShowReceipts(message))
+        MessageActionItem(
+          id: 'receipts',
+          label: tr('Ai đã xem', 'Seen by'),
+          icon: WebTuiIcons.seen,
+          color: workAppTeal,
+          onSelected: () => unawaited(_openReceipts(hostContext, message)),
+        ),
       MessageActionItem(
         id: 'thread',
         label: 'Thread',
@@ -4835,6 +4797,33 @@ class _MessageQuickActions {
       onForward(message, normalized);
     }
   }
+}
+
+/// Tin mình gửi đã lên máy chủ (không chờ gửi, không bị thu hồi, không bí mật):
+/// xem được ai đã xem / đã nhận. Máy chủ vẫn kiểm lại quyền.
+bool _canShowReceipts(ChatMessage message) =>
+    message.isMine &&
+    !message.isSystem &&
+    !message.isDeleted &&
+    !message.isSecret &&
+    !const {
+      'uploading',
+      'queued',
+      'sending',
+      'failed',
+    }.contains(message.deliveryStatus);
+
+Future<void> _openReceipts(BuildContext context, ChatMessage message) {
+  if (!context.mounted) return Future.value();
+  final container = ProviderScope.containerOf(context, listen: false);
+  return showMessageReceiptsSheet(
+    context,
+    repository: container.read(messageReceiptsRepositoryProvider),
+    workspaceId: message.workspaceId,
+    channelId: message.channelId,
+    messageId: message.id,
+    sentAt: message.createdAt,
+  );
 }
 
 MessageActionItem _selectAction(

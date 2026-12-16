@@ -9,6 +9,7 @@ import '../../../../app/providers/foundation_providers.dart';
 import '../../../../design_system/components/webtui_seamless.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
+import '../../../scheduled_items/presentation/screens/scheduled_items_screen.dart';
 import '../../application/use_cases/work_hub_use_cases.dart';
 import '../../domain/entities/work_hub.dart';
 import '../controllers/work_hub_providers.dart';
@@ -200,6 +201,15 @@ class WorkAppsSection extends ConsumerWidget {
             queryParameters: {'workspaceId': workspaceId},
           ).toString(),
         ),
+      ),
+      // Đường dẫn hẹn giờ / nhắc có từ lâu ở máy chủ; máy chủ cũ thì màn tự báo
+      // "chưa hỗ trợ", nên ô luôn hiện.
+      _AppTile(
+        key: const Key('app_scheduled'),
+        icon: Icons.alarm_rounded,
+        label: tr('Hẹn giờ & nhắc', 'Scheduled'),
+        color: workAppRed,
+        onTap: () => context.push(scheduledItemsLocation(workspaceId)),
       ),
       for (final app in extraApps)
         _AppTile(

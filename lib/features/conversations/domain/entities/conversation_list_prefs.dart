@@ -2,15 +2,15 @@ import 'dart:convert';
 
 import 'conversation_summary.dart';
 
-/// Tuỳ chọn danh sách hội thoại lưu trên máy (máy chủ chưa có API): ghim, đánh
-/// dấu chưa đọc, ẩn / gỡ khỏi danh sách. Khoá theo `channelId`.
+/// Tuỳ chọn danh sách hội thoại lưu trên máy. Ghim và ẩn lưu ở máy chủ (xem
+/// [ConversationSummary.pinnedAt] / `hiddenAt`) nên đồng bộ với web; ở đây
+/// còn:
 ///
-/// - Ghim: [pinned] ghim trên máy; [unpinned] bỏ ghim một hội thoại máy chủ
-///   đang báo là ghim (`is_favorite`).
 /// - Chưa đọc: hội thoại không còn tin chưa đọc vẫn hiện chấm / số 1 cho tới
-///   khi mở lại.
-/// - Ẩn: ẩn tới khi có tin mới hơn lúc ẩn (`updatedAt` sau mốc ẩn) thì tự hiện
-///   lại; vẫn tìm thấy bằng ô tìm.
+///   khi mở lại (chỉ có trên máy này).
+/// - Ghim / ẩn trên máy ([pinned], [hiddenAt]): do bản app trước lưu, chờ đẩy
+///   lên máy chủ một lần rồi xoá (xem [withoutLegacyState]); hoặc là nơi lưu
+///   chính khi máy chủ chưa có API trạng thái hội thoại (máy chủ cũ).
 final class ConversationListPrefs {
   const ConversationListPrefs({
     this.pinned = const {},
@@ -19,6 +19,7 @@ final class ConversationListPrefs {
     this.hiddenAt = const {},
   });
 
+  /// Ghim / ẩn trên máy (bản cũ chờ đẩy lên máy chủ, hoặc máy chủ cũ).
   final Set<String> pinned;
   final Set<String> unpinned;
   final Set<String> markedUnread;
@@ -32,12 +33,12 @@ final class ConversationListPrefs {
       markedUnread.isEmpty &&
       hiddenAt.isEmpty;
 
-  bool isPinned(ConversationSummary item) {
-    final id = item.channelId;
-    if (pinned.contains(id)) return true;
-    if (unpinned.contains(id)) return false;
-    return item.favorite;
-  }
+  /// Còn ghim / ẩn cũ trên máy chưa đẩy lên máy chủ.
+  bool get hasLegacyState => pinned.isNotEmpty || hiddenAt.isNotEmpty;
+
+  /// Ghim theo máy chủ hoặc ghim trên máy.
+  bool isPinned(ConversationSummary item) =>
+      item.favorite || pinned.contains(item.channelId);
 
   bool isMarkedUnread(ConversationSummary item) =>
       markedUnread.contains(item.channelId);
@@ -46,15 +47,20 @@ final class ConversationListPrefs {
   static DateTime activityOf(ConversationSummary item) =>
       item.lastMessageAt ?? item.updatedAt;
 
-  /// Đang ẩn: có mốc ẩn và chưa có hoạt động nào mới hơn mốc đó.
+  /// Đang ẩn: có mốc ẩn (của máy chủ, hoặc trên máy) và chưa có tin nào mới
+  /// hơn mốc đó; có tin mới thì tự hiện lại. Giống web, chỉ xét mốc ẩn: "xoá
+  /// phía tôi" đã đặt luôn mốc ẩn, còn bỏ ẩn thì hiện lại dù đã xoá phía mình.
   bool isHidden(ConversationSummary item) {
-    final at = hiddenAt[item.channelId];
-    return at != null && !activityOf(item).isAfter(at);
+    final activity = activityOf(item);
+    final hidden = item.hiddenAt;
+    if (hidden != null && !activity.isAfter(hidden)) return true;
+    final local = hiddenAt[item.channelId];
+    return local != null && !activity.isAfter(local);
   }
 
-  /// Bản hội thoại sau khi áp ghim / chưa đọc của máy.
+  /// Bản hội thoại sau khi áp ghim trên máy và đánh dấu chưa đọc.
   ConversationSummary apply(ConversationSummary item) {
-    if (isEmpty) return item;
+    if (markedUnread.isEmpty && pinned.isEmpty) return item;
     final favorite = isPinned(item);
     final unread = isMarkedUnread(item) && item.unreadCount == 0
         ? 1
@@ -63,50 +69,32 @@ final class ConversationListPrefs {
     return item.copyWith(favorite: favorite, unreadCount: unread);
   }
 
-  /// Ghim / bỏ ghim trên máy; ghi đè giá trị ghim của máy chủ.
+  /// Ghim / bỏ ghim trên máy (máy chủ cũ chưa lưu được ghim).
   ConversationListPrefs withPinned(String channelId, bool value) {
-    final nextPinned = {...pinned};
-    final nextUnpinned = {...unpinned};
-    if (value) {
-      nextPinned.add(channelId);
-      nextUnpinned.remove(channelId);
-    } else {
-      nextPinned.remove(channelId);
-      nextUnpinned.add(channelId);
-    }
-    return _copy(pinned: nextPinned, unpinned: nextUnpinned);
+    final next = {...pinned};
+    value ? next.add(channelId) : next.remove(channelId);
+    return _copy(pinned: next);
   }
+
+  /// Ẩn trên máy tại mốc [at] hoặc bỏ ẩn khi [at] là `null` (máy chủ cũ).
+  ConversationListPrefs withHidden(String channelId, DateTime? at) {
+    final next = {...hiddenAt};
+    if (at == null) {
+      next.remove(channelId);
+    } else {
+      next[channelId] = at;
+    }
+    return _copy(hiddenAt: next);
+  }
+
+  /// Xoá ghim / ẩn cũ sau khi đã đẩy lên máy chủ; giữ đánh dấu chưa đọc.
+  ConversationListPrefs withoutLegacyState() =>
+      ConversationListPrefs(markedUnread: markedUnread);
 
   ConversationListPrefs withMarkedUnread(String channelId, bool value) {
     final next = {...markedUnread};
     value ? next.add(channelId) : next.remove(channelId);
     return _copy(markedUnread: next);
-  }
-
-  /// Ẩn tại mốc [at] (thường là `updatedAt` của hội thoại lúc ẩn) hoặc bỏ ẩn
-  /// khi [at] là `null`. Ẩn thì bỏ luôn đánh dấu chưa đọc.
-  ConversationListPrefs withHidden(String channelId, DateTime? at) {
-    final next = {...hiddenAt};
-    if (at == null) {
-      next.remove(channelId);
-      return _copy(hiddenAt: next);
-    }
-    next[channelId] = at;
-    return _copy(
-      hiddenAt: next,
-      markedUnread: {...markedUnread}..remove(channelId),
-    );
-  }
-
-  /// Gỡ hẳn mọi tuỳ chọn của một hội thoại (khi gỡ khỏi danh sách: không còn
-  /// ghim / chưa đọc, chỉ giữ mốc ẩn).
-  ConversationListPrefs removed(String channelId, DateTime at) {
-    return ConversationListPrefs(
-      pinned: {...pinned}..remove(channelId),
-      unpinned: {...unpinned}..add(channelId),
-      markedUnread: {...markedUnread}..remove(channelId),
-      hiddenAt: {...hiddenAt, channelId: at},
-    );
   }
 
   ConversationListPrefs _copy({

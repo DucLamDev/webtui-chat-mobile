@@ -8,6 +8,7 @@ import '../../domain/entities/channel_exit.dart';
 import '../../domain/entities/channel_file.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/collaboration_room.dart';
+import '../../domain/entities/conversation_state.dart';
 import '../../domain/entities/conversation_summary.dart';
 import '../../domain/entities/group_role.dart';
 import '../../domain/entities/inbox_channel_rules.dart';
@@ -895,6 +896,27 @@ final class ConversationRemoteDataSource {
     );
   }
 
+  /// Ghim / ẩn hội thoại của riêng người dùng, lưu ở máy chủ. Chỉ gửi trường
+  /// được đổi; trả trạng thái đầy đủ sau khi lưu.
+  Future<ConversationUserState> updateConversationState({
+    required String workspaceId,
+    required String channelId,
+    bool? pinned,
+    bool? hidden,
+  }) async {
+    final response = await _api.put<Object>(
+      '/api/v1/workspaces/${_e(workspaceId)}/channels/${_e(channelId)}/conversation-state',
+      data: {'pinned': ?pinned, 'hidden': ?hidden},
+    );
+    final map = envelopeItem(response.data, 'state');
+    return ConversationUserState(
+      channelId: stringField(map, const ['channel_id'], fallback: channelId),
+      pinnedAt: nullableDateTimeField(map, const ['pinned_at']),
+      hiddenAt: nullableDateTimeField(map, const ['hidden_at']),
+      clearedAt: nullableDateTimeField(map, const ['cleared_at']),
+    );
+  }
+
   Future<List<ChannelMember>> listMembers({
     required String workspaceId,
     required String channelId,
@@ -1414,7 +1436,9 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
       intField(map, const ['unread_count', 'unreadCount']),
       privateSessionMode: privateSessionMode,
     ),
-    favorite: boolField(map, const ['is_favorite', 'favorite']),
+    favorite:
+        boolField(map, const ['is_favorite', 'favorite']) ||
+        nullableDateTimeField(map, const ['pinned_at', 'pinnedAt']) != null,
     muted:
         stringField(map, const ['membership_status', 'membershipStatus']) ==
         'muted',
@@ -1445,6 +1469,9 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
       'can_assign_admins',
       'canAssignAdmins',
     ]),
+    pinnedAt: nullableDateTimeField(map, const ['pinned_at', 'pinnedAt']),
+    hiddenAt: nullableDateTimeField(map, const ['hidden_at', 'hiddenAt']),
+    clearedAt: nullableDateTimeField(map, const ['cleared_at', 'clearedAt']),
   );
 }
 
@@ -1511,6 +1538,11 @@ ConversationSummary _directConversationFromMap(JsonMap map) {
     participantIds: participantIds.toList(growable: false),
     channelVisibility: ChannelVisibility.direct,
     membershipStatus: MembershipStatus.active,
+    favorite:
+        nullableDateTimeField(map, const ['pinned_at', 'pinnedAt']) != null,
+    pinnedAt: nullableDateTimeField(map, const ['pinned_at', 'pinnedAt']),
+    hiddenAt: nullableDateTimeField(map, const ['hidden_at', 'hiddenAt']),
+    clearedAt: nullableDateTimeField(map, const ['cleared_at', 'clearedAt']),
   );
 }
 
