@@ -163,6 +163,7 @@ Map<String, String>? scopedNotificationRoutingData(Map<String, Object?> data) {
     'notification_id',
     'message_id',
     'approval_id',
+    'announcement_id',
     'tag',
   ], 256);
   if (instanceId == null ||
@@ -183,6 +184,7 @@ Map<String, String>? scopedNotificationRoutingData(Map<String, Object?> data) {
       (!target.canOpenConversation &&
           target.deepLink == null &&
           !target.isApprovalRequest &&
+          !target.isAnnouncement &&
           !target.isInboxConversation)) {
     return null;
   }
@@ -203,6 +205,10 @@ Map<String, String>? scopedNotificationRoutingData(Map<String, Object?> data) {
     if (target.isInboxConversation) ...{
       'type': 'inbox_conversation',
       'conversation_id': target.inboxConversationId!.trim(),
+    },
+    if (target.isAnnouncement) ...{
+      'type': announcementNotificationType,
+      'announcement_id': target.announcementId!.trim(),
     },
     if (target.isApprovalRequest) ...{
       'type': _approvalRequestedType,

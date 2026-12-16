@@ -3,6 +3,22 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.90.0 · 16/12/2026
+### Tự báo lỗi khi app sập và Thông báo công ty có nút "Đã đọc và xác nhận"
+- App tự ghi lỗi và lần sập (cả lỗi lúc mở app, lỗi khi đang nhận thông báo hay cuộc gọi lúc app chạy nền) rồi gửi cho
+  quản trị công ty ở lần mở sau. Quản trị xem trong trang quản trị, mục "Lỗi ứng dụng". Gửi: loại lỗi, vị trí lỗi trong
+  mã, tên màn hình, phiên bản app và hệ điều hành, gắn với tài khoản gặp lỗi. Số điện thoại, email, đường link, tên tệp
+  và mã bí mật được che trước khi lưu. Chưa gửi dòng máy và số bản dựng.
+- Báo lỗi chỉ gửi bằng đúng tài khoản và máy chủ đã gặp lỗi; đăng xuất hoặc xoá tài khoản thì xoá báo lỗi đang chờ của
+  máy chủ đó. Lỗi trùng chỉ tăng số lần; giữ tối đa 50 báo cáo chờ gửi, trong 7 ngày.
+- Cài đặt có công tắc "Tự gửi báo lỗi cho quản trị công ty" (mặc định bật). Tắt thì không ghi và xoá báo lỗi đang chờ.
+- Thông báo công ty (Công việc → Thông báo công ty): danh sách "Tất cả" / "Cần xử lý", số bài chờ xử lý trên ô. Mở bài
+  là tính đã đọc; bài cần xác nhận có nút "Đã đọc và xác nhận". Bấm thông báo đẩy thì mở thẳng bài.
+- Người đăng bài (quyền quản lý thông báo) xem tiến độ đã đọc / đã xác nhận, lọc người nhận, nhắc người chưa đọc hoặc
+  chưa xác nhận (mỗi giờ một lần), thu hồi bài. Soạn bài mới vẫn làm trên web.
+- Chỉ hiện khi máy chủ đã có hai tính năng này (máy chủ bản 1.86.0 và 1.87.0). Trước khi phát hành: khai thêm "Dữ liệu
+  sự cố" (Crash logs) trong Data safety (Google Play) và nhãn quyền riêng tư (App Store); tệp khai báo iPhone đã thêm.
+
 ## 1.85.1 · 14/12/2026
 ### Sửa lỗi
 - VPSTTT IDE: quét Face ID / vân tay sai nhiều lần thì nút "Thử lại" dùng được trở lại

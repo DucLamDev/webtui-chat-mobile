@@ -2,6 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/diagnostics/client_error_reporter.dart';
+import '../../features/announcements/presentation/announcement_routes.dart';
+import '../../features/announcements/presentation/screens/announcement_detail_screen.dart';
+import '../../features/announcements/presentation/screens/announcements_screen.dart';
 import '../../features/approvals/presentation/screens/approval_detail_screen.dart';
 import '../../features/approvals/presentation/screens/approval_list_screen.dart';
 import '../../features/auth/domain/entities/email_verification.dart';
@@ -43,8 +47,8 @@ import '../../l10n/app_strings.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-final appRouterProvider = Provider<GoRouter>((_) {
-  return GoRouter(
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/login',
     routes: [
@@ -333,8 +337,38 @@ final appRouterProvider = Provider<GoRouter>((_) {
           (workspaceId) => ShortcutsManageScreen(workspaceId: workspaceId),
         ),
       ),
+      // Thông báo công ty: màn tự kiểm capabilities.announcements.
+      GoRoute(
+        path: announcementsPath,
+        name: 'announcements',
+        builder: (context, state) => _workspaceScoped(
+          state,
+          (workspaceId) => AnnouncementsScreen(workspaceId: workspaceId),
+        ),
+      ),
+      GoRoute(
+        path: '$announcementsPath/:announcement_id',
+        name: 'announcement-detail',
+        builder: (context, state) => _workspaceScoped(
+          state,
+          (workspaceId) => AnnouncementDetailScreen(
+            workspaceId: workspaceId,
+            announcementId: state.pathParameters['announcement_id'] ?? '',
+          ),
+        ),
+      ),
     ],
   );
+  // Báo lỗi gắn tên màn đang mở (mẫu đường dẫn, không có mã định danh).
+  void trackScreen() {
+    final matches = router.routerDelegate.currentConfiguration.matches;
+    final route = matches.isEmpty ? null : matches.last.route;
+    ClientErrorReporter.shared.screen = route is GoRoute ? route.path : null;
+  }
+
+  router.routerDelegate.addListener(trackScreen);
+  ref.onDispose(() => router.routerDelegate.removeListener(trackScreen));
+  return router;
 });
 
 /// Màn con lấy workspace từ `?workspaceId=`, thiếu thì dùng workspace đang chọn.

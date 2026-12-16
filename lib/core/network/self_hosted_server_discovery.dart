@@ -234,6 +234,9 @@ final class SelfHostedServerDiscovery {
         // Tab Công việc (lối tắt, đếm việc, lịch họp chung) và "Đã xem".
         workHub: capabilities['work_hub'] == true,
         readReceipts: capabilities['read_receipts'] == true,
+        // Báo lỗi app tự động và thông báo công ty; thiếu cờ = tắt / ẩn.
+        clientErrors: capabilities['client_errors'] == true,
+        announcements: capabilities['announcements'] == true,
       ),
       logoUrl: logoUrl,
       adminBaseUri: _sameOriginPageUriOrNull(
@@ -484,6 +487,8 @@ final class SelfHostedCapabilities {
     this.noticeBot = false,
     this.workHub = false,
     this.readReceipts = false,
+    this.clientErrors = false,
+    this.announcements = false,
   });
 
   final bool chat;
@@ -555,6 +560,12 @@ final class SelfHostedCapabilities {
   /// Máy chủ phát sự kiện đã đọc cho chat 1-1 ("Đã xem").
   final bool readReceipts;
 
+  /// Máy chủ nhận báo lỗi tự gửi của app (`client-errors`).
+  final bool clientErrors;
+
+  /// Máy chủ có Thông báo công ty (danh sách, xác nhận đã đọc).
+  final bool announcements;
+
   Map<String, bool> toJson() {
     return {
       'self_hosted': true,
@@ -589,6 +600,8 @@ final class SelfHostedCapabilities {
       'notice_bot': noticeBot,
       'work_hub': workHub,
       'read_receipts': readReceipts,
+      'client_errors': clientErrors,
+      'announcements': announcements,
     };
   }
 }

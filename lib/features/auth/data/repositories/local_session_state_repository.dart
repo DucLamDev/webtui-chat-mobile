@@ -16,6 +16,7 @@ final class LocalSessionStateRepository implements SessionStateRepository {
     Future<void> Function()? clearMessageNotifications,
     Future<void> Function(InstanceScope?)? clearScopedAttachmentFiles,
     Future<void> Function()? clearIdeWebData,
+    Future<void> Function(String instanceScopeId)? clearClientErrors,
     SecureServerAccountRegistry? serverAccountRegistry,
   }) : _secureStore = secureStore,
        _database = database,
@@ -25,6 +26,7 @@ final class LocalSessionStateRepository implements SessionStateRepository {
        _clearMessageNotifications = clearMessageNotifications,
        _clearScopedAttachmentFiles = clearScopedAttachmentFiles,
        _clearIdeWebData = clearIdeWebData,
+       _clearClientErrors = clearClientErrors,
        _serverAccountRegistry = serverAccountRegistry;
 
   final SecureKeyValueStore _secureStore;
@@ -37,6 +39,9 @@ final class LocalSessionStateRepository implements SessionStateRepository {
 
   /// Đóng màn VPSTTT IDE và xoá dữ liệu WebView (không còn token cũng gọi được).
   final Future<void> Function()? _clearIdeWebData;
+
+  /// Xoá báo lỗi app đang chờ gửi của phiên ở máy chủ này (và dấu phiên).
+  final Future<void> Function(String instanceScopeId)? _clearClientErrors;
   final SecureServerAccountRegistry? _serverAccountRegistry;
 
   @override
@@ -84,6 +89,7 @@ final class LocalSessionStateRepository implements SessionStateRepository {
       await _clearMessageNotifications?.call();
       await _clearScopedAttachmentFiles?.call(instanceScope);
       if (instanceScope != null) {
+        await _clearClientErrors?.call(instanceScope.storageId);
         await _database.deleteScopesWithPrefix(instanceScope.storagePrefix);
       }
     } finally {
@@ -139,6 +145,9 @@ final class LocalSessionStateRepository implements SessionStateRepository {
       await cleanup(() async => _clearMessageNotifications?.call());
       await cleanup(
         () async => _clearScopedAttachmentFiles?.call(instanceScope),
+      );
+      await cleanup(
+        () async => _clearClientErrors?.call(guard.instanceScopeId),
       );
       await cleanup(
         () => _database.deleteScopesWithPrefix(

@@ -21,6 +21,8 @@ class WebTuiSettingRow extends StatelessWidget {
     this.onTap,
     this.destructive = false,
     this.showChevron = true,
+    this.titleMaxLines = 1,
+    this.subtitleMaxLines = 2,
     super.key,
   });
 
@@ -36,6 +38,11 @@ class WebTuiSettingRow extends StatelessWidget {
 
   /// Dòng mở màn khác có mũi tên; dòng hành động (Đăng xuất) thì không.
   final bool showChevron;
+
+  /// Số dòng tối đa của tiêu đề / dòng phụ (`null` = không giới hạn) cho dòng
+  /// cần đọc trọn câu giải thích (vd. công tắc gửi dữ liệu).
+  final int titleMaxLines;
+  final int? subtitleMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +82,7 @@ class WebTuiSettingRow extends StatelessWidget {
                             children: [
                               Text(
                                 title,
-                                maxLines: 1,
+                                maxLines: titleMaxLines,
                                 overflow: TextOverflow.ellipsis,
                                 style: WebTuiTypography.bodyMedium.copyWith(
                                   color: color,
@@ -87,8 +94,10 @@ class WebTuiSettingRow extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   subtitle!,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
+                                  maxLines: subtitleMaxLines,
+                                  overflow: subtitleMaxLines == null
+                                      ? TextOverflow.clip
+                                      : TextOverflow.ellipsis,
                                   style: WebTuiTypography.bodySmall.copyWith(
                                     fontSize: 13.5,
                                     color: WebTuiColors.textMuted,

@@ -109,6 +109,11 @@ enum ConversationRealtimeEventType {
   /// `user_id`, `status` (`online` / `offline`), `last_heartbeat_at`.
   presenceChanged,
 
+  /// Thông báo công ty đổi (`AnnouncementChanged`, room riêng): `payload` có
+  /// `workspace_id`, `announcement_id`, `action` (`published` / `withdrawn` /
+  /// `updated`). Tải lại danh sách, số chờ xử lý và bài đang mở.
+  announcementChanged,
+
   /// Kết nối realtime vừa nối lại sau khi rớt: tin trong lúc mất kết nối không
   /// được đẩy lại nên màn hình phải tự tải lại.
   reconnected,

@@ -173,6 +173,7 @@ final class ConversationRealtimeReducer {
       ConversationRealtimeEventType.inboxMessageCreated => state,
       // Lịch họp đổi: màn Lịch họp tự tải lại, không đổi tin nhắn.
       ConversationRealtimeEventType.meetingUpdated ||
+      ConversationRealtimeEventType.announcementChanged ||
       ConversationRealtimeEventType.presenceChanged => state,
       // Sự kiện phiên / duyệt thiết bị do home shell xử lý, không đổi phòng chat.
       ConversationRealtimeEventType.sessionRevoked ||

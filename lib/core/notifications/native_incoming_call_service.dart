@@ -12,6 +12,7 @@ import '../../features/meetings/domain/meeting_models.dart'
     show groupCallRingTitle;
 import '../../features/notifications/domain/entities/mobile_notification.dart';
 import '../../l10n/app_strings.dart';
+import '../diagnostics/client_error_background.dart';
 import '../security/instance_scope.dart';
 import '../security/scoped_device_id.dart';
 import '../security/secure_key_value_store.dart';
@@ -1240,6 +1241,15 @@ String? _validatedCallServerBaseUrl({
 @pragma('vm:entry-point')
 Future<void> webTuiCallkitBackgroundHandler(CallEvent event) async {
   DartPluginRegistrant.ensureInitialized();
+  // Isolate nền không có bộ bắt lỗi của app: lỗi được ghi vào hộp thư báo lỗi
+  // rồi ném lại như cũ.
+  await runReportingBackgroundErrors(
+    'background:call',
+    () => _handleCallkitBackgroundEvent(event),
+  );
+}
+
+Future<void> _handleCallkitBackgroundEvent(CallEvent event) async {
   final action = NativeIncomingCallService.actionFromCallkitEvent(event);
   if (action == null) return;
   // Accept is a visible media/signaling transition. Never complete or ack it

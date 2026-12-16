@@ -11,6 +11,14 @@ Webtui Chat processes:
 - Chat content such as messages, reactions, channels, files, attachments, and notification state.
 - Device and session data such as app-generated device ID, refresh session, FCM token, platform, app version, and release channel.
 - Workspace admin data such as bot, webhook, API token metadata, automation, audit log, and ticket metadata when the user has permission.
+- Crash reports (on by default, can be turned off): when the app crashes or hits
+  an error it stores a report on the device and sends it to the user's company
+  server, linked to the signed-in account and workspace. A report contains the
+  error type, where it happened in the app's code, the screen name, the app and
+  operating-system version, and the time. Phone numbers, emails, links, file
+  names, quoted text and secrets are masked on the device before the report is
+  saved or sent. Reports are visible to the company's administrators and are
+  not shared with third parties.
 
 ## VPSTTT IDE (Company Server Only, Draft)
 
@@ -53,6 +61,9 @@ an outside provider and give a public contact for deletion requests.
 
 - Users can manage notification preview and preferences in Settings.
 - Users can revoke active sessions.
+- Users can turn off **Tự gửi báo lỗi cho quản trị công ty** in Settings; this
+  stops recording and deletes reports still waiting on the device. Signing out
+  or deleting the account also deletes that account's pending reports.
 - Users can clear workspace cache without deleting drafts or outbox.
 - Users can initiate permanent account deletion from **Quyền riêng tư -> Xóa tài
   khoản**. The source implements `DELETE /api/v1/users/me` and a public web

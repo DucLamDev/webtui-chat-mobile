@@ -1024,6 +1024,7 @@ const _keepsPayload = {
   ConversationRealtimeEventType.inboxMessageCreated,
   ConversationRealtimeEventType.meetingUpdated,
   ConversationRealtimeEventType.presenceChanged,
+  ConversationRealtimeEventType.announcementChanged,
 };
 
 /// Sự kiện hộp thư khách: `workspace_id` của payload là nguồn đúng (tin trong
@@ -1127,6 +1128,7 @@ ConversationRealtimeEventType _eventType(String value) {
     'InboxMessageCreated' => ConversationRealtimeEventType.inboxMessageCreated,
     'MeetingUpdated' => ConversationRealtimeEventType.meetingUpdated,
     'PresenceChanged' => ConversationRealtimeEventType.presenceChanged,
+    'AnnouncementChanged' => ConversationRealtimeEventType.announcementChanged,
     _ => ConversationRealtimeEventType.unknown,
   };
 }
