@@ -3,6 +3,18 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.86.0 · 16/12/2026
+### iPhone: gửi ảnh, tệp, liên kết từ app khác vào chat
+- Bảng Chia sẻ của iPhone có mục "WebTUI Chat" (Android đã có từ trước)
+  Đang xem ảnh, video, tệp hay trang web ở app khác, bấm Chia sẻ rồi chọn WebTUI Chat: app mở ra để chọn cuộc trò chuyện
+  và gửi. Mỗi lần nhận tối đa 20 mục; có mục không đọc được thì báo rõ trước khi chuyển sang app. Ảnh HEIC của iPhone
+  được đổi sang JPEG (cạnh dài tối đa 4096 điểm ảnh) để máy nào cũng xem được. iPhone không cho tự mở app thì nội dung
+  được giữ sẵn trong 24 giờ: mở WebTUI Chat là chọn nơi gửi được ngay.
+- Mục này chỉ có trong bản phát hành sau khi làm xong phần chuẩn bị bên Apple
+  Các bước ở `docs/ios-testflight-release.md` mục 1.5. Chưa làm thì bản TestFlight / App Store vẫn dựng và chạy như cũ.
+- Yêu cầu gộp đụng mã iPhone được dựng thử trên máy macOS
+  Lỗi biên dịch lộ ra ngay lúc kiểm, không phải đợi tới lúc gắn thẻ phát hành.
+
 ## 1.85.1 · 14/12/2026
 ### Sửa lỗi
 - VPSTTT IDE: quét Face ID / vân tay sai nhiều lần thì nút "Thử lại" dùng được trở lại

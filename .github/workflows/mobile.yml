@@ -79,6 +79,73 @@ jobs:
           fi
           rm -f android/app/gradle.lockfile
 
+  ios-changes:
+    # Máy macOS chậm hơn nhiều: chỉ dựng thử bản iPhone khi PR đụng mã iOS hoặc thư viện.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.diff.outputs.ios }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          CHANGED="$(git diff --name-only "$BASE_SHA"...HEAD -- \
+            ios third_party pubspec.lock tool/enable_ios_share_extension.dart \
+            tool/ios_share_inbox_check .github/workflows/mobile.yml)"
+          echo "${CHANGED:-No iOS changes}"
+          if [ -n "$CHANGED" ]; then echo "ios=true"; else echo "ios=false"; fi >> "$GITHUB_OUTPUT"
+
+  ios-compile-check:
+    # Dựng thử không ký, gồm cả mục Chia sẻ: lỗi biên dịch iOS lộ ra ở PR thay vì lúc phát hành.
+    needs: ios-changes
+    if: needs.ios-changes.outputs.ios == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: subosito/flutter-action@fd55f4c5af5b953cc57a2be44cb082c8f6635e8e # v2.21.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Select Xcode 26 (iPhoneOS 26 SDK)
+        run: |
+          set -euo pipefail
+          # Runner có nhiều bản Xcode; chọn bản 26 chính thức mới nhất thay vì bản mặc định của image.
+          XCODE_APP="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true)"
+          if [ -n "$XCODE_APP" ]; then sudo xcode-select -s "$XCODE_APP/Contents/Developer"; fi
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK: $SDK_VERSION"
+          grep -Eq '^26\.' <<<"$SDK_VERSION"
+      - name: Check the share inbox logic
+        run: |
+          set -euo pipefail
+          swiftc -o "$RUNNER_TEMP/share_inbox_check" \
+            third_party/receive_sharing_intent/ios/Classes/ShareInbox.swift \
+            tool/ios_share_inbox_check/main.swift
+          "$RUNNER_TEMP/share_inbox_check"
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run tool/enable_ios_share_extension.dart
+      - name: Build the unsigned iOS app with the share extension
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign -t lib/main_prod.dart \
+            --build-name 1.0.0 --build-number 1
+          APP=build/ios/iphoneos/Runner.app
+          EXTENSION="$APP/PlugIns/ShareExtension.appex"
+          test -x "$EXTENSION/ShareExtension"
+          test -f "$EXTENSION/PrivacyInfo.xcprivacy"
+          plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          test "$(plist "$EXTENSION" CFBundleIdentifier)" = "$(plist "$APP" CFBundleIdentifier).ShareExtension"
+          # Apple từ chối bản có số phiên bản của phần mở rộng lệch với app.
+          test "$(plist "$EXTENSION" CFBundleShortVersionString)" = "$(plist "$APP" CFBundleShortVersionString)"
+          test "$(plist "$EXTENSION" CFBundleVersion)" = "$(plist "$APP" CFBundleVersion)"
+          plist "$APP" CFBundleURLTypes | grep -F "ShareMedia-$(plist "$APP" CFBundleIdentifier)"
+
   android-release:
     if: startsWith(github.ref, 'refs/tags/mobile-v')
     needs: verify
@@ -480,6 +547,8 @@ jobs:
           echo "iPhoneOS SDK: $SDK_VERSION"
           grep -Eq '^26\.' <<<"$SDK_VERSION"
       - run: flutter pub get --enforce-lockfile
+      - if: vars.ENABLE_IOS_SHARE_EXTENSION == 'true'
+        run: dart run tool/enable_ios_share_extension.dart
       - name: Require production runtime configuration
         run: dart run tool/check_production_config.dart --platform=ios
       - name: Validate public production endpoints
@@ -614,6 +683,30 @@ jobs:
           </plist>
           PLIST
       - run: flutter pub get --enforce-lockfile
+      - name: Add the share extension and its signing
+        # Mục "WebTUI Chat" trong bảng Chia sẻ của iPhone. Chỉ bật sau khi làm xong phần Apple ở
+        # docs/ios-testflight-release.md mục 1.5; chưa bật thì bản phát hành như cũ, không có mục này.
+        if: vars.ENABLE_IOS_SHARE_EXTENSION == 'true'
+        env:
+          APPLE_SHARE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_SHARE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_SHARE_PROVISIONING_PROFILE_NAME: ${{ vars.APPLE_SHARE_PROVISIONING_PROFILE_NAME }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_SHARE_PROVISIONING_PROFILE_BASE64"
+          test -n "$APPLE_SHARE_PROVISIONING_PROFILE_NAME"
+          printf '%s' "$APPLE_SHARE_PROVISIONING_PROFILE_BASE64" | base64 --decode \
+            > "$HOME/Library/MobileDevice/Provisioning Profiles/webtui_share_appstore.mobileprovision"
+          {
+            echo "CODE_SIGN_STYLE = Manual"
+            echo "DEVELOPMENT_TEAM = $APPLE_TEAM_ID"
+            echo "PROVISIONING_PROFILE_SPECIFIER = $APPLE_SHARE_PROVISIONING_PROFILE_NAME"
+            echo "CODE_SIGN_IDENTITY = Apple Distribution"
+            echo "CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution"
+          } > ios/Flutter/ShareExtensionSigning.xcconfig
+          /usr/libexec/PlistBuddy -c \
+            "Add :provisioningProfiles:$APPLE_BUNDLE_ID.ShareExtension string $APPLE_SHARE_PROVISIONING_PROFILE_NAME" \
+            ios/ExportOptions.plist
+          dart run tool/enable_ios_share_extension.dart
       - name: Require production runtime configuration
         run: dart run tool/check_production_config.dart --platform=ios
       - name: Validate public production endpoints

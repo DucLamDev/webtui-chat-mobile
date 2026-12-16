@@ -17,7 +17,7 @@ void main() {
     expect(pubspec, contains('path: third_party/receive_sharing_intent'));
     expect(pubspec, isNot(contains('receive_sharing_intent: 1.8.1')));
     expect(lock, contains('path: "third_party/receive_sharing_intent"'));
-    expect(plugin, contains('version: 1.8.1+webtui.1'));
+    expect(plugin, contains('version: 1.8.1+webtui.2'));
     expect(File('$_pluginDir/WEBTUI_PATCH.md').existsSync(), isTrue);
     expect(File('$_pluginDir/LICENSE').existsSync(), isTrue);
   });
