@@ -5,19 +5,11 @@ import 'package:webtui_chat/features/conversations/domain/entities/conversation_
 void main() {
   final at = DateTime.utc(2026, 11, 17, 9);
 
-  test('ghim trên máy ghi đè ghim của máy chủ, cả hai chiều', () {
-    final plain = _item('a');
-    final serverPinned = _item('b', favorite: true);
-    var prefs = ConversationListPrefs.empty.withPinned('a', true);
-    expect(prefs.apply(plain).favorite, isTrue);
-
-    prefs = prefs.withPinned('b', false);
-    expect(prefs.apply(serverPinned).favorite, isFalse);
-
-    // Ghim lại sau khi bỏ: không còn nằm trong danh sách bỏ ghim.
-    prefs = prefs.withPinned('b', true);
-    expect(prefs.unpinned, isNot(contains('b')));
-    expect(prefs.apply(serverPinned).favorite, isTrue);
+  test('ghim lấy từ máy chủ, đánh dấu chưa đọc không làm mất ghim', () {
+    final pinned = _item('a', pinnedAt: at);
+    final prefs = ConversationListPrefs.empty.withMarkedUnread('a', true);
+    expect(prefs.apply(pinned).favorite, isTrue);
+    expect(prefs.apply(pinned).pinnedAt, at);
   });
 
   test('đánh dấu chưa đọc: hiện số 1 khi đã đọc hết, giữ số thật nếu có', () {
@@ -29,42 +21,82 @@ void main() {
     expect(prefs.withMarkedUnread('a', false).apply(_item('a')).unreadCount, 0);
   });
 
-  test('ẩn: tới khi có tin mới hơn lúc ẩn thì tự hiện lại', () {
-    final item = _item('a', lastMessageAt: at);
-    final prefs = ConversationListPrefs.empty.withHidden('a', at);
-    expect(prefs.isHidden(item), isTrue);
+  test('ẩn theo máy chủ: tới khi có tin mới hơn lúc ẩn thì tự hiện lại', () {
+    const prefs = ConversationListPrefs.empty;
+    final hidden = _item('a', lastMessageAt: at, hiddenAt: at);
+    expect(prefs.isHidden(hidden), isTrue);
     expect(
       prefs.isHidden(
-        _item('a', lastMessageAt: at.add(const Duration(seconds: 1))),
+        _item(
+          'a',
+          lastMessageAt: at.add(const Duration(seconds: 1)),
+          hiddenAt: at,
+        ),
       ),
       isFalse,
     );
-    expect(prefs.withHidden('a', null).isHidden(item), isFalse);
-    expect(prefs.isHidden(_item('khac')), isFalse);
+    expect(prefs.isHidden(_item('a', lastMessageAt: at)), isFalse);
   });
 
-  test('ẩn thì bỏ đánh dấu chưa đọc; gỡ khỏi danh sách bỏ cả ghim', () {
-    final hidden = ConversationListPrefs.empty
-        .withMarkedUnread('a', true)
-        .withHidden('a', at);
-    expect(hidden.markedUnread, isEmpty);
+  test('chỉ mốc ẩn quyết định ẩn, giống web (mốc xoá phía mình thì không)', () {
+    const prefs = ConversationListPrefs.empty;
+    // Xoá phía mình đặt cả mốc ẩn: ẩn tới khi có tin mới hơn.
+    expect(
+      prefs.isHidden(
+        _item('a', lastMessageAt: at, clearedAt: at, hiddenAt: at),
+      ),
+      isTrue,
+    );
+    // Đã bỏ ẩn (mốc ẩn = null) dù từng xoá phía mình: hiện lại.
+    expect(
+      prefs.isHidden(_item('a', lastMessageAt: at, clearedAt: at)),
+      isFalse,
+    );
+  });
 
-    final removed = ConversationListPrefs.empty
+  test('máy chủ cũ: ghim / ẩn trên máy vẫn áp lên danh sách', () {
+    final prefs = ConversationListPrefs.empty
         .withPinned('a', true)
-        .withMarkedUnread('a', true)
-        .removed('a', at);
-    final item = _item('a', favorite: true, lastMessageAt: at);
-    expect(removed.isHidden(item), isTrue);
-    expect(removed.apply(item).favorite, isFalse);
-    expect(removed.markedUnread, isEmpty);
+        .withHidden('b', at);
+    expect(prefs.apply(_item('a', lastMessageAt: at)).favorite, isTrue);
+    expect(prefs.isHidden(_item('b', lastMessageAt: at)), isTrue);
+    expect(
+      prefs.isHidden(
+        _item('b', lastMessageAt: at.add(const Duration(minutes: 1))),
+      ),
+      isFalse,
+    );
+    final cleared = prefs.withPinned('a', false).withHidden('b', null);
+    expect(cleared.apply(_item('a', lastMessageAt: at)).favorite, isFalse);
+    expect(cleared.isHidden(_item('b', lastMessageAt: at)), isFalse);
+  });
+
+  test('ghim / ẩn cũ trên máy: nhận ra và xoá sau khi đã đẩy lên máy chủ', () {
+    final legacy = ConversationListPrefs(
+      pinned: const {'a'},
+      unpinned: const {'b'},
+      markedUnread: const {'c'},
+      hiddenAt: {'d': at},
+    );
+    expect(legacy.hasLegacyState, isTrue);
+    final done = legacy.withoutLegacyState();
+    expect(done.hasLegacyState, isFalse);
+    expect(done.markedUnread, {'c'});
+    expect(done.pinned, isEmpty);
+    expect(done.hiddenAt, isEmpty);
+    expect(
+      const ConversationListPrefs(unpinned: {'b'}).hasLegacyState,
+      isFalse,
+    );
   });
 
   test('lưu rồi đọc lại giữ nguyên; dữ liệu hỏng thì về rỗng', () {
-    final prefs = ConversationListPrefs.empty
-        .withPinned('a', true)
-        .withPinned('b', false)
-        .withMarkedUnread('c', true)
-        .withHidden('d', at);
+    final prefs = ConversationListPrefs(
+      pinned: const {'a'},
+      unpinned: const {'b'},
+      markedUnread: const {'c'},
+      hiddenAt: {'d': at},
+    );
     final back = ConversationListPrefs.decode(prefs.encode());
     expect(back.pinned, {'a'});
     expect(back.unpinned, {'b'});
@@ -87,6 +119,9 @@ ConversationSummary _item(
   bool favorite = false,
   int unread = 0,
   DateTime? lastMessageAt,
+  DateTime? pinnedAt,
+  DateTime? hiddenAt,
+  DateTime? clearedAt,
 }) {
   return ConversationSummary(
     id: id,
@@ -97,8 +132,11 @@ ConversationSummary _item(
     preview: '',
     updatedAt: DateTime.utc(2026, 11, 1),
     channelVisibility: ChannelVisibility.direct,
-    favorite: favorite,
+    favorite: favorite || pinnedAt != null,
     unreadCount: unread,
     lastMessageAt: lastMessageAt,
+    pinnedAt: pinnedAt,
+    hiddenAt: hiddenAt,
+    clearedAt: clearedAt,
   );
 }

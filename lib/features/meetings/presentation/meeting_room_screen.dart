@@ -9,6 +9,7 @@ import '../../../design_system/tokens/webtui_spacing.dart';
 import '../application/meeting_room_controller.dart';
 import '../data/livekit_meeting_room_client.dart';
 import '../domain/meeting_models.dart';
+import 'meeting_share_stage.dart';
 
 /// Màn họp trong app (LiveKit): lưới video, mic, camera, đổi camera, loa, rời.
 class MeetingRoomScreen extends StatefulWidget {
@@ -179,7 +180,11 @@ class _MeetingRoomScreenState extends State<MeetingRoomScreen> {
               WebTuiColors.danger,
               onClose: controller.dismissNotice,
             ),
-          Expanded(child: _grid(controller)),
+          Expanded(
+            child: controller.activeShare == null
+                ? _grid(controller)
+                : _shareView(controller),
+          ),
           _controls(controller),
         ],
       ),
@@ -258,6 +263,66 @@ class _MeetingRoomScreenState extends State<MeetingRoomScreen> {
     );
   }
 
+  /// Có người chia sẻ màn hình: khung lớn ở trên, dải người tham gia thu nhỏ
+  /// bên dưới. Hình camera của người chia sẻ vẫn nằm trong dải này.
+  Widget _shareView(MeetingRoomController controller) {
+    final share = controller.activeShare!;
+    final shares = controller.screenShares;
+    final people = controller.participants;
+    return Column(
+      key: const Key('meeting-share-view'),
+      children: [
+        Expanded(
+          child: MeetingShareStage(
+            key: ValueKey(share.participantId),
+            share: share,
+            video: controller.screenFor(share.participantId),
+            onFullscreen: () => _openFullscreen(controller),
+          ),
+        ),
+        if (shares.length > 1)
+          MeetingSharePicker(
+            shares: shares,
+            activeId: share.participantId,
+            onSelect: controller.selectShare,
+          ),
+        if (people.isNotEmpty)
+          SizedBox(
+            height: 104,
+            child: ListView.separated(
+              key: const Key('meeting-share-strip'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(WebTuiSpacing.sm),
+              itemCount: people.length,
+              separatorBuilder: (_, _) =>
+                  const SizedBox(width: WebTuiSpacing.sm),
+              itemBuilder: (context, index) {
+                final person = people[index];
+                return SizedBox(
+                  width: 88,
+                  child: _ParticipantTile(
+                    person: person,
+                    video: person.cameraOn
+                        ? controller.videoFor(person.id)
+                        : null,
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _openFullscreen(MeetingRoomController controller) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => MeetingShareFullscreenPage(controller: controller),
+      ),
+    );
+  }
+
   Widget _grid(MeetingRoomController controller) {
     final people = controller.participants;
     if (people.isEmpty) {
@@ -298,49 +363,59 @@ class _MeetingRoomScreenState extends State<MeetingRoomScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _RoundButton(
-            key: const Key('meeting-mic-button'),
-            icon: c.micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
-            label: c.micOn ? tr('Tắt mic', 'Mute') : tr('Bật mic', 'Unmute'),
-            active: c.micOn,
-            onPressed: c.canToggleMic ? () => unawaited(c.toggleMic()) : null,
+          Expanded(
+            child: _RoundButton(
+              key: const Key('meeting-mic-button'),
+              icon: c.micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
+              label: c.micOn ? tr('Tắt mic', 'Mute') : tr('Bật mic', 'Unmute'),
+              active: c.micOn,
+              onPressed: c.canToggleMic ? () => unawaited(c.toggleMic()) : null,
+            ),
           ),
-          _RoundButton(
-            key: const Key('meeting-camera-button'),
-            icon: c.cameraOn
-                ? Icons.videocam_rounded
-                : Icons.videocam_off_rounded,
-            label: c.cameraOn
-                ? tr('Tắt cam', 'Camera off')
-                : tr('Bật cam', 'Camera on'),
-            active: c.cameraOn,
-            onPressed: c.canToggleCamera
-                ? () => unawaited(c.toggleCamera())
-                : null,
+          Expanded(
+            child: _RoundButton(
+              key: const Key('meeting-camera-button'),
+              icon: c.cameraOn
+                  ? Icons.videocam_rounded
+                  : Icons.videocam_off_rounded,
+              label: c.cameraOn
+                  ? tr('Tắt cam', 'Camera off')
+                  : tr('Bật cam', 'Camera on'),
+              active: c.cameraOn,
+              onPressed: c.canToggleCamera
+                  ? () => unawaited(c.toggleCamera())
+                  : null,
+            ),
           ),
-          _RoundButton(
-            key: const Key('meeting-flip-button'),
-            icon: Icons.cameraswitch_rounded,
-            label: tr('Đổi cam', 'Flip camera'),
-            onPressed: c.cameraOn ? () => unawaited(c.flipCamera()) : null,
+          Expanded(
+            child: _RoundButton(
+              key: const Key('meeting-flip-button'),
+              icon: Icons.cameraswitch_rounded,
+              label: tr('Đổi cam', 'Flip camera'),
+              onPressed: c.cameraOn ? () => unawaited(c.flipCamera()) : null,
+            ),
           ),
-          _RoundButton(
-            key: const Key('meeting-speaker-button'),
-            icon: c.speakerOn
-                ? Icons.volume_up_rounded
-                : Icons.volume_down_rounded,
-            label: c.speakerOn
-                ? tr('Loa ngoài', 'Speaker')
-                : tr('Loa trong', 'Earpiece'),
-            active: c.speakerOn,
-            onPressed: () => unawaited(c.toggleSpeaker()),
+          Expanded(
+            child: _RoundButton(
+              key: const Key('meeting-speaker-button'),
+              icon: c.speakerOn
+                  ? Icons.volume_up_rounded
+                  : Icons.volume_down_rounded,
+              label: c.speakerOn
+                  ? tr('Loa ngoài', 'Speaker')
+                  : tr('Loa trong', 'Earpiece'),
+              active: c.speakerOn,
+              onPressed: () => unawaited(c.toggleSpeaker()),
+            ),
           ),
-          _RoundButton(
-            key: const Key('meeting-leave-button'),
-            icon: Icons.call_end_rounded,
-            label: tr('Rời phòng', 'Leave room'),
-            danger: true,
-            onPressed: () => unawaited(_leave()),
+          Expanded(
+            child: _RoundButton(
+              key: const Key('meeting-leave-button'),
+              icon: Icons.call_end_rounded,
+              label: tr('Rời phòng', 'Leave room'),
+              danger: true,
+              onPressed: () => unawaited(_leave()),
+            ),
           ),
         ],
       ),
@@ -398,6 +473,9 @@ class _RoundButton extends StatelessWidget {
             const SizedBox(height: WebTuiSpacing.xs),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white70, fontSize: 11),
             ),
           ],

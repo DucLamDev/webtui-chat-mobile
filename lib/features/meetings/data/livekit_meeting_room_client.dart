@@ -32,6 +32,7 @@ final class LiveKitMeetingRoomClient implements MeetingRoomClient {
   late final lk.EventsListener<lk.RoomEvent> _listener;
   final _signals = StreamController<MeetingRoomSignal>.broadcast();
   lk.CameraPosition _cameraPosition = lk.CameraPosition.front;
+  final _subscribeAsked = <String>{};
   bool _disposed = false;
 
   @override
@@ -63,6 +64,31 @@ final class LiveKitMeetingRoomClient implements MeetingRoomClient {
     );
   }
 
+  @override
+  List<MeetingScreenShareView> get screenShares {
+    final local = _room.localParticipant;
+    return [
+      for (final p in <lk.Participant>[
+        ?local,
+        ..._room.remoteParticipants.values,
+      ])
+        if (_screenPublication(p) case final publication?)
+          MeetingScreenShareView(
+            participantId: p.identity,
+            name: p.name.trim().isEmpty ? p.identity : p.name,
+            isLocal: p is lk.LocalParticipant,
+            hasFrames: publication.track != null && !publication.muted,
+          ),
+    ];
+  }
+
+  lk.TrackPublication? _screenPublication(lk.Participant participant) {
+    for (final publication in participant.videoTrackPublications) {
+      if (publication.isScreenShare) return publication;
+    }
+    return null;
+  }
+
   lk.VideoTrack? _cameraTrack(lk.Participant participant) {
     for (final publication in participant.videoTrackPublications) {
       final track = publication.track;
@@ -90,6 +116,25 @@ final class LiveKitMeetingRoomClient implements MeetingRoomClient {
       mirrorMode: participant is lk.LocalParticipant
           ? lk.VideoViewMirrorMode.auto
           : lk.VideoViewMirrorMode.off,
+    );
+  }
+
+  @override
+  Widget? screenFor(String participantId) {
+    final participant = _find(participantId);
+    final publication = participant == null
+        ? null
+        : _screenPublication(participant);
+    final track = publication?.track;
+    if (publication == null || publication.muted || track is! lk.VideoTrack) {
+      return null;
+    }
+    // `contain`: thấy trọn màn hình người kia, không cắt mép. Adaptive stream
+    // chọn lớp chất lượng theo cỡ khung đang vẽ nên hình thu nhỏ không kéo bản nặng.
+    return lk.VideoTrackRenderer(
+      track,
+      key: ValueKey('screen-${track.sid}'),
+      fit: lk.VideoViewFit.contain,
     );
   }
 
@@ -153,7 +198,20 @@ final class LiveKitMeetingRoomClient implements MeetingRoomClient {
   Future<void> disconnect() => _room.disconnect();
 
   void _onRoomChanged() {
-    if (!_disposed) _signals.add(MeetingRoomSignal.participantsChanged);
+    if (_disposed) return;
+    // Track màn hình đã công bố mà chưa đăng ký thì xin đăng ký một lần (tự
+    // động đăng ký có thể không chạy tuỳ quyền phòng); mỗi track chỉ xin một
+    // lần để không lặp theo từng lần phòng đổi.
+    for (final remote in _room.remoteParticipants.values) {
+      final publication = _screenPublication(remote);
+      if (publication is lk.RemoteTrackPublication &&
+          !publication.subscribed &&
+          publication.subscriptionAllowed &&
+          _subscribeAsked.add(publication.sid)) {
+        unawaited(publication.subscribe().catchError((_) {}));
+      }
+    }
+    _signals.add(MeetingRoomSignal.participantsChanged);
   }
 
   @override
