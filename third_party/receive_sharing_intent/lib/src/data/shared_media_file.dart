@@ -21,6 +21,10 @@ class SharedMediaFile {
   /// Post message iOS ONLY
   final String? message;
 
+  /// WebTUI patch: the share this item belongs to, to confirm it with
+  /// [ReceiveSharingIntent.reset]. iOS only
+  final String? shareId;
+
   SharedMediaFile({
     required this.path,
     required this.type,
@@ -28,6 +32,7 @@ class SharedMediaFile {
     this.duration,
     this.mimeType,
     this.message,
+    this.shareId,
   });
 
   SharedMediaFile.fromMap(Map<String, dynamic> json)
@@ -36,7 +41,8 @@ class SharedMediaFile {
         duration = json['duration'],
         type = SharedMediaType.fromValue(json['type']),
         mimeType = json['mimeType'],
-        message = json['message'];
+        message = json['message'],
+        shareId = json['shareId'];
 
   Map<String, dynamic> toMap() {
     return {
@@ -46,6 +52,7 @@ class SharedMediaFile {
       'type': type.value,
       'mimeType': mimeType,
       'message': message,
+      'shareId': shareId,
     };
   }
 }

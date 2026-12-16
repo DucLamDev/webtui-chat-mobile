@@ -184,4 +184,18 @@ void main() {
       contains('const val SHARE_CACHE_DIR = "$sharedIntentCacheDirName"'),
     );
   });
+
+  test('thư mục chia sẻ tạm của iPhone khớp tên trong plugin đã vá', () {
+    final swift = File(
+      'third_party/receive_sharing_intent/ios/Classes/'
+      'SwiftReceiveSharingIntentPlugin.swift',
+    ).readAsStringSync();
+
+    expect(
+      swift,
+      contains('static let cacheDirectoryName = "$sharedIntentCacheDirName"'),
+    );
+    // path_provider trả Library/Caches làm thư mục tạm trên iPhone.
+    expect(swift, contains('for: .cachesDirectory'));
+  });
 }

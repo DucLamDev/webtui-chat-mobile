@@ -60,7 +60,11 @@ abstract class ReceiveSharingIntent extends PlatformInterface {
 
   /// Call this method if you already consumed the callback
   /// and don't want the same callback again
-  Future<dynamic> reset() {
+  ///
+  /// WebTUI patch: iOS keeps each share in the App Group until it is confirmed
+  /// here by its [SharedMediaFile.shareId]. Android has no ids and drops the
+  /// media still waiting for [getInitialMedia].
+  Future<dynamic> reset({List<String> shareIds = const []}) {
     throw UnimplementedError('reset() has not been implemented.');
   }
 
@@ -98,7 +102,7 @@ class _ReceiveSharingIntentMock extends ReceiveSharingIntent {
   }
 
   @override
-  Future<dynamic> reset() async {
+  Future<dynamic> reset({List<String> shareIds = const []}) async {
     return initialMedia.clear();
   }
 }

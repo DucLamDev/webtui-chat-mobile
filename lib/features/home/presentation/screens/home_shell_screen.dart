@@ -522,6 +522,8 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
     }
     final data = result.valueOrNull;
     if (data == null) {
+      // Chưa nhận nội dung (`take`): phiên hết hạn thì app về màn đăng nhập, vào
+      // lại Home vẫn còn để chọn nơi gửi.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -533,6 +535,9 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           ),
         ),
       );
+      return;
+    }
+    if (!ref.read(chatShareIntentServiceProvider).take(payload)) {
       return;
     }
     final targets = _shareTargets(data);

@@ -1,15 +1,24 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../../l10n/app_strings.dart';
 
 final class ChatSharePayload {
-  const ChatSharePayload({this.text, this.files = const []});
+  const ChatSharePayload({
+    this.text,
+    this.files = const [],
+    this.shareIds = const [],
+  });
 
   final String? text;
   final List<SharedChatFile> files;
+
+  /// Các lần chia sẻ phía iPhone tạo nên nội dung này; xem
+  /// [ChatShareIntentService.take].
+  final List<String> shareIds;
 
   bool get isEmpty => (text?.trim().isNotEmpty != true) && files.isEmpty;
 
@@ -42,16 +51,51 @@ final class SharedChatFile {
   final String mimeType;
 }
 
+/// Nhận nội dung app khác chia sẻ vào và giữ lại tới khi có màn hình nhận.
+///
+/// Service sống suốt đời app còn màn hình nhận (Home) thì không: lúc ở màn đăng
+/// nhập không có ai nghe. Vì vậy nội dung nằm trong [_pending] cho tới khi màn
+/// hình gọi [take]; chỉ lúc đó phía native mới được xoá bản của mình.
 final class ChatShareIntentService {
+  ChatShareIntentService({@visibleForTesting bool? isSupported})
+    : _isSupported = isSupported ?? (Platform.isAndroid || Platform.isIOS);
+
+  final bool _isSupported;
+  final List<ChatSharePayload> _pending = [];
   final StreamController<ChatSharePayload> _controller =
       StreamController<ChatSharePayload>.broadcast();
   StreamSubscription<List<SharedMediaFile>>? _subscription;
   bool _started = false;
 
-  Stream<ChatSharePayload> get payloads => _controller.stream;
+  /// Nội dung được chia sẻ. Người nghe mới nhận lại ngay phần chưa ai [take],
+  /// gộp làm một để không mở chồng nhiều bảng chọn nơi gửi.
+  Stream<ChatSharePayload> get payloads => Stream.multi((listener) {
+    final waiting = _mergePending();
+    if (waiting != null) {
+      listener.add(waiting);
+    }
+    final subscription = _controller.stream.listen(
+      listener.add,
+      onDone: listener.close,
+    );
+    listener.onCancel = subscription.cancel;
+  }, isBroadcast: true);
+
+  /// Màn hình nhận hẳn [payload], gọi ngay trước khi cho người dùng thấy.
+  /// Trả `false` nếu nội dung đã được nhận ở chỗ khác: khi đó phải bỏ qua, nhờ
+  /// vậy mỗi nội dung chỉ được dùng một lần.
+  bool take(ChatSharePayload payload) {
+    final index = _pending.indexWhere((item) => identical(item, payload));
+    if (index < 0) {
+      return false;
+    }
+    _pending.removeAt(index);
+    unawaited(_confirm(payload.shareIds));
+    return true;
+  }
 
   Future<void> start() async {
-    if (_started || (!Platform.isAndroid && !Platform.isIOS)) {
+    if (_started || !_isSupported) {
       return;
     }
     _started = true;
@@ -76,8 +120,31 @@ final class ChatShareIntentService {
     if (payload.isEmpty) {
       return;
     }
+    _pending.add(payload);
     _controller.add(payload);
-    unawaited(ReceiveSharingIntent.instance.reset());
+  }
+
+  ChatSharePayload? _mergePending() {
+    if (_pending.length > 1) {
+      final texts = [for (final item in _pending) ?item.text];
+      final merged = ChatSharePayload(
+        text: texts.isEmpty ? null : texts.join('\n'),
+        files: [for (final item in _pending) ...item.files],
+        shareIds: [for (final item in _pending) ...item.shareIds],
+      );
+      _pending
+        ..clear()
+        ..add(merged);
+    }
+    return _pending.firstOrNull;
+  }
+
+  Future<void> _confirm(List<String> shareIds) async {
+    try {
+      await ReceiveSharingIntent.instance.reset(shareIds: shareIds);
+    } on Object {
+      // Native chưa xoá được bản của mình: không cản việc gửi, tự xoá khi quá hạn.
+    }
   }
 }
 
@@ -119,6 +186,7 @@ ChatSharePayload _payloadFromMedia(List<SharedMediaFile> media) {
   return ChatSharePayload(
     text: textParts.isEmpty ? null : textParts.join('\n').trim(),
     files: files,
+    shareIds: {for (final item in media) ?item.shareId}.toList(),
   );
 }
 
