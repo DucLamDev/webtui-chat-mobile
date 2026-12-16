@@ -110,31 +110,38 @@ class _MeetingShareStageState extends State<MeetingShareStage> {
                     tooltip: tr('Thoát toàn màn hình', 'Exit full screen'),
                     onPressed: widget.onClose!,
                   ),
-                Flexible(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(WebTuiRadii.sm),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: WebTuiSpacing.sm,
-                        vertical: WebTuiSpacing.xs,
+                if (widget.onClose != null)
+                  const SizedBox(width: WebTuiSpacing.xs),
+                // Nhãn dùng hết chỗ trống giữa các nút (Flexible + Spacer
+                // chỉ cho nhãn nửa chỗ, tên người chia sẻ bị cắt sớm).
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(WebTuiRadii.sm),
                       ),
-                      child: Text(
-                        label,
-                        key: const Key('meeting-share-label'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: WebTuiSpacing.sm,
+                          vertical: WebTuiSpacing.xs,
+                        ),
+                        child: Text(
+                          label,
+                          key: const Key('meeting-share-label'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: WebTuiSpacing.xs),
                 if (widget.onRotate != null)
                   _StageButton(
                     key: const Key('meeting-share-rotate'),
