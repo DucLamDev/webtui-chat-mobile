@@ -16,6 +16,15 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   "Hẹn lúc" / "Nhắc lúc" và nơi gửi; huỷ tin hẹn giờ, xoá lời nhắc (hỏi lại trước khi làm). Tin trong chat mã hoá đầu
   cuối chỉ hiện "Tin mã hoá".
 
+## 1.87.0 · 16/12/2026
+### Họp trong app: xem được màn hình người khác đang chia sẻ
+- Có người chia sẻ màn hình trong cuộc họp (thường từ máy tính) thì app hiện màn hình đó ở khung lớn phía trên
+  Hình vừa khung, không cắt mép; người tham gia thu nhỏ thành một dải bên dưới. Chụm hai ngón để phóng to, chạm hai lần để
+  về cỡ gốc. Chưa có hình thì hiện "Đang tải màn hình của …".
+- Nút xem toàn màn hình, xoay ngang để đọc chữ nhỏ dễ hơn
+  Người kia dừng chia sẻ hoặc rời họp thì app tự thoát toàn màn hình và quay về lưới người tham gia như cũ.
+- Nhiều người cùng chia sẻ: app hiện màn hình của người mới chia sẻ nhất, có hàng chọn để chuyển sang xem người khác.
+
 ## 1.85.1 · 14/12/2026
 ### Sửa lỗi
 - VPSTTT IDE: quét Face ID / vân tay sai nhiều lần thì nút "Thử lại" dùng được trở lại
