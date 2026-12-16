@@ -363,10 +363,7 @@ void main() {
         of: row,
         matching: find.byType(WebTuiToggle),
       );
-      expect(
-        tester.getCenter(toggle).dy,
-        closeTo(tester.getCenter(row).dy, 1),
-      );
+      expect(tester.getCenter(toggle).dy, closeTo(tester.getCenter(row).dy, 1));
     });
 
     testWidgets('máy chủ cũ (không cờ) hoặc không có quyền quản lý nhóm', (
