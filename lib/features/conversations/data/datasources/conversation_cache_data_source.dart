@@ -376,6 +376,9 @@ Map<String, Object?> _conversationToJson(ConversationSummary item) {
     'noticeBot': item.noticeBot,
     'slug': item.slug,
     'lastMessageAt': item.lastMessageAt?.toUtc().toIso8601String(),
+    'pinnedAt': item.pinnedAt?.toUtc().toIso8601String(),
+    'hiddenAt': item.hiddenAt?.toUtc().toIso8601String(),
+    'clearedAt': item.clearedAt?.toUtc().toIso8601String(),
   };
 }
 
@@ -403,7 +406,7 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
       _int(json['unreadCount']),
       privateSessionMode: _bool(json['privateSessionMode']),
     ),
-    favorite: _bool(json['favorite']),
+    favorite: _bool(json['favorite']) || _dateTime(json['pinnedAt']) != null,
     muted: _bool(json['muted']),
     memberCount: _int(json['memberCount']),
     participantIds: _stringList(json['participantIds']),
@@ -425,6 +428,9 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
     noticeBot: _bool(json['noticeBot']),
     slug: _nullableString(json['slug']),
     lastMessageAt: _dateTime(json['lastMessageAt']),
+    pinnedAt: _dateTime(json['pinnedAt']),
+    hiddenAt: _dateTime(json['hiddenAt']),
+    clearedAt: _dateTime(json['clearedAt']),
   );
 }
 
