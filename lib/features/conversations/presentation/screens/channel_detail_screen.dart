@@ -14,6 +14,7 @@ import '../../../../l10n/app_strings.dart';
 import '../../../moderation/presentation/controllers/moderation_controller.dart';
 import '../../../moderation/presentation/widgets/moderation_actions.dart';
 import '../../../profile/domain/entities/avatar_upload.dart';
+import '../../../profile/domain/entities/user_busy_state.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../../workspace/presentation/controllers/workspace_controller.dart';
 import '../../domain/entities/channel_avatar_policy.dart';
@@ -195,6 +196,11 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
                       presenceByUserId:
                           ref
                               .watch(workspacePresenceProvider(workspaceId))
+                              .valueOrNull ??
+                          const {},
+                      busyByUserId:
+                          ref
+                              .watch(workspaceBusyProvider(workspaceId))
                               .valueOrNull ??
                           const {},
                       onSafety: (member) => showUserSafetyActions(
@@ -515,8 +521,13 @@ class ChannelMembersTab extends StatelessWidget {
     required this.blockedUserIds,
     required this.presenceByUserId,
     required this.onSafety,
+    this.busyByUserId = const {},
     super.key,
   });
+
+  /// Trạng thái Bận theo người (nguồn hiện diện); thiếu thì dùng trường Bận
+  /// của chính dòng thành viên.
+  final Map<String, UserBusyState> busyByUserId;
 
   final ChannelDetailState state;
   final TextEditingController inviteController;
@@ -603,20 +614,33 @@ class ChannelMembersTab extends StatelessWidget {
             itemCount: state.members.length,
             itemBuilder: (context, index) {
               final member = state.members[index];
+              final busy = activeBusyFor(
+                userId: member.userId,
+                presenceBusy: busyByUserId,
+                memberBusy: member.busyState,
+                now: DateTime.now(),
+              );
+              final busyDetail = busy?.detailText(DateTime.now()) ?? '';
               return WebTuiConversationListItem(
                 title: member.displayName,
+                badgeLabel: busy == null ? null : tr('Bận', 'Busy'),
+                badgeDanger: true,
                 preview: blockedUserIds.contains(member.userId)
                     ? tr(
                         'Đã chặn · Nội dung đang được ẩn',
                         'Blocked · Content hidden',
                       )
+                    : busyDetail.isNotEmpty
+                    ? busyDetail
                     : member.email,
                 timeLabel: member.status,
                 avatarLabel: member.displayName,
                 avatarUrl: member.avatarUrl,
                 personAvatar: true,
                 avatarGender: member.gender,
-                status: memberPresenceStatus(presenceByUserId[member.userId]),
+                status: busy != null
+                    ? WebTuiPresenceStatus.busy
+                    : memberPresenceStatus(presenceByUserId[member.userId]),
                 onLongPress: member.userId == currentUserId
                     ? null
                     : () => onSafety(member),

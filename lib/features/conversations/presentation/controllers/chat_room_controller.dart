@@ -1,14 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/foundation_providers.dart';
+import '../../../../core/error/failure.dart';
 import '../../../../core/result/result.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../profile/application/use_cases/profile_use_cases.dart';
 import '../../application/chat_message_extras.dart';
 import '../../application/message_attachment_memo.dart';
+import '../../application/sticker_location_policy.dart';
 import '../../application/use_cases/call_use_cases.dart';
 import '../../application/use_cases/conversation_realtime_reducer.dart';
 import '../../application/use_cases/message_attachment_use_cases.dart';
@@ -23,7 +26,9 @@ import '../../domain/entities/call_session.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_realtime_event.dart';
 import '../../domain/entities/message_extras.dart';
+import '../../domain/entities/message_location.dart';
 import '../../domain/entities/message_outbox_item.dart';
+import '../../domain/entities/message_sticker.dart';
 import '../../domain/entities/message_voice.dart';
 import '../../domain/entities/rich_message.dart';
 import 'channel_membership_events.dart';
@@ -565,6 +570,10 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
 
   StreamSubscription<ConversationRealtimeEvent>? _realtimeSubscription;
   StreamSubscription<MessageOutboxDispatchUpdate>? _outboxSubscription;
+
+  /// Nhãn dán / vị trí gửi quá thời gian chờ: giữ mã client để lần gửi lại
+  /// giống hệt dùng lại cùng mã (máy chủ chống trùng theo `client_message_id`).
+  final Map<String, String> _uncertainRichSends = {};
   StreamSubscription<String>? _workspaceResetSubscription;
   Timer? _typingStopTimer;
 
@@ -816,7 +825,8 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
   }
 
   void startEdit(ChatMessage message) {
-    if (!message.isMine || message.isDeleted) {
+    // Nhãn dán / vị trí: máy chủ không cho sửa chữ.
+    if (!message.isMine || message.isDeleted || message.hasStickerOrLocation) {
       return;
     }
     state = state.copyWith(
@@ -955,6 +965,81 @@ final class ChatRoomController extends StateNotifier<ChatRoomState> {
       outboxItems: _upsertOutboxItem(item),
     );
     await _dispatchOutbox(auto: false, focusItemId: item.id);
+  }
+
+  /// Gửi một nhãn dán: gửi thẳng (không qua hàng chờ gửi lại), mất mạng thì báo.
+  Future<bool> sendSticker(StickerDefinition sticker) {
+    return _sendRichMessage(
+      body: '[Nhãn dán] ${sticker.viLabel}',
+      metadata: stickerSendMetadata(sticker),
+    );
+  }
+
+  /// Gửi vị trí đã xác nhận: gửi thẳng (không qua hàng chờ gửi lại).
+  Future<bool> sendLocation(MessageLocation location) {
+    return _sendRichMessage(
+      body: location.sendBody,
+      metadata: location.toSendMetadata(),
+    );
+  }
+
+  Future<bool> _sendRichMessage({
+    required String body,
+    required Map<String, Object?> metadata,
+  }) async {
+    if (state.isSending) {
+      state = state.copyWith(errorMessage: richMessageBusyText());
+      return false;
+    }
+    if (!_guardUserContentMutation()) return false;
+    final replyTo = state.replyToMessage;
+    // Đang sửa tin: bỏ ngữ cảnh sửa (và chữ của tin đang sửa) trước khi gửi,
+    // nhãn dán / vị trí không phải là bản sửa của tin đó.
+    final wasEditing = state.editingMessage != null;
+    state = state.copyWith(
+      isSending: true,
+      clearError: true,
+      clearEditing: wasEditing,
+      draft: wasEditing ? '' : null,
+    );
+    // Gửi lại sau lời báo "chưa chắc": dùng lại đúng mã để máy chủ chống trùng.
+    final retryKey = '${replyTo?.id}|$body|${jsonEncode(metadata)}';
+    final clientMessageId =
+        _uncertainRichSends[retryKey] ?? _newClientMessageIdUseCase.execute();
+    final result = await _sendMessageUseCase.execute(
+      workspaceId: state.scope.workspaceId,
+      channelId: state.scope.channelId,
+      body: body,
+      clientMessageId: clientMessageId,
+      parentId: replyTo?.id,
+      metadata: metadata,
+    );
+    if (!mounted) return false;
+    switch (result) {
+      case Success<ChatMessage>(value: final message):
+        _uncertainRichSends.remove(retryKey);
+        state = state.copyWith(
+          messages: _upsertLocal(
+            state.messages,
+            message.copyWith(isMine: message.senderId == state.currentUserId),
+          ),
+          isSending: false,
+          clearReply: replyTo != null,
+        );
+        await _markLatestRead();
+        return true;
+      case FailureResult<ChatMessage>(failure: final failure):
+        if (failure.kind == FailureKind.timeout) {
+          _uncertainRichSends[retryKey] = clientMessageId;
+        } else {
+          _uncertainRichSends.remove(retryKey);
+        }
+        state = state.copyWith(
+          isSending: false,
+          errorMessage: richMessageSendFailureText(failure),
+        );
+        return false;
+    }
   }
 
   Future<void> _dispatchOutbox({

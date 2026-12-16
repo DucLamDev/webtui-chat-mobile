@@ -19,6 +19,7 @@ import '../../../customer_tickets/presentation/widgets/customer_ticket_inbox_ent
 import '../../../inbox/presentation/widgets/inbox_entry.dart';
 import '../../../moderation/presentation/controllers/moderation_controller.dart';
 import '../../../moderation/presentation/widgets/moderation_actions.dart';
+import '../../../profile/domain/entities/user_busy_state.dart';
 import '../../../profile/presentation/controllers/profile_controller.dart';
 import '../../domain/contact_alphabet.dart';
 import '../../domain/entities/conversation_summary.dart';
@@ -317,6 +318,10 @@ class _ContactsHomeViewState extends ConsumerState<ContactsHomeView> {
     }
     final groups = groupContactsAlphabetically(contacts);
     final duplicateNames = duplicateContactNames(contacts);
+    // Bận của đồng nghiệp (nguồn hiện diện; trường Bận của danh bạ dự phòng).
+    final busyByUserId =
+        ref.watch(workspaceBusyProvider(workspaceId)).valueOrNull ?? const {};
+    final now = DateTime.now();
 
     Future<void> open(ContactSummary contact, {String? startCall}) async {
       if (!contact.canOpenDirectConversation) return;
@@ -357,6 +362,12 @@ class _ContactsHomeViewState extends ConsumerState<ContactsHomeView> {
                   key: ValueKey('contact-${contact.userId}'),
                   contact: contact,
                   presence: state.presenceByUserId[contact.userId],
+                  busy: activeBusyFor(
+                    userId: contact.userId,
+                    presenceBusy: busyByUserId,
+                    memberBusy: contact.busyState,
+                    now: now,
+                  ),
                   blocked: moderationState.blockedUserIds.contains(
                     contact.userId,
                   ),
@@ -876,10 +887,14 @@ class _ContactTile extends StatelessWidget {
     this.onCall,
     this.showEmail = false,
     this.presence,
+    this.busy,
     super.key,
   });
 
   final ContactSummary contact;
+
+  /// Đang Bận (đã loại hết hạn): chấm đỏ + "Bận · ghi chú · tới HH:mm".
+  final UserBusyState? busy;
   final VoidCallback onTap;
 
   /// Bấm nút gọi: `audio` hoặc `video`.
@@ -903,12 +918,18 @@ class _ContactTile extends StatelessWidget {
       title: contact.displayName,
       subtitle: blocked
           ? tr('Đã chặn · Nhấn để quản lý', 'Blocked · Tap to manage')
+          : busy != null
+          ? _busySubtitle(busy!)
           : relationshipLabel ?? (showEmail ? contact.email : ''),
       avatar: WebTuiAvatar(
         label: contact.displayName,
         imageUrl: contact.avatarUrl,
         gender: WebTuiAvatarGender.parse(contact.gender),
-        status: canOpenChat ? _contactPresenceStatus(presence) : null,
+        status: canOpenChat
+            ? (busy != null
+                  ? WebTuiPresenceStatus.busy
+                  : _contactPresenceStatus(presence))
+            : null,
       ),
       // Đã chặn: bấm mở luôn bảng quản lý (như chữ "Nhấn để quản lý").
       onTap: blocked ? onSafety : (canOpenChat ? onTap : null),
@@ -1191,6 +1212,13 @@ Future<void> _handleChannelTap(
 
 /// Chấm trạng thái trên ảnh đồng nghiệp: chỉ trực tuyến / vắng mặt (ngoại
 /// tuyến không chấm, như dòng chat).
+String _busySubtitle(UserBusyState busy) {
+  final detail = busy.detailText(DateTime.now());
+  return detail.isEmpty
+      ? tr('Bận', 'Busy')
+      : tr('Bận · $detail', 'Busy · $detail');
+}
+
 WebTuiPresenceStatus? _contactPresenceStatus(ConversationPresence? presence) {
   return switch (presence) {
     ConversationPresence.online => WebTuiPresenceStatus.online,

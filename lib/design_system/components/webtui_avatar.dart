@@ -52,13 +52,17 @@ class WebTuiAvatarNetworkScope extends InheritedWidget {
 enum WebTuiPresenceStatus {
   online,
   away,
-  offline;
+  offline,
+
+  /// Đang Bận (chấm đỏ): chỉ hiển thị, không chặn nhắn tin / gọi.
+  busy;
 
   Color get color {
     return switch (this) {
       WebTuiPresenceStatus.online => WebTuiColors.accentGreen,
       WebTuiPresenceStatus.away => WebTuiColors.accentAmber,
       WebTuiPresenceStatus.offline => WebTuiColors.textMuted,
+      WebTuiPresenceStatus.busy => WebTuiColors.danger,
     };
   }
 }

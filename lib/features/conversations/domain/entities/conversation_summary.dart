@@ -1,3 +1,5 @@
+import '../../../profile/domain/entities/user_busy_state.dart';
+
 enum ConversationKind { direct, channel }
 
 enum ChannelVisibility { public, private, direct }
@@ -32,6 +34,7 @@ final class ConversationSummary {
     this.privateSessionMode = false,
     this.isAutomation = false,
     this.noticeBot = false,
+    this.e2ee = false,
     this.slug,
     this.lastMessageAt,
   });
@@ -71,6 +74,10 @@ final class ConversationSummary {
 
   /// Kênh chat riêng của bot thông báo (chỉ đọc).
   final bool noticeBot;
+
+  /// Kênh mã hoá đầu cuối (`e2ee` của kênh; máy chủ cũ không trả → `false`).
+  /// Nhãn dán / vị trí không gửi vào kênh này.
+  final bool e2ee;
 
   /// Mã cố định của kênh do máy chủ đặt (ví dụ `orders`, `gia-han`); không đổi
   /// khi quản trị đổi tên kênh. Tin nhắn riêng và kênh người dùng tạo thường không có.
@@ -147,6 +154,7 @@ final class ConversationSummary {
       privateSessionMode: privateSessionMode,
       isAutomation: isAutomation,
       noticeBot: noticeBot,
+      e2ee: e2ee,
       slug: slug,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
     );
@@ -182,11 +190,15 @@ final class PresenceSummary {
     required this.userId,
     required this.status,
     required this.lastHeartbeatAt,
+    this.busyState = UserBusyState.idle,
   });
 
   final String userId;
   final ConversationPresence status;
   final DateTime lastHeartbeatAt;
+
+  /// Trạng thái Bận (theo người); máy chủ cũ không trả → không bận.
+  final UserBusyState busyState;
 }
 
 final class ContactSummary {
@@ -202,6 +214,7 @@ final class ContactSummary {
     this.contactRequestId,
     this.contactStatus,
     this.contactDirection,
+    this.busyState = UserBusyState.idle,
   });
 
   final String userId;
@@ -215,6 +228,9 @@ final class ContactSummary {
   final String? contactRequestId;
   final String? contactStatus;
   final String? contactDirection;
+
+  /// Trạng thái Bận (máy chủ cũ không trả → không bận).
+  final UserBusyState busyState;
 
   bool get hasContactRelationship =>
       contactStatus != null && contactStatus!.trim().isNotEmpty;

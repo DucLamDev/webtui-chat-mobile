@@ -21,6 +21,7 @@ final class ChannelDto {
     required this.privateSessionMode,
     this.isAutomation = false,
     this.noticeBot = false,
+    this.e2ee = false,
     this.slug,
     this.description,
   });
@@ -41,6 +42,7 @@ final class ChannelDto {
   final bool privateSessionMode;
   final bool isAutomation;
   final bool noticeBot;
+  final bool e2ee;
   final String? slug;
   final String? description;
 
@@ -62,6 +64,7 @@ final class ChannelDto {
       privateSessionMode: json['private_session_mode'] == true,
       isAutomation: json['is_automation'] == true,
       noticeBot: json['notice_bot'] == true,
+      e2ee: json['e2ee'] == true,
       slug: _nullableString(json['slug']),
       description: _nullableString(json['description']),
     );
@@ -88,6 +91,7 @@ final class ChannelDto {
       privateSessionMode: privateSessionMode,
       isAutomation: isAutomation,
       noticeBot: noticeBot,
+      e2ee: e2ee,
       slug: slug,
     );
   }

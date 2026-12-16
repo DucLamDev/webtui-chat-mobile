@@ -96,6 +96,12 @@ dependencies:
   # Lõi mã hoá đầu cuối (lib/features/e2ee): X25519, Ed25519, AES-GCM, HKDF.
   # Ghim đúng bản: kết quả phải khớp từng byte với dữ liệu thử.
   cryptography: 2.9.0
+  # Lấy vị trí hiện tại MỘT lần khi người dùng bấm "Vị trí" để gửi vào chat
+  # (không theo dõi nền, không dịch vụ chạy nền). Ghim đúng bản đã kiểm quyền
+  # Android / iOS trong tool/check_mobile_release.dart. 14.2.0 mới hơn nhưng
+  # kéo win32 ^6 / package_info_plus ^10, xung đột file_picker 11.0.3.
+  geolocator: 14.0.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -148,6 +154,8 @@ flutter:
     - assets/sounds/nguoi-goi-cho-nguoi-khac-nghe.mp3
     - assets/sounds/ket-thuc-cuoc-goi.mp3
     - assets/sounds/khi-nguoi-nhan-o-noi-mat-wifi.mp3
+    # Nhãn dán gói "Mèo Cam" (mã trùng danh mục máy chủ, xem message_sticker.dart).
+    - assets/stickers/meo-cam/
 
   # Chữ dùng phông hệ thống như Zalo (iPhone: San Francisco, Android: Roboto),
   # không đóng gói phông chữ. assets/fonts/roboto-*.ttf chỉ để test đo chữ và

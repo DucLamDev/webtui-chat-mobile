@@ -68,6 +68,7 @@ Data safety declaration must match actual app behavior:
 
 - Account info: email/username/profile if used.
 - User content: messages, files, attachments, reactions.
+- Location (approximate + precise): collected only when the user taps "Send this location" in a chat; sent to the chat recipients as a message; optional; no background collection.
 - App activity: notification/device registration, session/device state, diagnostics if enabled.
 - Device or other IDs: app-generated device ID, FCM token when push is enabled.
 - Security practices: HTTPS transport, secure storage for refresh token, access token memory-only, workspace-scoped cache.
@@ -85,6 +86,12 @@ Current Android manifest uses:
 - `CAMERA`: avatar/chat capture and user-started video calls.
 - `RECORD_AUDIO`/audio routing/Bluetooth: voice messages and calls.
 - `POST_NOTIFICATIONS`: Android 13+ push notification permission.
+- `ACCESS_COARSE_LOCATION`/`ACCESS_FINE_LOCATION`: sharing the current location
+  in a chat, only while the app is in use. The permission is requested when
+  the user taps "Location" (never at launch), the position is read once, and it
+  is sent only after the user taps "Send this location". Nothing is tracked in
+  the background. There is no `ACCESS_BACKGROUND_LOCATION` and no location
+  foreground service (the plugin's service is removed from the merged manifest).
 - `FOREGROUND_SERVICE_PHONE_CALL`, `FOREGROUND_SERVICE_MICROPHONE`,
   `FOREGROUND_SERVICE_CAMERA`, `MANAGE_OWN_CALLS`, and
   `USE_FULL_SCREEN_INTENT`: user-visible incoming audio/video calls supplied by
@@ -104,7 +111,8 @@ Complete the Play Console foreground-service and full-screen-intent declarations
 with reviewer videos before production.
 
 The merged production manifest is checked in CI. CI also rejects broad
-storage/media/location/contact/SMS/install/overlay permissions and exported
+storage/media/contact/SMS/install/overlay permissions, background location,
+location foreground services, and exported
 components without an explicit protection model.
 
 See `store-release-readiness.md` for the cross-store blocking checklist.

@@ -3,6 +3,21 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.91.0 · 16/12/2026
+### Vuốt để trả lời, nhãn dán, gửi vị trí và trạng thái "Bận"
+- Vuốt một tin sang trái để trả lời ngay tin đó (rung nhẹ khi kéo đủ xa). Không áp dụng khi đang chọn nhiều tin, tin đã
+  xoá hoặc khung chat không gửi được.
+- Nhãn dán: nút nhãn dán cạnh nút biểu cảm trong ô soạn tin, bộ "Mèo Cam" 16 hình, chạm là gửi. Tin nhãn dán hiện thành
+  hình lớn.
+- Gửi vị trí: mục "Vị trí" trong ô soạn tin hỏi quyền vị trí lúc bấm, lấy vị trí hiện tại và chỉ gửi khi bấm "Gửi vị
+  trí này". Thẻ vị trí có nút mở bản đồ. App không lấy vị trí khi chạy nền.
+- Trạng thái Bận: Hồ sơ → Trạng thái, chọn Bận 30 phút / 1 giờ / hết hôm nay / tới khi tắt, kèm ghi chú (tối đa 80 ký
+  tự). Người khác thấy chấm đỏ "Bận" ở đầu chat, danh bạ, chi tiết nhóm; tới giờ thì tự hết.
+- Các tính năng này chỉ hiện khi máy chủ hỗ trợ; chat mã hoá đầu cuối không có nhãn dán và vị trí. Mất mạng hoặc chưa
+  chắc đã gửi được thì app báo rõ, không tự gửi lại.
+- Quyền mới: vị trí khi đang dùng app (Android: vị trí gần đúng và chính xác; iPhone: "Khi dùng app"). Trước khi phát
+  hành cần cập nhật khai báo Data safety (Google Play) và nhãn quyền riêng tư (App Store).
+
 ## 1.85.1 · 14/12/2026
 ### Sửa lỗi
 - VPSTTT IDE: quét Face ID / vân tay sai nhiều lần thì nút "Thử lại" dùng được trở lại

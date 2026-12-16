@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../app/providers/foundation_providers.dart';
 import '../../../../design_system/components/webtui_components.dart';
 import '../../../../design_system/icons/webtui_icons.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
@@ -10,9 +13,12 @@ import '../../../../design_system/tokens/webtui_radii.dart';
 import '../../../../design_system/tokens/webtui_spacing.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../../l10n/app_strings.dart';
+import '../../../conversations/presentation/controllers/peer_presence.dart';
 import '../../domain/entities/avatar_upload.dart';
 import '../../domain/entities/user_profile.dart';
 import '../controllers/profile_controller.dart';
+import '../controllers/user_status_controller.dart';
+import '../widgets/busy_status_sheet.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -193,6 +199,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   ),
                 ),
+                // Dòng "Trạng thái" (Bận): ẩn khi máy chủ không có cờ `user_status`.
+                if (ref.watch(
+                  activeServerDiscoveryProvider.select(
+                    (value) => value?.capabilities.userStatus ?? false,
+                  ),
+                )) ...[
+                  const SizedBox(height: WebTuiSpacing.lg),
+                  _BusyStatusRow(myUserId: profile?.id),
+                ],
                 const SizedBox(height: WebTuiSpacing.lg),
                 _ProfileField(
                   label: strings.fieldDisplayName,
@@ -248,6 +263,86 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// Dòng "Trạng thái": đọc trạng thái Bận lúc mở (đang tải / lỗi có Thử lại).
+///
+/// Tải lại khi app quay về từ nền và khi nhận `PresenceChanged` của chính mình
+/// (Bận đổi từ thiết bị khác).
+class _BusyStatusRow extends ConsumerStatefulWidget {
+  const _BusyStatusRow({required this.myUserId});
+
+  final String? myUserId;
+
+  @override
+  ConsumerState<_BusyStatusRow> createState() => _BusyStatusRowState();
+}
+
+class _BusyStatusRowState extends ConsumerState<_BusyStatusRow>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(userStatusControllerProvider.notifier).load());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<PresenceChange?>(presenceChangeProvider, (_, change) {
+      final me = widget.myUserId;
+      if (change == null || me == null || change.summary.userId != me) return;
+      unawaited(ref.read(userStatusControllerProvider.notifier).load());
+    });
+    final state = ref.watch(userStatusControllerProvider);
+    final controller = ref.read(userStatusControllerProvider.notifier);
+    final status = state.status;
+    final now = DateTime.now();
+    final String subtitle;
+    if (status != null) {
+      subtitle = busyStatusSummary(status, now);
+    } else if (state.isLoading) {
+      subtitle = tr('Đang tải trạng thái...', 'Loading status...');
+    } else {
+      subtitle =
+          state.errorMessage ??
+          tr('Không tải được trạng thái.', 'Could not load your status.');
+    }
+    final failed = status == null && !state.isLoading;
+    return WebTuiListSurface(
+      children: [
+        WebTuiSettingRow(
+          key: const Key('profile_busy_status_row'),
+          title: tr('Trạng thái', 'Status'),
+          subtitle: subtitle,
+          icon: WebTuiIcons.busy,
+          showChevron: !failed,
+          trailing: failed
+              ? TextButton(
+                  key: const Key('profile_busy_status_retry'),
+                  onPressed: controller.load,
+                  child: Text(tr('Thử lại', 'Retry')),
+                )
+              : null,
+          onTap: status == null
+              ? null
+              : () => unawaited(showBusyStatusSheet(context)),
+        ),
+      ],
     );
   }
 }

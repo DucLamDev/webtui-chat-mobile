@@ -122,6 +122,9 @@ void main() {
         'android.permission.FOREGROUND_SERVICE_PHONE_CALL',
         'android.permission.FOREGROUND_SERVICE_MICROPHONE',
         'android.permission.FOREGROUND_SERVICE_CAMERA',
+        'android.permission.ACCESS_BACKGROUND_LOCATION',
+        'android.permission.FOREGROUND_SERVICE_LOCATION',
+        'forbidden foreground service type present',
         'exported',
         'com.vpsttt.webtui_chat',
       ],
@@ -186,7 +189,15 @@ void main() {
         'android.hardware.camera.front',
         'android.hardware.microphone',
         'android.hardware.bluetooth',
+        'android.hardware.location',
         'android:required="false"',
+        // Vị trí lúc dùng để gửi vị trí; vị trí nền và dịch vụ nền của
+        // geolocator bị gỡ khỏi bản gộp.
+        'android.permission.ACCESS_COARSE_LOCATION',
+        'android.permission.ACCESS_FINE_LOCATION',
+        'android.permission.ACCESS_BACKGROUND_LOCATION',
+        'android.permission.FOREGROUND_SERVICE_LOCATION',
+        'com.baseflow.geolocator.GeolocatorLocationService',
         'com.google.firebase.messaging.default_notification_channel_id',
         'android:name="flutter_deeplinking_enabled"',
         'android:value="false"',
@@ -200,6 +211,7 @@ void main() {
         'android:pathPrefix="/notifications"',
         'android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION',
         'android:foregroundServiceType="mediaProjection"',
+        'android:foregroundServiceType="location"',
       ],
     ),
     _ReleaseCheck(
@@ -250,9 +262,28 @@ void main() {
         '<key>NSFaceIDUsageDescription</key>',
         '<key>NSMicrophoneUsageDescription</key>',
         '<key>NSLocalNetworkUsageDescription</key>',
+        '<key>NSLocationWhenInUseUsageDescription</key>',
         '<string>audio</string>',
         '<string>voip</string>',
         '<string>remote-notification</string>',
+      ],
+      // Không bật chế độ nền vị trí: app chỉ lấy vị trí khi người dùng bấm gửi.
+      mustNotContain: const [
+        '<string>location</string>',
+        // Cờ BYPASS trong Podfile đã cắt mã quyền "Luôn luôn": không khai
+        // chuỗi này (app không lấy vị trí nền).
+        'NSLocationAlwaysAndWhenInUseUsageDescription',
+        'NSLocationAlwaysUsageDescription',
+      ],
+    ),
+    _ReleaseCheck(
+      label: 'iOS Podfile: geolocator không xin vị trí nền',
+      file: File('ios/Podfile'),
+      mustContain: const [
+        "target.name == 'geolocator_apple'",
+        'GCC_PREPROCESSOR_DEFINITIONS',
+        'BYPASS_PERMISSION_LOCATION_ALWAYS=1',
+        r'$(inherited)',
       ],
     ),
     _ReleaseCheck(
@@ -291,6 +322,8 @@ void main() {
         'NSPrivacyCollectedDataTypePhotosorVideos',
         'NSPrivacyCollectedDataTypeAudioData',
         'NSPrivacyCollectedDataTypeDeviceID',
+        'NSPrivacyCollectedDataTypePreciseLocation',
+        'NSPrivacyCollectedDataTypeCoarseLocation',
       ],
     ),
     _ReleaseCheck(

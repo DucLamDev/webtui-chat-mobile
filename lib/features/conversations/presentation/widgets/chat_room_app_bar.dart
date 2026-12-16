@@ -142,7 +142,9 @@ class ChatRoomAppBar extends StatelessWidget implements PreferredSizeWidget {
               imageUrl: avatarUrl,
               gender: avatarGender,
               allowPublicRequest: publicAvatar,
-              status: presence?.online == true
+              status: presence?.busy == true
+                  ? WebTuiPresenceStatus.busy
+                  : presence?.online == true
                   ? WebTuiPresenceStatus.online
                   : null,
               size: 38,
@@ -154,7 +156,31 @@ class ChatRoomAppBar extends StatelessWidget implements PreferredSizeWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _ChatRoomTitle(title, color: fg),
-                  if (subtitle != null)
+                  if (directChat && presence?.busy == true)
+                    // Bận: huy hiệu đỏ + ghi chú / "tới HH:mm" (chỉ hiển thị).
+                    Row(
+                      key: const Key('chat_room_busy_status'),
+                      children: [
+                        WebTuiStatusPill(
+                          label: tr('Bận', 'Busy'),
+                          color: WebTuiColors.danger,
+                        ),
+                        if (presence!.busyDetail.isNotEmpty) ...[
+                          const SizedBox(width: WebTuiSpacing.xs),
+                          Flexible(
+                            child: Text(
+                              presence!.busyDetail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: WebTuiTypography.bodySmall.copyWith(
+                                color: subFg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  else if (subtitle != null)
                     Text(
                       subtitle,
                       maxLines: 1,

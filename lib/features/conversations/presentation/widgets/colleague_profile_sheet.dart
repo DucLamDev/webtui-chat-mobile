@@ -144,6 +144,7 @@ class ColleagueProfileSheet extends ConsumerWidget {
                     ? gender
                     : WebTuiAvatarGender.parse(profile!.gender),
                 online: presence?.online == true,
+                busy: presence?.busy == true,
               ),
             ),
             const SizedBox(height: WebTuiSpacing.md),
@@ -174,10 +175,14 @@ class ColleagueProfileSheet extends ConsumerWidget {
                 presence.text,
                 textAlign: TextAlign.center,
                 style: WebTuiTypography.bodySmall.copyWith(
-                  color: presence.online
+                  color: presence.busy
+                      ? WebTuiColors.danger
+                      : presence.online
                       ? WebTuiColors.accentGreen
                       : WebTuiColors.textMuted,
-                  fontWeight: presence.online ? FontWeight.w600 : null,
+                  fontWeight: presence.online || presence.busy
+                      ? FontWeight.w600
+                      : null,
                 ),
               ),
             ],
@@ -217,12 +222,14 @@ class _ProfileAvatar extends StatelessWidget {
     required this.imageUrl,
     required this.gender,
     required this.online,
+    this.busy = false,
   });
 
   final String name;
   final String? imageUrl;
   final WebTuiAvatarGender? gender;
   final bool online;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -230,7 +237,11 @@ class _ProfileAvatar extends StatelessWidget {
       label: name,
       imageUrl: imageUrl,
       gender: gender,
-      status: online ? WebTuiPresenceStatus.online : null,
+      status: busy
+          ? WebTuiPresenceStatus.busy
+          : online
+          ? WebTuiPresenceStatus.online
+          : null,
       size: 88,
     );
     if (!webTuiAvatarHasImage(imageUrl)) return avatar;

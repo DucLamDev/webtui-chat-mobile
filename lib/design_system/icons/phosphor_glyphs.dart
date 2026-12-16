@@ -233,6 +233,14 @@ abstract final class PhosphorRegular {
     0xe30c,
     fontFamily: 'PhosphorRegular',
   );
+  static const IconData sticker = IconData(
+    0xe5ac,
+    fontFamily: 'PhosphorRegular',
+  );
+  static const IconData minusCircle = IconData(
+    0xe32c,
+    fontFamily: 'PhosphorRegular',
+  );
   static const IconData mapPin = IconData(
     0xe316,
     fontFamily: 'PhosphorRegular',

@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_response.dart';
 import '../../../../core/network/api_transport.dart';
 import '../../../../l10n/app_strings.dart';
+import '../../../profile/domain/entities/user_busy_state.dart';
 import '../../application/channel_last_message_preview.dart';
 import '../../domain/entities/channel_exit.dart';
 import '../../domain/entities/channel_file.dart';
@@ -1428,6 +1429,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     privateSessionMode: privateSessionMode,
     isAutomation: boolField(map, const ['is_automation', 'isAutomation']),
     noticeBot: noticeBot,
+    e2ee: boolField(map, const ['e2ee']),
     slug: nullableStringField(map, const ['slug']),
     lastMessageAt: lastMessageAt,
   );
@@ -1513,6 +1515,7 @@ PresenceSummary _presenceFromMap(JsonMap map) {
       'last_heartbeat_at',
       'lastHeartbeatAt',
     ]),
+    busyState: UserBusyState.fromPresenceMap(map),
   );
 }
 
@@ -1541,6 +1544,7 @@ ContactSummary _contactFromMap(JsonMap map) {
     contactRequestId: nullableStringField(map, const ['id']),
     contactStatus: contactStatus.isEmpty ? null : contactStatus,
     contactDirection: nullableStringField(map, const ['direction']),
+    busyState: UserBusyState.fromPresenceMap(source),
   );
 }
 
@@ -1561,6 +1565,7 @@ ContactSummary _workspaceMemberFromMap(JsonMap map) {
     avatarUrl: nullableStringField(source, const ['avatar_url', 'avatarUrl']),
     gender: nullableStringField(source, const ['gender']),
     title: nullableStringField(source, const ['title', 'role']),
+    busyState: UserBusyState.fromPresenceMap(source),
   );
 }
 
@@ -1593,6 +1598,7 @@ ChannelMember _channelMemberFromMap(JsonMap map, {required String channelId}) {
       'last_read_at',
       'lastReadAt',
     ]),
+    busyState: UserBusyState.fromPresenceMap(source),
   );
 }
 
