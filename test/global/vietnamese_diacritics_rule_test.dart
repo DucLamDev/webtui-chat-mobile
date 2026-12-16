@@ -35,9 +35,13 @@ void main() {
 /// nguyên văn cả chuỗi. Chữ hiển thị đi kèm (nhãn "Xin lỗi", "Đang làm việc")
 /// vẫn bị kiểm như thường. Chỉ thêm mã thật sự là định danh, kèm lý do.
 const _protocolIdentifiers = {
-  // Mã nhãn dán trong bộ "Mèo Cam" (trùng danh mục máy chủ và tên tệp ảnh).
+  // Mã nhãn dán (trùng danh mục máy chủ và tên tệp ảnh): bộ Mèo Cam, Bông, Mèo Tũn.
   'xin-loi',
   'dang-lam-viec',
+  'xin-loi-ma',
+  'dang-lam-ne',
+  'can-loi',
+  'dang-ban',
 };
 
 bool _looksLikeUnaccentedVietnamese(String value) {

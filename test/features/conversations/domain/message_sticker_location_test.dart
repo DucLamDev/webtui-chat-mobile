@@ -60,6 +60,34 @@ void main() {
       }
     });
 
+    test('bộ Bông và Mèo Tũn: 24 nhãn, đủ ảnh động và ảnh đứng yên', () {
+      expect(stickerPacks.map((p) => p.id), ['meo-cam', 'bong', 'meo-tun']);
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      for (final pack in stickerPacks.skip(1)) {
+        final ids = pack.stickers.map((s) => s.id).toList()..sort();
+        expect(ids.toSet().length, 24, reason: pack.id);
+        for (final folder in ['', 'tinh/']) {
+          final path = 'assets/stickers/${pack.id}/$folder';
+          final files =
+              Directory(path)
+                  .listSync()
+                  .whereType<File>()
+                  .map((file) => file.uri.pathSegments.last)
+                  .toList()
+                ..sort();
+          expect(files, [for (final id in ids) '$id.webp']);
+          expect(pubspec, contains('- $path\n'));
+        }
+        for (final sticker in pack.stickers) {
+          expect(sticker.pack, pack.id);
+          expect(findSticker(pack.id, sticker.id), same(sticker));
+        }
+      }
+      expect(findSticker('bong', 'haha')?.pack, 'bong');
+      expect(findSticker('meo-cam', 'haha')?.pack, 'meo-cam');
+      expect(findSticker('bong', 'xin-chao'), isNull);
+    });
+
     test('pubspec khai thư mục assets/stickers/meo-cam/', () {
       expect(
         File('pubspec.yaml').readAsStringSync(),

@@ -23,7 +23,7 @@ class StickerMessageView extends StatelessWidget {
       image: true,
       label: label,
       child: Image.asset(
-        sticker.assetPath,
+        reduce ? sticker.stillAssetPath : sticker.assetPath,
         key: ValueKey('sticker_${sticker.pack}_${sticker.id}'),
         width: stickerMessageSize,
         height: stickerMessageSize,

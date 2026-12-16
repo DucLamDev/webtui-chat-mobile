@@ -154,8 +154,13 @@ flutter:
     - assets/sounds/nguoi-goi-cho-nguoi-khac-nghe.mp3
     - assets/sounds/ket-thuc-cuoc-goi.mp3
     - assets/sounds/khi-nguoi-nhan-o-noi-mat-wifi.mp3
-    # Nhãn dán gói "Mèo Cam" (mã trùng danh mục máy chủ, xem message_sticker.dart).
+    # Nhãn dán (mã trùng danh mục máy chủ, xem message_sticker.dart). `tinh/` là
+    # ảnh đứng yên của nhãn động, cho máy bật giảm chuyển động.
     - assets/stickers/meo-cam/
+    - assets/stickers/bong/
+    - assets/stickers/bong/tinh/
+    - assets/stickers/meo-tun/
+    - assets/stickers/meo-tun/tinh/
 
   # Chữ dùng phông hệ thống như Zalo (iPhone: San Francisco, Android: Roboto),
   # không đóng gói phông chữ. assets/fonts/roboto-*.ttf chỉ để test đo chữ và

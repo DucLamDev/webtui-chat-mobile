@@ -6,6 +6,7 @@ import 'package:webtui_chat/core/platform/external_url_launcher.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/chat_message.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/message_location.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/message_sticker.dart';
+import 'package:webtui_chat/features/conversations/presentation/widgets/message_parts/sticker_message_view.dart';
 
 import 'chat_room_body_harness.dart';
 
@@ -188,14 +189,74 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('chat_composer_sticker')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('sticker_picker_grid')), findsOneWidget);
+      expect(
+        find.byKey(const Key('sticker_picker_grid_meo-cam')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('sticker_pick_cam-on')));
       await tester.pumpAndSettle();
       expect(sent.single.id, 'cam-on');
       expect(stickerSendMetadata(sent.single), {
         'sticker': {'pack': 'meo-cam', 'id': 'cam-on'},
       });
-      expect(find.byKey(const Key('sticker_picker_grid')), findsNothing);
+      expect(
+        find.byKey(const Key('sticker_picker_grid_meo-cam')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('đổi sang bộ Bông rồi gửi; mở lại vẫn ở bộ Bông', (
+      tester,
+    ) async {
+      final sent = <StickerDefinition>[];
+      await pumpChatRoom(
+        tester,
+        messages: const [],
+        allowStickers: true,
+        onSendSticker: sent.add,
+      );
+      await tester.tap(find.byKey(const Key('chat_composer_sticker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bông'));
+      await tester.pump(const Duration(milliseconds: 200));
+      // Chữ đã vẽ trong hình, không lặp lại bên dưới; trình đọc màn hình vẫn có.
+      expect(find.text('Ủa alo?'), findsNothing);
+      expect(find.bySemanticsLabel('Ủa alo?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sticker_pick_ua-alo')));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(stickerSendMetadata(sent.single), {
+        'sticker': {'pack': 'bong', 'id': 'ua-alo'},
+      });
+
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const Key('chat_composer_sticker')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('sticker_picker_grid_bong')), findsOneWidget);
+      // Trả về bộ đầu cho các test sau (bộ gần nhất nhớ theo lần mở app).
+      await tester.tap(find.text('Mèo Cam'));
+      await tester.pump(const Duration(milliseconds: 200));
+    });
+
+    testWidgets('máy bật giảm chuyển động thì nhãn động dùng ảnh đứng yên', (
+      tester,
+    ) async {
+      final sticker = findSticker('meo-tun', 'met-xiu')!;
+      Future<String> assetOf({required bool reduce}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(disableAnimations: reduce),
+              child: StickerMessageView(sticker: sticker),
+            ),
+          ),
+        );
+        final image = tester.widget<Image>(find.byType(Image)).image;
+        return ((image as ResizeImage).imageProvider as AssetImage).assetName;
+      }
+
+      expect(await assetOf(reduce: false), sticker.assetPath);
+      expect(await assetOf(reduce: true), sticker.stillAssetPath);
     });
 
     testWidgets('mỗi nhãn có nhãn trợ năng bằng tên', (tester) async {

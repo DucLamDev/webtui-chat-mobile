@@ -1,7 +1,9 @@
-// Nhãn dán (`metadata.sticker`) và danh mục gói "Mèo Cam" app giữ bản chép
-// (máy chủ là nguồn đúng; mã lạ thì app vẽ chữ `body` như tin thường).
+// Nhãn dán (`metadata.sticker`) và danh mục các bộ app giữ bản chép (máy chủ
+// là nguồn đúng; mã lạ thì app vẽ chữ `body` như tin thường).
 
 const stickerPackCatFox = 'meo-cam';
+const stickerPackCotton = 'bong';
+const stickerPackTunCat = 'meo-tun';
 
 final class StickerDefinition {
   const StickerDefinition({
@@ -9,7 +11,15 @@ final class StickerDefinition {
     required this.id,
     required this.viLabel,
     required this.enLabel,
-  });
+  }) : animated = false;
+
+  /// Nhãn động, chữ đã vẽ sẵn trong hình; có thêm ảnh đứng yên trong `tinh/`.
+  const StickerDefinition.animated(
+    this.pack,
+    this.id,
+    this.viLabel,
+    this.enLabel,
+  ) : animated = true;
 
   final String pack;
   final String id;
@@ -17,9 +27,51 @@ final class StickerDefinition {
   /// Tên tiếng Việt: trùng danh mục máy chủ, dùng làm `body` và nhãn trợ năng.
   final String viLabel;
   final String enLabel;
+  final bool animated;
 
   String get assetPath => 'assets/stickers/$pack/$id.webp';
+
+  /// Ảnh đứng yên: dùng khi máy bật giảm chuyển động.
+  String get stillAssetPath =>
+      animated ? 'assets/stickers/$pack/tinh/$id.webp' : assetPath;
 }
+
+/// Một bộ nhãn dán trong bảng chọn.
+final class StickerPack {
+  const StickerPack({
+    required this.id,
+    required this.viName,
+    required this.enName,
+    required this.stickers,
+  });
+
+  final String id;
+  final String viName;
+  final String enName;
+  final List<StickerDefinition> stickers;
+}
+
+/// Các bộ, đúng thứ tự máy chủ.
+const stickerPacks = <StickerPack>[
+  StickerPack(
+    id: stickerPackCatFox,
+    viName: 'Mèo Cam',
+    enName: 'Orange Cat',
+    stickers: catFoxStickers,
+  ),
+  StickerPack(
+    id: stickerPackCotton,
+    viName: 'Bông',
+    enName: 'Cotton',
+    stickers: cottonStickers,
+  ),
+  StickerPack(
+    id: stickerPackTunCat,
+    viName: 'Mèo Tũn',
+    enName: 'Tun Cat',
+    stickers: tunCatStickers,
+  ),
+];
 
 /// Đúng thứ tự máy chủ; test đối chiếu đủ ảnh trong `assets/stickers/meo-cam/`.
 const catFoxStickers = <StickerDefinition>[
@@ -121,10 +173,209 @@ const catFoxStickers = <StickerDefinition>[
   ),
 ];
 
+/// Bộ "Bông": nhãn động có chữ.
+const cottonStickers = <StickerDefinition>[
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'ua-alo',
+    'Ủa alo?',
+    'Huh, hello?',
+  ),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'toi-on-ma',
+    'Tôi ổn mà',
+    "I'm fine",
+  ),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'hong',
+    'Hóng',
+    'Spill the tea',
+  ),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'xiu-ngang',
+    'Xỉu ngang',
+    'Fainted',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'dinh-noc', 'Đỉnh nóc', 'Slay'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'toang-roi',
+    'Toang rồi',
+    "It's over",
+  ),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'chao-ca-nha',
+    'Chào cả nhà',
+    'Hi everyone',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'oke-luon', 'Oke luôn', 'Okay'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'cam-on-nha',
+    'Cảm ơn nha',
+    'Thanks',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'haha', 'Haha', 'Haha'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'xin-loi-ma',
+    'Xin lỗi mà',
+    "I'm sorry",
+  ),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'co-len',
+    'Cố lên',
+    'You can do it',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'da-nhan', 'Đã nhận', 'Got it'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'dang-lam-ne',
+    'Đang làm nè',
+    'On it',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'xong-roi', 'Xong rồi', 'Done'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'cho-xiu',
+    'Chờ xíu',
+    'Wait a sec',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'gap-gap', 'Gấp gấp', 'Hurry'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'hop-thoi',
+    'Họp thôi',
+    'Meeting time',
+  ),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'thuong-ne',
+    'Thương nè',
+    'Love ya',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'khum', 'Khum', 'Nope'),
+  StickerDefinition.animated(stickerPackCotton, 'ciu', 'Cíu', 'Help'),
+  StickerDefinition.animated(stickerPackCotton, 'ngu-day', 'Ngủ đây', 'Sleepy'),
+  StickerDefinition.animated(
+    stickerPackCotton,
+    'doi-qua',
+    'Đói quá',
+    'So hungry',
+  ),
+  StickerDefinition.animated(stickerPackCotton, 'qua-da', 'Quá đã', 'So good'),
+];
+
+/// Bộ "Mèo Tũn": nhãn động có chữ.
+const tunCatStickers = <StickerDefinition>[
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'nan-ni-ma',
+    'Năn nỉ mà',
+    'Pretty please',
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'can-loi',
+    'Cạn lời',
+    'Speechless',
+  ),
+  StickerDefinition.animated(stickerPackTunCat, 'da-xem', 'Đã xem', 'Seen'),
+  StickerDefinition.animated(stickerPackTunCat, 'et-o-et', 'Ét o ét', 'SOS'),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'chill-thoi',
+    'Chill thôi',
+    'Just chill',
+  ),
+  StickerDefinition.animated(stickerPackTunCat, 'get-go', 'Gét gô', "Let's go"),
+  StickerDefinition.animated(stickerPackTunCat, 'hello', 'Hello', 'Hello'),
+  StickerDefinition.animated(stickerPackTunCat, 'ok-sep', 'Ok sếp', 'Yes boss'),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'cam-on-a',
+    'Cảm ơn ạ',
+    'Thank you',
+  ),
+  StickerDefinition.animated(stickerPackTunCat, 'hihi', 'Hihi', 'Hihi'),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'hong-chiu-dau',
+    'Hông chịu đâu',
+    "Don't wanna",
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'hong-sao',
+    'Hổng sao',
+    'No worries',
+  ),
+  StickerDefinition.animated(stickerPackTunCat, 'dang-ban', 'Đang bận', 'Busy'),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'deadline-di',
+    'Deadline dí',
+    'Deadline chasing',
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'tan-lam',
+    'Tan làm',
+    'Off work',
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'luong-ve',
+    'Lương về',
+    'Payday',
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'met-xiu',
+    'Mệt xỉu',
+    'Exhausted',
+  ),
+  StickerDefinition.animated(stickerPackTunCat, 'duyet', 'Duyệt', 'Approved'),
+  StickerDefinition.animated(stickerPackTunCat, 'gian-a', 'Giận á', 'Angry'),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'nguong-ghe',
+    'Ngượng ghê',
+    'So shy',
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'mlem-mlem',
+    'Mlem mlem',
+    'Yummy',
+  ),
+  StickerDefinition.animated(stickerPackTunCat, 'o-kia', 'Ơ kìa', 'Oh my'),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'ngu-ngon',
+    'Ngủ ngon',
+    'Good night',
+  ),
+  StickerDefinition.animated(
+    stickerPackTunCat,
+    'yeu-ca-nha',
+    'Yêu cả nhà',
+    'Love you all',
+  ),
+];
+
 /// Tìm nhãn trong danh mục của app; không có thì `null` (máy chủ mới hơn app).
 StickerDefinition? findSticker(String pack, String id) {
-  for (final sticker in catFoxStickers) {
-    if (sticker.pack == pack && sticker.id == id) return sticker;
+  for (final item in stickerPacks) {
+    if (item.id != pack) continue;
+    for (final sticker in item.stickers) {
+      if (sticker.id == id) return sticker;
+    }
   }
   return null;
 }
