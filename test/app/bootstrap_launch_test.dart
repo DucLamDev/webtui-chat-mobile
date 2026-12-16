@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,7 +8,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/app/bootstrap.dart';
 import 'package:webtui_chat/app/flavor/app_flavor.dart';
 import 'package:webtui_chat/app/startup_failure_app.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_report.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_reporter.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_session.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_store.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_sync.dart';
+import 'package:webtui_chat/core/network/self_hosted_server_discovery.dart';
 import 'package:webtui_chat/core/security/protected_data_gate.dart';
+
+import '../core/diagnostics/client_error_fakes.dart';
 
 /// Lỗi màn trắng: app đã tắt, có người gọi tới lúc iPhone đang khoá. Push VoIP
 /// mở app ở nền, bước khởi động đọc keychain (chế độ "khi mở khoá") nên plugin
@@ -101,5 +111,50 @@ void main() {
 
     expect(shown, hasLength(2));
     expect(shown.last, isA<ProviderScope>());
+  });
+
+  test('keychain lỗi lúc mở app: lỗi khởi động được giữ tới khi biết chỗ '
+      'lưu, gắn phiên cuối và gửi khi đã vào app', () async {
+    final dir = Directory.systemTemp.createTempSync('startup_error_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const session = ClientErrorSession(
+      instanceScopeId: 'scope',
+      userId: 'user',
+      workspaceId: 'ws',
+    );
+    ClientErrorStore(dir).writeSession(session);
+    final reporter = ClientErrorReporter(
+      persistDelay: const Duration(hours: 1),
+    );
+    keychainBroken = true;
+    await launchApp(
+      flavor: AppFlavor.dev,
+      show: shown.add,
+      gate: const ProtectedDataGate(pollInterval: Duration(milliseconds: 1)),
+      reporter: reporter,
+    );
+    expect(shown.single, isA<StartupFailureApp>());
+    expect(reporter.queuedCount, 0);
+
+    await reporter.configure(
+      appVersion: '1.2.3',
+      directory: dir,
+      platform: 'ios',
+    );
+    final report = reporter.queuedReports.single;
+    expect(report.kind, ClientErrorKind.startup);
+    expect(report.fatal, isTrue);
+    expect(report.session, session);
+    expect(report.message, contains('PlatformException'));
+
+    final api = FakeClientErrorApi();
+    final sent = await syncClientErrors(
+      reporter: reporter,
+      api: api,
+      capabilities: const SelfHostedCapabilities(clientErrors: true),
+      session: session,
+    );
+    expect(sent, 1);
+    expect(api.calls.single.path, '/api/v1/workspaces/ws/client-errors');
   });
 }

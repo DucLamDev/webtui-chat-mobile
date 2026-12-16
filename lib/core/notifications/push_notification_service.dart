@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../features/auth/domain/repositories/device_identity_repository.dart';
 import '../../features/notifications/domain/entities/mobile_notification.dart';
+import '../diagnostics/client_error_background.dart';
 import '../network/api_transport.dart';
 import '../platform/native_instance_binding_service.dart';
 import '../security/instance_scope.dart';
@@ -24,6 +25,15 @@ Future<void> webTuiFirebaseMessagingBackgroundHandler(
   RemoteMessage message,
 ) async {
   DartPluginRegistrant.ensureInitialized();
+  // Isolate nền không có bộ bắt lỗi của app: lỗi được ghi vào hộp thư báo lỗi
+  // rồi ném lại như cũ.
+  await runReportingBackgroundErrors(
+    'background:push',
+    () => _handleBackgroundMessage(message),
+  );
+}
+
+Future<void> _handleBackgroundMessage(RemoteMessage message) async {
   await ensureFirebaseRuntime();
   final data = message.data.cast<String, Object?>();
   if (_isCallPayload(data)) {
@@ -640,6 +650,7 @@ final class PushNotificationService {
     if (target.canOpenConversation ||
         target.deepLink != null ||
         target.isDeviceApprovalRequest ||
+        target.isAnnouncement ||
         target.isApproval) {
       controller.add(target);
     }
@@ -763,6 +774,7 @@ NotificationTarget? scopedNotificationTargetIfCurrent({
       (!target.canOpenConversation &&
           target.deepLink == null &&
           !target.isDeviceApprovalRequest &&
+          !target.isAnnouncement &&
           !target.isApproval)) {
     return null;
   }

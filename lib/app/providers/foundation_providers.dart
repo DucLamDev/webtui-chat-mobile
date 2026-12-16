@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../core/api/openapi_client_boundary.dart';
 import '../../core/database/app_database.dart';
+import '../../core/diagnostics/client_error_reporter.dart';
 import '../../core/logging/redacting_logger.dart';
 import '../../core/network/api_transport.dart';
 import '../../core/network/request_id.dart';
@@ -26,6 +27,9 @@ import '../../core/platform/video_compressor.dart';
 import '../../core/security/instance_scope.dart';
 import '../../core/security/secure_key_value_store.dart';
 import '../../core/security/server_account_registry.dart';
+import '../../features/announcements/data/datasources/announcement_remote_data_source.dart';
+import '../../features/announcements/data/repositories/announcement_repository_impl.dart';
+import '../../features/announcements/domain/repositories/announcement_repository.dart';
 import '../../features/approvals/application/use_cases/approval_use_cases.dart';
 import '../../features/approvals/data/datasources/approval_remote_data_source.dart';
 import '../../features/approvals/data/repositories/approval_repository_impl.dart';
@@ -543,6 +547,8 @@ final sessionStateRepositoryProvider = Provider<SessionStateRepository>((ref) {
         ref.read(ideWebLoadStatsProvider.notifier).clear();
       }
     },
+    clearClientErrors: (instanceScopeId) =>
+        ref.read(clientErrorReporterProvider).clearSession(instanceScopeId),
     serverAccountRegistry: ref.watch(serverAccountRegistryProvider),
   );
 });
@@ -1598,6 +1604,23 @@ final workHubRepositoryProvider = Provider<WorkHubRepository>((ref) {
   return WorkHubRepositoryImpl(
     WorkHubRemoteDataSource(ref.watch(apiTransportProvider)),
   );
+});
+
+final announcementRepositoryProvider = Provider<AnnouncementRepository>((ref) {
+  return AnnouncementRepositoryImpl(
+    AnnouncementRemoteDataSource(ref.watch(apiTransportProvider)),
+  );
+});
+
+/// Bộ gom báo lỗi app sập (dùng chung toàn app, khởi tạo ở `bootstrap`).
+final clientErrorReporterProvider = Provider<ClientErrorReporter>((_) {
+  return ClientErrorReporter.shared;
+});
+
+/// Công tắc "Tự gửi báo lỗi cho quản trị công ty" (mặc định bật). Đổi qua
+/// [ClientErrorReporter.setEnabled]; giá trị ở đây chỉ để màn Cài đặt vẽ lại.
+final clientErrorReportingEnabledProvider = StateProvider<bool>((ref) {
+  return ref.watch(clientErrorReporterProvider).enabled;
 });
 
 final listAppShortcutsUseCaseProvider = Provider<ListAppShortcutsUseCase>((

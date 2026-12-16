@@ -6,6 +6,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/diagnostics/client_error_report.dart';
+import '../core/diagnostics/client_error_reporter.dart';
 import '../core/logging/redacting_logger.dart';
 import '../core/network/self_hosted_server_discovery.dart';
 import '../core/network/self_hosted_server_discovery_client.dart';
@@ -25,7 +27,25 @@ import 'providers/foundation_providers.dart';
 import 'startup_failure_app.dart';
 
 Future<void> bootstrap({required AppFlavor flavor}) async {
+  final reporter = ClientErrorReporter.shared;
+  // Móc bắt lỗi toàn cục trước mọi bước khác: lỗi khởi động cũng được ghi.
+  reporter.installHandlers();
+  try {
+    await _bootstrap(flavor, reporter);
+  } on Object catch (error, stack) {
+    reporter.record(
+      kind: ClientErrorKind.startup,
+      error: error,
+      stack: stack,
+      fatal: true,
+    );
+    rethrow;
+  }
+}
+
+Future<void> _bootstrap(AppFlavor flavor, ClientErrorReporter reporter) async {
   WidgetsFlutterBinding.ensureInitialized();
+  await reporter.configure(appVersion: AppConfig.fromFlavor(flavor).appVersion);
   silenceDebugLogsInRelease();
   // Bản rõ của tệp đã tải (giải ra để phát / mở bằng app khác) chỉ sống trong
   // một lần chạy: xoá trước khi có gì kịp mở lại.
@@ -70,17 +90,30 @@ Future<void> launchApp({
   required AppFlavor flavor,
   void Function(Widget app) show = runApp,
   ProtectedDataGate gate = const ProtectedDataGate(),
+  ClientErrorReporter? reporter,
 }) async {
   final _LaunchState launch;
   try {
     launch = await gate.run(() => _readLaunchState(flavor, gate));
-  } on Object catch (error) {
+  } on Object catch (error, stack) {
     RedactingLogger().warning('Không đọc được phiên đã lưu lúc mở app', {
       'error': error.runtimeType,
     });
+    // App trắng màn hình / hiện màn lỗi khởi động: báo cho quản trị biết.
+    (reporter ?? ClientErrorReporter.shared).record(
+      kind: ClientErrorKind.startup,
+      error: error,
+      stack: stack,
+      fatal: true,
+    );
     show(
       StartupFailureApp(
-        onRetry: () => launchApp(flavor: flavor, show: show, gate: gate),
+        onRetry: () => launchApp(
+          flavor: flavor,
+          show: show,
+          gate: gate,
+          reporter: reporter,
+        ),
       ),
     );
     return;

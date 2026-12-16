@@ -78,6 +78,40 @@ void main() {
     expect(store.values[SecureStoreKey.accessToken], isNull);
     expect(await database.readKeyValue(scope: scope, key: 'message'), isNull);
   });
+
+  test(
+    'đăng xuất / xoá tài khoản xoá báo lỗi chờ gửi của máy chủ ấy',
+    () async {
+      final database = AppDatabase(createInMemoryDriftConnection());
+      addTearDown(database.close);
+      final store = _Store()
+        ..values.addAll({
+          SecureStoreKey.activeInstanceScopeId: instance.storageId,
+          SecureStoreKey.activeInstanceGeneration: 'active',
+          SecureStoreKey.accessToken: 'token',
+        });
+      final cleared = <String>[];
+      final repository = LocalSessionStateRepository(
+        secureStore: store,
+        database: database,
+        loadInstanceScope: () => instance,
+        clearNativeInstanceBinding: () async {},
+        clearClientErrors: (scopeId) async => cleared.add(scopeId),
+      );
+      expect(
+        await repository.resetForLogoutIfCurrent(
+          AuthTokenMutationGuard(
+            instanceScopeId: instance.storageId,
+            generation: 'active',
+          ),
+        ),
+        isTrue,
+      );
+      expect(cleared, [instance.storageId]);
+      await repository.resetForLogout();
+      expect(cleared, [instance.storageId, instance.storageId]);
+    },
+  );
 }
 
 final class _Store implements SecureKeyValueStore {

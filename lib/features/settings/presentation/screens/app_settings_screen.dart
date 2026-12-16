@@ -304,6 +304,38 @@ class _AppSettingsScreenState extends ConsumerState<AppSettingsScreen> {
                   icon: WebTuiIcons.feedback,
                   onTap: () => context.push('/feedback'),
                 ),
+                if (ref
+                        .watch(activeServerDiscoveryProvider)
+                        ?.capabilities
+                        .clientErrors ==
+                    true)
+                  WebTuiSettingRow(
+                    key: const ValueKey('app-settings-client-errors'),
+                    title: tr(
+                      'Tự gửi báo lỗi cho quản trị công ty',
+                      'Send crash reports to company admins',
+                    ),
+                    subtitle: tr(
+                      'Gửi loại lỗi, vị trí lỗi trong mã, tên màn hình, phiên bản app và hệ điều hành, gắn với tài khoản của bạn. Số điện thoại, email, đường link, tên tệp và mã bí mật được tự che trước khi lưu và gửi. Tắt thì không ghi và xoá báo lỗi đang chờ.',
+                      'Sends the error type, where it happened in the code, the screen name, app and OS version, linked to your account. Phone numbers, emails, links, file names and secrets are masked before saving and sending. Turning it off stops recording and deletes pending reports.',
+                    ),
+                    icon: WebTuiIcons.feedback,
+                    // Câu giải thích là lời hứa về dữ liệu: phải đọc được trọn.
+                    titleMaxLines: 2,
+                    subtitleMaxLines: null,
+                    trailing: WebTuiToggle(
+                      value: ref.watch(clientErrorReportingEnabledProvider),
+                      onChanged: (value) {
+                        ref.read(clientErrorReporterProvider).setEnabled(value);
+                        ref
+                                .read(
+                                  clientErrorReportingEnabledProvider.notifier,
+                                )
+                                .state =
+                            value;
+                      },
+                    ),
+                  ),
               ],
             ),
             _SettingsSection(

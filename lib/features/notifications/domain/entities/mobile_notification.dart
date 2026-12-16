@@ -1,3 +1,5 @@
+import '../../../announcements/domain/announcement_id.dart';
+
 enum NotificationMode { all, mentions, muted }
 
 final class MobileNotification {
@@ -170,6 +172,8 @@ final class NotificationTarget {
     this.approvalId,
     this.notificationType,
     this.inboxConversationId,
+    this.announcementId,
+    this.announcementKind,
   });
 
   factory NotificationTarget.fromPayload({
@@ -213,7 +217,23 @@ final class NotificationTarget {
         type == _inboxConversationType ||
         linkTarget?.inboxConversationId != null;
     final isMeetingPayload = _meetingTypes.contains(type);
+    // Thông báo công ty: mã lạ (không phải chữ / số / gạch) bị bỏ ngay ở đây.
+    final isAnnouncement =
+        type == announcementNotificationType ||
+        linkTarget?.announcementId != null;
+    final rawAnnouncementId = isAnnouncement
+        ? _firstString(data, const [
+            'announcement_id',
+            'announcementId',
+          ], fallback: linkTarget?.announcementId)
+        : null;
     return NotificationTarget(
+      announcementId: isValidAnnouncementId(rawAnnouncementId)
+          ? rawAnnouncementId
+          : null,
+      announcementKind: isAnnouncement
+          ? _firstString(data, const ['announcement_kind', 'announcementKind'])
+          : null,
       inboxConversationId: isInbox
           ? _firstString(data, const [
               'conversation_id',
@@ -316,6 +336,18 @@ final class NotificationTarget {
         inboxConversationId: inboxLink.conversationId,
       );
     }
+    final announcementLink = _announcementLink(uri);
+    if (announcementLink != null) {
+      return NotificationTarget(
+        workspaceId:
+            uri.queryParameters['workspaceId'] ??
+            uri.queryParameters['workspace_id'] ??
+            fallbackWorkspaceId,
+        deepLink: value,
+        targetType: announcementNotificationType,
+        announcementId: announcementLink,
+      );
+    }
     final segments = uri.pathSegments;
     String? channelId;
     String? targetType;
@@ -388,6 +420,15 @@ final class NotificationTarget {
 
   /// Loại thông báo (`type` / `notification_type`) khi máy chủ gửi kèm.
   final String? notificationType;
+
+  /// Thông báo công ty (`type = announcement`): mã bài đã kiểm chữ / số / gạch,
+  /// và `publish` / `remind`.
+  final String? announcementId;
+  final String? announcementKind;
+
+  /// Bấm thì mở đúng bài thông báo công ty.
+  bool get isAnnouncement =>
+      workspaceId.trim().isNotEmpty && isValidAnnouncementId(announcementId);
 
   /// Yêu cầu phê duyệt (push `approval_requested` / `approval_updated`).
   final String? approvalId;
@@ -467,6 +508,29 @@ final class NotificationTarget {
 
 const _inboxConversationType = 'inbox_conversation';
 
+/// Loại thông báo của Thông báo công ty.
+const announcementNotificationType = 'announcement';
+
+/// `webtui://chat/announcements/<id>` hoặc `announcements/<id>`; trả mã bài
+/// khi hợp lệ, ngược lại `null`.
+String? _announcementLink(Uri uri) {
+  final segments = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+  final scheme = uri.scheme.toLowerCase();
+  final List<String> rest;
+  if (scheme == 'webtui') {
+    // Mẫu chuẩn: host `chat`, đường dẫn `/announcements/<id>`.
+    rest = uri.host == 'announcements'
+        ? ['announcements', ...segments]
+        : segments;
+  } else if (scheme.isEmpty) {
+    rest = segments;
+  } else {
+    return null;
+  }
+  if (rest.length != 2 || rest.first != 'announcements') return null;
+  return isValidAnnouncementId(rest[1]) ? rest[1] : null;
+}
+
 /// Loại thông báo của Lịch họp.
 const meetingReminderNotificationType = 'meeting_reminder';
 const meetingUpdatedNotificationType = 'meeting_updated';
@@ -522,6 +586,7 @@ bool _isInternalUri(Uri uri) {
         ? null
         : uri.pathSegments.first;
     return firstSegment == 'conversations' ||
+        firstSegment == 'announcements' ||
         firstSegment == 'contacts' ||
         firstSegment == 'notifications';
   }

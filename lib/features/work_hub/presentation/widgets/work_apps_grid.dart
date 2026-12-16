@@ -6,9 +6,12 @@ import 'package:go_router/go_router.dart';
 import 'package:webtui_chat/l10n/app_strings.dart';
 
 import '../../../../app/providers/foundation_providers.dart';
+import '../../../../design_system/components/webtui_badges.dart';
 import '../../../../design_system/components/webtui_seamless.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
+import '../../../announcements/presentation/announcement_routes.dart';
+import '../../../announcements/presentation/controllers/announcement_providers.dart';
 import '../../../scheduled_items/presentation/screens/scheduled_items_screen.dart';
 import '../../application/use_cases/work_hub_use_cases.dart';
 import '../../domain/entities/work_hub.dart';
@@ -176,6 +179,14 @@ class WorkAppsSection extends ConsumerWidget {
     final shortcuts = ref.watch(appShortcutsProvider(workspaceId));
     final list = shortcuts.valueOrNull;
     final canManage = list?.canManage ?? false;
+    final announcements = ref.watch(announcementsEnabledProvider);
+    final pendingAnnouncements = announcements
+        ? ref
+                  .watch(announcementSummaryProvider(workspaceId))
+                  .valueOrNull
+                  ?.pendingCount ??
+              0
+        : 0;
     final items = <Widget>[
       if (workHub)
         _AppTile(
@@ -202,6 +213,16 @@ class WorkAppsSection extends ConsumerWidget {
           ).toString(),
         ),
       ),
+      // Thiếu cờ máy chủ = không có ô.
+      if (announcements)
+        _AppTile(
+          key: const Key('app_announcements'),
+          icon: Icons.announcement_rounded,
+          label: tr('Thông báo công ty', 'Announcements'),
+          color: workAppTeal,
+          badge: pendingAnnouncements,
+          onTap: () => context.push(announcementsListLocation(workspaceId)),
+        ),
       // Đường dẫn hẹn giờ / nhắc có từ lâu ở máy chủ; máy chủ cũ thì màn tự báo
       // "chưa hỗ trợ", nên ô luôn hiện.
       _AppTile(
@@ -301,6 +322,7 @@ class _AppTile extends StatelessWidget {
     required this.color,
     required this.onTap,
     this.dashed = false,
+    this.badge = 0,
     super.key,
   });
 
@@ -309,6 +331,9 @@ class _AppTile extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
   final bool dashed;
+
+  /// Số việc cần xử lý hiện thành chấm số ở góc ô; 0 = không hiện.
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -371,9 +396,28 @@ class _AppTile extends StatelessWidget {
         ),
       );
     }
+    final tile = badge <= 0
+        ? box
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              box,
+              Positioned(
+                top: -6,
+                right: -8,
+                child: WebTuiUnreadBadge(
+                  key: const Key('app_tile_badge'),
+                  count: badge,
+                  max: 99,
+                ),
+              ),
+            ],
+          );
     return Semantics(
       button: true,
-      label: label,
+      label: badge > 0
+          ? tr('$label, $badge cần xử lý', '$label, $badge to do')
+          : label,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -383,7 +427,7 @@ class _AppTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              box,
+              tile,
               const SizedBox(height: 7),
               Text(
                 label,
