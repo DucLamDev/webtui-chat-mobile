@@ -77,13 +77,18 @@ List<ConversationSummary> mergeInboxConversations({
   return items;
 }
 
-/// Ghim trước; sau đó hội thoại có tin mới nhất trước; bằng thời gian thì
+/// Ghim trước (mới ghim lên trên cùng, như web); sau đó hội thoại có tin mới nhất trước; bằng thời gian thì
 /// hội thoại chưa đọc trước, rồi theo tên để thứ tự ổn định.
 int compareInboxConversations(
   ConversationSummary left,
   ConversationSummary right,
 ) {
   if (left.favorite != right.favorite) return left.favorite ? -1 : 1;
+  final leftPinned = left.pinnedAt;
+  final rightPinned = right.pinnedAt;
+  if (leftPinned != null && rightPinned != null && leftPinned != rightPinned) {
+    return rightPinned.compareTo(leftPinned);
+  }
   final byTime = right.updatedAt.compareTo(left.updatedAt);
   if (byTime != 0) return byTime;
   if (left.isUnread != right.isUnread) return left.isUnread ? -1 : 1;

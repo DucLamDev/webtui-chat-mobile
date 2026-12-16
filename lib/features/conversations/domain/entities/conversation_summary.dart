@@ -34,6 +34,9 @@ final class ConversationSummary {
     this.noticeBot = false,
     this.slug,
     this.lastMessageAt,
+    this.pinnedAt,
+    this.hiddenAt,
+    this.clearedAt,
   });
 
   final String id;
@@ -81,6 +84,13 @@ final class ConversationSummary {
   /// trường này. Chat 1-1 không dùng (thời điểm tin cuối nằm ở [updatedAt]).
   final DateTime? lastMessageAt;
 
+  /// Trạng thái hội thoại riêng của người dùng, lưu ở máy chủ nên web và mọi
+  /// máy thấy giống nhau (`pinned_at`, `hidden_at`, `cleared_at`). `null` =
+  /// không ghim / không ẩn / chưa xoá phía mình.
+  final DateTime? pinnedAt;
+  final DateTime? hiddenAt;
+  final DateTime? clearedAt;
+
   /// Kênh đã có tin nhắn (theo [lastMessageAt]).
   bool get hasMessages => lastMessageAt != null;
 
@@ -121,6 +131,9 @@ final class ConversationSummary {
     DateTime? lastMessageAt,
     bool? favorite,
     bool? muted,
+    DateTime? pinnedAt,
+    DateTime? hiddenAt,
+    DateTime? clearedAt,
   }) {
     return ConversationSummary(
       id: id,
@@ -149,6 +162,49 @@ final class ConversationSummary {
       noticeBot: noticeBot,
       slug: slug,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+      pinnedAt: pinnedAt ?? this.pinnedAt,
+      hiddenAt: hiddenAt ?? this.hiddenAt,
+      clearedAt: clearedAt ?? this.clearedAt,
+    );
+  }
+
+  /// Bản có đúng trạng thái ghim / ẩn / xoá cho trước (`null` là bỏ), khác
+  /// [copyWith] chỉ ghi đè giá trị khác `null`. [favorite] theo [pinnedAt].
+  ConversationSummary withConversationState({
+    DateTime? pinnedAt,
+    DateTime? hiddenAt,
+    DateTime? clearedAt,
+  }) {
+    return ConversationSummary(
+      id: id,
+      workspaceId: workspaceId,
+      channelId: channelId,
+      kind: kind,
+      title: title,
+      preview: preview,
+      updatedAt: updatedAt,
+      avatarLabel: avatarLabel,
+      avatarUrl: avatarUrl,
+      gender: gender,
+      peerUserId: peerUserId,
+      unreadCount: unreadCount,
+      favorite: pinnedAt != null,
+      muted: muted,
+      memberCount: memberCount,
+      participantIds: participantIds,
+      channelVisibility: channelVisibility,
+      membershipStatus: membershipStatus,
+      canManage: canManage,
+      canLeave: canLeave,
+      canDelete: canDelete,
+      privateSessionMode: privateSessionMode,
+      isAutomation: isAutomation,
+      noticeBot: noticeBot,
+      slug: slug,
+      lastMessageAt: lastMessageAt,
+      pinnedAt: pinnedAt,
+      hiddenAt: hiddenAt,
+      clearedAt: clearedAt,
     );
   }
 }

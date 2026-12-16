@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/providers/foundation_providers.dart';
 import '../../../../design_system/components/webtui_components.dart';
+import '../../../../design_system/icons/webtui_icons.dart';
 import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_spacing.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
@@ -92,6 +93,24 @@ String conversationQuickActionLabel(ConversationQuickAction action) {
     ConversationQuickAction.leaveGroup => tr('Rời nhóm', 'Leave group'),
     ConversationQuickAction.deleteGroup => tr('Xoá nhóm', 'Delete group'),
     ConversationQuickAction.report => tr('Báo xấu', 'Report'),
+  };
+}
+
+/// Biểu tượng đầu dòng của từng thao tác (cùng bộ icon với menu phòng chat).
+IconData conversationQuickActionIcon(ConversationQuickAction action) {
+  return switch (action) {
+    ConversationQuickAction.pin ||
+    ConversationQuickAction.unpin => WebTuiIcons.pin,
+    ConversationQuickAction.markUnread => WebTuiIcons.messages,
+    ConversationQuickAction.markRead => WebTuiIcons.seen,
+    ConversationQuickAction.mute => WebTuiIcons.bellOff,
+    ConversationQuickAction.unmute => WebTuiIcons.bell,
+    ConversationQuickAction.hide => WebTuiIcons.hidePreview,
+    ConversationQuickAction.unhide => WebTuiIcons.view,
+    ConversationQuickAction.removeFromList ||
+    ConversationQuickAction.deleteGroup => WebTuiIcons.delete,
+    ConversationQuickAction.leaveGroup => WebTuiIcons.leaveGroup,
+    ConversationQuickAction.report => WebTuiIcons.report,
   };
 }
 
@@ -238,12 +257,26 @@ PopupMenuItem<ConversationQuickAction> _menuItem(
     value: action,
     height: _kItemHeight,
     padding: const EdgeInsets.symmetric(horizontal: WebTuiSpacing.lg),
-    child: Text(
-      conversationQuickActionLabel(action),
-      style: WebTuiTypography.bodyMedium.copyWith(
-        fontSize: 15.5,
-        color: danger ? dangerText : WebTuiColors.textPrimary,
-      ),
+    child: Row(
+      children: [
+        Icon(
+          conversationQuickActionIcon(action),
+          size: 20,
+          color: danger ? dangerText : WebTuiColors.textSecondary,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            conversationQuickActionLabel(action),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: WebTuiTypography.bodyMedium.copyWith(
+              fontSize: 15.5,
+              color: danger ? dangerText : WebTuiColors.textPrimary,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -291,11 +324,16 @@ Future<void> runConversationQuickAction(
 
   switch (action) {
     case ConversationQuickAction.pin:
-      controller.setPinned(conversation, true);
-      notice(tr('Đã ghim hội thoại', 'Conversation pinned'));
     case ConversationQuickAction.unpin:
-      controller.setPinned(conversation, false);
-      notice(tr('Đã bỏ ghim hội thoại', 'Conversation unpinned'));
+      final pin = action == ConversationQuickAction.pin;
+      // Danh sách đổi ngay; chờ máy chủ để báo lỗi (danh sách tự trả lại).
+      final error = await controller.setPinned(conversation, pin);
+      notice(
+        error ??
+            (pin
+                ? tr('Đã ghim hội thoại', 'Conversation pinned')
+                : tr('Đã bỏ ghim hội thoại', 'Conversation unpinned')),
+      );
     case ConversationQuickAction.markUnread:
       controller.setMarkedUnread(conversation, true);
     case ConversationQuickAction.markRead:
@@ -342,32 +380,33 @@ Future<void> runConversationQuickAction(
         );
       }
     case ConversationQuickAction.hide:
-      controller.setHidden(conversation, true);
+      final hideError = await controller.setHidden(conversation, true);
       notice(
-        tr(
-          'Đã ẩn trò chuyện. Gõ tên vào ô tìm để mở lại.',
-          'Chat hidden. Search its name to open it again.',
-        ),
+        hideError ??
+            tr(
+              'Đã ẩn trò chuyện. Gõ tên vào ô tìm để mở lại.',
+              'Chat hidden. Search its name to open it again.',
+            ),
       );
     case ConversationQuickAction.unhide:
-      controller.setHidden(conversation, false);
-      notice(tr('Đã bỏ ẩn trò chuyện', 'Chat unhidden'));
+      final unhideError = await controller.setHidden(conversation, false);
+      notice(unhideError ?? tr('Đã bỏ ẩn trò chuyện', 'Chat unhidden'));
     case ConversationQuickAction.removeFromList:
       final confirmed = await showWebTuiConfirmDialog(
         context,
         title: tr('Xoá hội thoại?', 'Delete conversation?'),
         message: tr(
-          '"${conversation.title}" sẽ được gỡ khỏi danh sách trên máy này. '
-              'Có tin nhắn mới thì hội thoại hiện lại.',
-          '"${conversation.title}" will be removed from the list on this '
-              'device. It comes back when a new message arrives.',
+          '"${conversation.title}" sẽ được gỡ khỏi danh sách (trên mọi thiết '
+              'bị của bạn). Có tin nhắn mới thì hội thoại hiện lại.',
+          '"${conversation.title}" will be removed from your list on all '
+              'your devices. It comes back when a new message arrives.',
         ),
         confirmLabel: tr('Xoá', 'Delete'),
         destructive: true,
       );
       if (!confirmed) return;
-      controller.removeFromList(conversation);
-      notice(tr('Đã xoá hội thoại', 'Conversation deleted'));
+      final removeError = await controller.removeFromList(conversation);
+      notice(removeError ?? tr('Đã xoá hội thoại', 'Conversation deleted'));
     case ConversationQuickAction.leaveGroup:
       await confirmAndLeaveGroup(
         context,

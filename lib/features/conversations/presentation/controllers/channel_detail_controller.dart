@@ -286,6 +286,9 @@ final class ChannelDetailController extends StateNotifier<ChannelDetailState> {
       noticeBot: current.noticeBot,
       slug: current.slug,
       lastMessageAt: current.lastMessageAt,
+      pinnedAt: current.pinnedAt,
+      hiddenAt: current.hiddenAt,
+      clearedAt: current.clearedAt,
     );
   }
 

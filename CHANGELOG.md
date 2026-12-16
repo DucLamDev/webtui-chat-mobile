@@ -3,6 +3,19 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.88.0 · 16/12/2026
+### App theo kịp web: xem ai đã xem tin, ghim / ẩn đồng bộ mọi máy, danh sách hẹn giờ và lời nhắc
+- Nhấn giữ một tin mình đã gửi → "Ai đã xem": danh sách người đã xem, đã nhận và chưa nhận. Không có với tin đang gửi,
+  gửi lỗi, đã thu hồi hay tin bí mật. Máy chủ chưa có tính năng này thì app báo rõ.
+- Ghim, ẩn và xoá hội thoại nay lưu trên máy chủ nên giống nhau trên mọi máy (app, web) của bạn. Lần đầu mở bản này,
+  ghim / ẩn cũ chỉ lưu trên máy được đẩy lên máy chủ (không đè ghim đã có trên máy chủ). Hội thoại đã ẩn hiện lại khi
+  có tin mới. Tối đa 5 hội thoại ghim. Mất mạng thì app báo chưa lưu được và trả về như cũ. Máy chủ cũ chưa có tính
+  năng này thì ghim / ẩn vẫn lưu trên máy như trước.
+- Hẹn giờ gửi có thêm "Chọn ngày giờ…" (sau hiện tại ít nhất 1 phút, tối đa 365 ngày tới); hẹn xong có nút "Xem".
+- Màn mới "Hẹn giờ & nhắc" (Công việc → Hẹn giờ & nhắc): tin hẹn giờ đang chờ hoặc gửi lỗi và các lời nhắc, ghi rõ
+  "Hẹn lúc" / "Nhắc lúc" và nơi gửi; huỷ tin hẹn giờ, xoá lời nhắc (hỏi lại trước khi làm). Tin trong chat mã hoá đầu
+  cuối chỉ hiện "Tin mã hoá".
+
 ## 1.85.1 · 14/12/2026
 ### Sửa lỗi
 - VPSTTT IDE: quét Face ID / vân tay sai nhiều lần thì nút "Thử lại" dùng được trở lại

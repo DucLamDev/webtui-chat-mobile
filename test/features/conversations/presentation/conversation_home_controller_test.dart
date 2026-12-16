@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:webtui_chat/core/error/failure.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/features/conversations/application/use_cases/channel_use_cases.dart';
 import 'package:webtui_chat/features/conversations/application/use_cases/load_conversation_home_use_case.dart';
@@ -9,9 +10,11 @@ import 'package:webtui_chat/features/conversations/domain/entities/channel_file.
 import 'package:webtui_chat/features/conversations/domain/entities/chat_message.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/conversation_list_prefs.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/conversation_realtime_event.dart';
+import 'package:webtui_chat/features/conversations/domain/entities/conversation_state.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/conversation_summary.dart';
 import 'package:webtui_chat/features/conversations/domain/repositories/conversation_list_prefs_repository.dart';
 import 'package:webtui_chat/features/conversations/domain/repositories/conversation_repository.dart';
+import 'package:webtui_chat/features/conversations/domain/repositories/conversation_state_repository.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/conversation_home_controller.dart';
 import 'package:webtui_chat/features/workspace/domain/repositories/workspace_session_repository.dart';
 
@@ -522,7 +525,7 @@ void main() {
     expect(realtime.watched.last, isEmpty);
   });
 
-  group('menu ấn giữ: ghim / chưa đọc / ẩn lưu trên máy', () {
+  group('menu ấn giữ: ghim / chưa đọc / ẩn', () {
     List<String> inboxIds(ConversationHomeController controller) => [
       for (final item in controller.state.inbox) item.channelId,
     ];
@@ -542,43 +545,56 @@ void main() {
       ],
     );
 
-    test('ghim đưa lên đầu, lưu theo tài khoản + không gian', () async {
-      final prefsRepo = _FakeListPrefsRepository();
-      final controller = _controller(twoChats(), listPrefs: prefsRepo);
+    test('ghim đưa lên đầu và lưu ở máy chủ', () async {
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(twoChats(), conversationState: stateRepo);
       addTearDown(controller.dispose);
       await controller.load();
       expect(inboxIds(controller), ['dm-new', 'dm-old']);
 
-      controller.setPinned(controller.state.inbox.last, true);
+      final error = await controller.setPinned(
+        controller.state.inbox.last,
+        true,
+      );
+      expect(error, isNull);
       expect(inboxIds(controller), ['dm-old', 'dm-new']);
       expect(controller.state.inbox.first.favorite, isTrue);
-      expect(prefsRepo.saved['me:workspace-1']?.pinned, {'dm-old'});
+      expect(stateRepo.calls.single.channelId, 'dm-old');
+      expect(stateRepo.calls.single.pinned, isTrue);
+      expect(controller.state.inbox.first.pinnedAt, isNotNull);
 
-      controller.setPinned(controller.state.inbox.first, false);
+      await controller.setPinned(controller.state.inbox.first, false);
       expect(inboxIds(controller), ['dm-new', 'dm-old']);
     });
 
-    test('mở lại app: đọc tuỳ chọn đã lưu trước khi dựng danh sách', () async {
-      final prefsRepo = _FakeListPrefsRepository()
-        ..saved['me:workspace-1'] = ConversationListPrefs.empty.withPinned(
-          'dm-old',
-          true,
+    test(
+      'mở lại app: ghim lấy từ máy chủ, không cần dữ liệu trên máy',
+      () async {
+        final repository = _FakeConversationRepository(
+          conversations: [
+            _summary(
+              id: 'dm-new',
+              channelId: 'dm-new',
+              updatedAt: DateTime.utc(2026, 11, 2),
+            ),
+            _summary(
+              id: 'dm-old',
+              channelId: 'dm-old',
+              updatedAt: DateTime.utc(2026, 11, 1),
+              pinnedAt: DateTime.utc(2026, 11, 20),
+            ),
+          ],
         );
-      final controller = _controller(twoChats(), listPrefs: prefsRepo);
-      addTearDown(controller.dispose);
-      await controller.load();
-      expect(inboxIds(controller), ['dm-old', 'dm-new']);
-
-      // Tài khoản khác trên cùng máy chủ không thấy ghim của người này.
-      final other = _controller(
-        twoChats(),
-        listPrefs: prefsRepo,
-        currentUserId: () => 'nguoi-khac',
-      );
-      addTearDown(other.dispose);
-      await other.load();
-      expect(inboxIds(other), ['dm-new', 'dm-old']);
-    });
+        final controller = _controller(
+          repository,
+          listPrefs: _FakeListPrefsRepository(),
+          conversationState: _FakeStateRepository(),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        expect(inboxIds(controller), ['dm-old', 'dm-new']);
+      },
+    );
 
     test('đánh dấu chưa đọc: hiện số 1, mở hội thoại thì hết', () async {
       final controller = _controller(
@@ -614,28 +630,40 @@ void main() {
       'ẩn: mất khỏi danh sách, tìm vẫn thấy, tin mới thì hiện lại',
       () async {
         final repository = twoChats();
+        final stateRepo = _FakeStateRepository();
         final controller = _controller(
           repository,
           listPrefs: _FakeListPrefsRepository(),
+          conversationState: stateRepo,
         );
         addTearDown(controller.dispose);
         await controller.load();
 
         final target = controller.state.inbox.first;
-        controller.setHidden(target, true);
+        expect(await controller.setHidden(target, true), isNull);
+        expect(stateRepo.calls.single.hidden, isTrue);
         expect(inboxIds(controller), ['dm-old']);
-        expect(controller.state.isHiddenOnDevice(target), isTrue);
+        expect(
+          controller.state.isHiddenOnDevice(
+            controller.state.conversations.firstWhere(
+              (c) => c.channelId == target.channelId,
+            ),
+          ),
+          isTrue,
+        );
 
         controller.setSearchQuery('Lam');
         expect(inboxIds(controller), contains('dm-new'));
         controller.setSearchQuery('');
 
         // Có tin mới (hoạt động sau mốc ẩn): tải lại thì hiện.
+        final hiddenAt = stateRepo.server['dm-new']!.hiddenAt;
         repository.conversations = [
           _summary(
             id: 'dm-new',
             channelId: 'dm-new',
-            updatedAt: DateTime.utc(2026, 11, 3),
+            updatedAt: hiddenAt!.add(const Duration(minutes: 5)),
+            hiddenAt: hiddenAt,
           ),
           repository.conversations.last,
         ];
@@ -645,20 +673,19 @@ void main() {
     );
 
     test('gỡ khỏi danh sách: bỏ ghim, bỏ chọn hội thoại đang mở', () async {
-      final controller = _controller(
-        twoChats(),
-        listPrefs: _FakeListPrefsRepository(),
-      );
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(twoChats(), conversationState: stateRepo);
       addTearDown(controller.dispose);
       await controller.load();
-      controller.setPinned(controller.state.inbox.last, true);
+      await controller.setPinned(controller.state.inbox.last, true);
       final target = controller.state.inbox.first;
       controller.selectConversation(target);
 
-      controller.removeFromList(target);
+      expect(await controller.removeFromList(target), isNull);
       expect(inboxIds(controller), ['dm-new']);
       expect(controller.state.selectedConversation, isNull);
-      expect(controller.state.listPrefs.pinned, isEmpty);
+      expect(stateRepo.calls.last.pinned, isFalse);
+      expect(stateRepo.calls.last.hidden, isTrue);
     });
 
     test('tắt tiếng cập nhật ngay trên danh sách', () async {
@@ -687,13 +714,497 @@ void main() {
       expect(inboxIds(controller), ['dm-new', 'dm-old']);
     });
   });
+
+  group('ghim / ẩn đồng bộ với máy chủ', () {
+    _FakeConversationRepository twoChats() => _FakeConversationRepository(
+      conversations: [
+        _summary(
+          id: 'dm-new',
+          channelId: 'dm-new',
+          updatedAt: DateTime.utc(2026, 11, 2),
+        ),
+        _summary(
+          id: 'dm-old',
+          channelId: 'dm-old',
+          updatedAt: DateTime.utc(2026, 11, 1),
+        ),
+      ],
+    );
+    List<String> ids(ConversationHomeController c) => [
+      for (final item in c.state.inbox) item.channelId,
+    ];
+
+    test('lỗi mạng: trả ghim về như cũ và báo lỗi', () async {
+      final stateRepo = _FakeStateRepository()..failWith = _offline;
+      final controller = _controller(twoChats(), conversationState: stateRepo);
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final pending = controller.setPinned(controller.state.inbox.last, true);
+      // Hiện ngay, chưa chờ máy chủ.
+      expect(ids(controller), ['dm-old', 'dm-new']);
+      final error = await pending;
+      expect(error, contains('kết nối'));
+      expect(ids(controller), ['dm-new', 'dm-old']);
+      expect(controller.state.inbox.every((c) => !c.favorite), isTrue);
+    });
+
+    test('quá 5 ghim: không đổi gì, báo giới hạn', () async {
+      final repository = _FakeConversationRepository(
+        conversations: [
+          for (var i = 0; i < 6; i++)
+            _summary(
+              id: 'dm-$i',
+              channelId: 'dm-$i',
+              updatedAt: DateTime.utc(2026, 11, 1, i),
+              pinnedAt: i < 5 ? DateTime.utc(2026, 11, 20, i) : null,
+            ),
+        ],
+      );
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(repository, conversationState: stateRepo);
+      addTearDown(controller.dispose);
+      await controller.load();
+      final sixth = controller.state.inbox.firstWhere(
+        (c) => c.channelId == 'dm-5',
+      );
+      final error = await controller.setPinned(sixth, true);
+      expect(error, contains('tối đa 5'));
+      expect(stateRepo.calls, isEmpty);
+      expect(controller.state.inbox.where((c) => c.favorite), hasLength(5));
+    });
+
+    test(
+      'đổi nhanh hai lần: gọi lần lượt, kết quả cuối theo máy chủ',
+      () async {
+        final stateRepo = _FakeStateRepository()..gate = Completer<void>();
+        final controller = _controller(
+          twoChats(),
+          conversationState: stateRepo,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        final target = controller.state.inbox.last;
+
+        final first = controller.setPinned(target, true);
+        final second = controller.setPinned(
+          controller.state.inbox.first,
+          false,
+        );
+        // Giữa chừng vẫn hiện giá trị người dùng chọn sau cùng.
+        expect(controller.state.inbox.every((c) => !c.favorite), isTrue);
+        stateRepo.gate!.complete();
+        expect(await first, isNull);
+        expect(await second, isNull);
+        expect(stateRepo.calls.map((c) => c.pinned), [
+          true,
+          false,
+        ], reason: 'hai lệnh gửi đúng thứ tự');
+        expect(stateRepo.server['dm-old']!.pinnedAt, isNull);
+        expect(controller.state.inbox.every((c) => !c.favorite), isTrue);
+      },
+    );
+
+    test('đổi nhanh hai lần, lần đầu lỗi: kết quả cuối khớp máy chủ', () async {
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(twoChats(), conversationState: stateRepo);
+      addTearDown(controller.dispose);
+      await controller.load();
+      final target = controller.state.inbox.last;
+
+      stateRepo.failWith = _offline;
+      stateRepo.gate = Completer<void>();
+      final first = controller.setPinned(target, true);
+      final second = controller.setPinned(target, false);
+      stateRepo.gate!.complete();
+      expect(await first, isNotNull);
+      expect(await second, isNotNull);
+      // Máy chủ chưa từng ghim: danh sách phải không ghim.
+      expect(controller.state.inbox.every((c) => !c.favorite), isTrue);
+    });
+
+    test('tải lại danh sách khi đang chờ máy chủ: không nhấp nháy', () async {
+      final repository = twoChats();
+      final stateRepo = _FakeStateRepository()..gate = Completer<void>();
+      final controller = _controller(repository, conversationState: stateRepo);
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final pending = controller.setPinned(controller.state.inbox.last, true);
+      await controller.syncSilently();
+      expect(ids(controller), ['dm-old', 'dm-new']);
+      stateRepo.gate!.complete();
+      await pending;
+      expect(ids(controller), ['dm-old', 'dm-new']);
+    });
+
+    test('hai thiết bị: ghim / ẩn ở máy khác hiện sau lần đồng bộ', () async {
+      final repository = twoChats();
+      final controller = _controller(
+        repository,
+        conversationState: _FakeStateRepository(),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(ids(controller), ['dm-new', 'dm-old']);
+
+      // Máy khác (web) vừa ghim dm-old và ẩn dm-new.
+      repository.conversations = [
+        _summary(
+          id: 'dm-new',
+          channelId: 'dm-new',
+          updatedAt: DateTime.utc(2026, 11, 2),
+          hiddenAt: DateTime.utc(2026, 11, 25),
+        ),
+        _summary(
+          id: 'dm-old',
+          channelId: 'dm-old',
+          updatedAt: DateTime.utc(2026, 11, 1),
+          pinnedAt: DateTime.utc(2026, 11, 25),
+        ),
+      ];
+      expect(await controller.syncSilently(), isTrue);
+      expect(ids(controller), ['dm-old']);
+      expect(controller.state.inbox.single.favorite, isTrue);
+
+      // Bỏ ghim ở web: app thấy mất ghim.
+      repository.conversations = [
+        _summary(
+          id: 'dm-old',
+          channelId: 'dm-old',
+          updatedAt: DateTime.utc(2026, 11, 1),
+        ),
+      ];
+      await controller.syncSilently();
+      expect(controller.state.inbox.single.favorite, isFalse);
+    });
+
+    test('xoá phía mình ở máy khác: hội thoại ẩn khỏi danh sách', () async {
+      final repository = twoChats();
+      repository.conversations = [
+        // Máy chủ đặt cả mốc xoá lẫn mốc ẩn khi xoá phía mình.
+        _summary(
+          id: 'dm-new',
+          channelId: 'dm-new',
+          updatedAt: DateTime.utc(2026, 11, 2),
+          clearedAt: DateTime.utc(2026, 11, 3),
+          hiddenAt: DateTime.utc(2026, 11, 3),
+        ),
+        repository.conversations.last,
+      ];
+      final controller = _controller(
+        repository,
+        conversationState: _FakeStateRepository(),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(ids(controller), ['dm-old']);
+    });
+
+    test('đã xoá phía mình rồi bỏ ẩn: hiện lại như web', () async {
+      final repository = twoChats();
+      repository.conversations = [
+        _summary(
+          id: 'dm-new',
+          channelId: 'dm-new',
+          updatedAt: DateTime.utc(2026, 11, 2),
+          clearedAt: DateTime.utc(2026, 11, 3),
+          hiddenAt: DateTime.utc(2026, 11, 3),
+        ),
+        repository.conversations.last,
+      ];
+      final controller = _controller(
+        repository,
+        conversationState: _FakeStateRepository(),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      final hidden = controller.state.conversations.first;
+      expect(controller.state.isHiddenOnDevice(hidden), isTrue);
+
+      expect(await controller.setHidden(hidden, false), isNull);
+      expect(ids(controller), ['dm-new', 'dm-old']);
+      expect(
+        controller.state.isHiddenOnDevice(controller.state.conversations.first),
+        isFalse,
+      );
+    });
+
+    test('lỗi khi ghim: giữ mốc xoá phía mình của hội thoại', () async {
+      final cleared = DateTime.utc(2026, 10, 1);
+      final repository = twoChats();
+      repository.conversations = [
+        _summary(
+          id: 'dm-new',
+          channelId: 'dm-new',
+          updatedAt: DateTime.utc(2026, 11, 2),
+          clearedAt: cleared,
+        ),
+        repository.conversations.last,
+      ];
+      final stateRepo = _FakeStateRepository()..failWith = _offline;
+      final controller = _controller(repository, conversationState: stateRepo);
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      expect(
+        await controller.setPinned(controller.state.conversations.first, true),
+        isNotNull,
+      );
+      final item = controller.state.conversations.firstWhere(
+        (c) => c.channelId == 'dm-new',
+      );
+      expect(item.pinnedAt, isNull);
+      expect(item.clearedAt, cleared);
+    });
+
+    test('máy chủ cũ chưa có API (404 không mã): ghim / ẩn lưu trên máy, '
+        'không báo lỗi, không gọi lại máy chủ', () async {
+      final prefsRepo = _FakeListPrefsRepository();
+      final stateRepo = _FakeStateRepository()..failWith = _missingApi;
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      expect(
+        await controller.setPinned(controller.state.inbox.last, true),
+        isNull,
+      );
+      expect(ids(controller), ['dm-old', 'dm-new']);
+      expect(controller.state.inbox.first.favorite, isTrue);
+      expect(prefsRepo.saved['me:workspace-1']!.pinned, {'dm-old'});
+      expect(stateRepo.calls, hasLength(1));
+
+      expect(
+        await controller.setHidden(controller.state.inbox.last, true),
+        isNull,
+      );
+      expect(ids(controller), ['dm-old']);
+      expect(stateRepo.calls, hasLength(1));
+
+      // Tải lại danh sách: ghim / ẩn trên máy vẫn còn.
+      await controller.syncSilently();
+      expect(ids(controller), ['dm-old']);
+      expect(controller.state.inbox.single.favorite, isTrue);
+    });
+
+    test('máy chủ cũ: ghim / ẩn cũ trên máy được giữ, không bị xoá', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = ConversationListPrefs(
+          pinned: const {'dm-old'},
+          hiddenAt: {'dm-new': DateTime.utc(2026, 11, 2)},
+        );
+      final stateRepo = _FakeStateRepository()..failWith = _missingApi;
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(prefsRepo.saved['me:workspace-1']!.pinned, {'dm-old'});
+      expect(controller.state.listPrefs.hasLegacyState, isTrue);
+      expect(ids(controller), ['dm-old']);
+      expect(controller.state.inbox.single.favorite, isTrue);
+
+      // Lần tải sau không thử đẩy lại trong phiên này.
+      await controller.syncSilently();
+      await Future<void>.delayed(Duration.zero);
+      expect(stateRepo.calls, hasLength(1));
+    });
+
+    test('chuyển ghim cũ: chỉ CHANNEL_NOT_FOUND mới bỏ mục đó', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-old'},
+        );
+      final stateRepo = _FakeStateRepository()
+        ..failWith = const Failure(
+          kind: FailureKind.notFound,
+          message: 'Không tìm thấy kênh.',
+          code: 'CHANNEL_NOT_FOUND',
+        );
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.listPrefs.hasLegacyState, isFalse);
+    });
+
+    test(
+      'đổi tài khoản mà đọc tuỳ chọn lỗi: không giữ của tài khoản trước',
+      () async {
+        var userId = 'me';
+        final prefsRepo = _FakeListPrefsRepository()
+          ..saved['me:workspace-1'] = const ConversationListPrefs(
+            pinned: {'dm-old'},
+            markedUnread: {'dm-new'},
+          );
+        final controller = _controller(
+          twoChats(),
+          listPrefs: prefsRepo,
+          currentUserId: () => userId,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        expect(controller.state.inbox.first.channelId, 'dm-old');
+        expect(controller.state.inbox.first.favorite, isTrue);
+
+        userId = 'other';
+        prefsRepo.failRead = true;
+        await controller.syncSilently();
+        expect(controller.state.listPrefs.isEmpty, isTrue);
+        expect(ids(controller), ['dm-new', 'dm-old']);
+        expect(controller.state.inbox.any((c) => c.favorite), isFalse);
+        expect(controller.state.unreadBadgeCount(), 0);
+      },
+    );
+
+    test('ghim cũ trên máy được đẩy lên máy chủ đúng một lần', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = ConversationListPrefs(
+          pinned: const {'dm-old', 'da-xoa'},
+          hiddenAt: {'dm-new': DateTime.utc(2026, 11, 2)},
+          markedUnread: const {'dm-old'},
+        );
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        stateRepo.calls.map((c) => '${c.channelId}:${c.pinned}:${c.hidden}'),
+        ['dm-old:true:null', 'dm-new:null:true'],
+      );
+      final saved = prefsRepo.saved['me:workspace-1']!;
+      expect(saved.hasLegacyState, isFalse);
+      expect(saved.markedUnread, {'dm-old'});
+
+      // Lần tải sau (và mở app lại) không đẩy nữa.
+      await controller.syncSilently();
+      final again = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(again.dispose);
+      await again.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(stateRepo.calls, hasLength(2));
+    });
+
+    test('chuyển ghim cũ khi mất mạng: giữ nguyên, thử lại lần sau', () async {
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-old'},
+        );
+      final stateRepo = _FakeStateRepository()..failWith = _offline;
+      final controller = _controller(
+        twoChats(),
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.state.listPrefs.pinned, {'dm-old'});
+      expect(prefsRepo.saved['me:workspace-1']!.pinned, {'dm-old'});
+
+      stateRepo.failWith = null;
+      await controller.syncSilently();
+      await Future<void>.delayed(Duration.zero);
+      expect(stateRepo.server['dm-old']!.pinnedAt, isNotNull);
+      expect(controller.state.listPrefs.hasLegacyState, isFalse);
+      expect(ids(controller).first, 'dm-old');
+    });
+
+    test('chuyển ghim cũ không đè ghim đã có ở máy chủ', () async {
+      final serverPin = DateTime.utc(2026, 11, 20);
+      final repository = _FakeConversationRepository(
+        conversations: [
+          _summary(
+            id: 'dm-old',
+            channelId: 'dm-old',
+            updatedAt: DateTime.utc(2026, 11, 1),
+            pinnedAt: serverPin,
+          ),
+        ],
+      );
+      final prefsRepo = _FakeListPrefsRepository()
+        ..saved['me:workspace-1'] = const ConversationListPrefs(
+          pinned: {'dm-old'},
+        );
+      final stateRepo = _FakeStateRepository();
+      final controller = _controller(
+        repository,
+        listPrefs: prefsRepo,
+        conversationState: stateRepo,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(stateRepo.calls, isEmpty);
+      expect(controller.state.inbox.single.pinnedAt, serverPin);
+      expect(controller.state.listPrefs.hasLegacyState, isFalse);
+    });
+
+    test(
+      'chuyển ghim cũ vượt giới hạn: bỏ phần dư, vẫn xong một lần',
+      () async {
+        final repository = _FakeConversationRepository(
+          conversations: [
+            for (var i = 0; i < 2; i++)
+              _summary(
+                id: 'dm-$i',
+                channelId: 'dm-$i',
+                updatedAt: DateTime.utc(2026, 11, 1, i),
+              ),
+          ],
+        );
+        final prefsRepo = _FakeListPrefsRepository()
+          ..saved['me:workspace-1'] = const ConversationListPrefs(
+            pinned: {'dm-0', 'dm-1'},
+          );
+        final stateRepo = _FakeStateRepository()
+          ..failWith = const Failure(
+            kind: FailureKind.conflict,
+            message: 'Chỉ ghim được tối đa 5 hội thoại.',
+            code: 'CONVERSATION_PIN_LIMIT',
+          );
+        final controller = _controller(
+          repository,
+          listPrefs: prefsRepo,
+          conversationState: stateRepo,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+        await Future<void>.delayed(Duration.zero);
+        expect(controller.state.listPrefs.hasLegacyState, isFalse);
+      },
+    );
+  });
 }
 
 final class _FakeListPrefsRepository
     implements ConversationListPrefsRepository {
   _FakeListPrefsRepository({this.failRead = false});
 
-  final bool failRead;
+  bool failRead;
   final Map<String, ConversationListPrefs> saved = {};
 
   @override
@@ -714,6 +1225,52 @@ final class _FakeListPrefsRepository
     saved['$userId:$workspaceId'] = prefs;
   }
 }
+
+/// Máy chủ giả: giữ ghim / ẩn từng kênh, ghi lại mọi lệnh gọi; có thể báo lỗi
+/// hoặc chặn lệnh gọi cho tới khi test cho chạy tiếp.
+final class _FakeStateRepository implements ConversationStateRepository {
+  final Map<String, ConversationUserState> server = {};
+  final List<({String channelId, bool? pinned, bool? hidden})> calls = [];
+  Failure? failWith;
+  Completer<void>? gate;
+  DateTime clock = DateTime.utc(2026, 12, 1, 8);
+
+  @override
+  Future<Result<ConversationUserState>> update({
+    required String workspaceId,
+    required String channelId,
+    bool? pinned,
+    bool? hidden,
+  }) async {
+    calls.add((channelId: channelId, pinned: pinned, hidden: hidden));
+    final hold = gate;
+    if (hold != null) await hold.future;
+    final fail = failWith;
+    if (fail != null) return FailureResult(fail);
+    clock = clock.add(const Duration(minutes: 1));
+    final old = server[channelId];
+    final next = ConversationUserState(
+      channelId: channelId,
+      pinnedAt: pinned == null
+          ? old?.pinnedAt
+          : (pinned ? old?.pinnedAt ?? clock : null),
+      hiddenAt: hidden == null
+          ? old?.hiddenAt
+          : (hidden ? old?.hiddenAt ?? clock : null),
+      clearedAt: old?.clearedAt,
+    );
+    server[channelId] = next;
+    return Success(next);
+  }
+}
+
+const _offline = Failure(kind: FailureKind.network, message: 'Không có mạng.');
+
+/// Máy chủ cũ chưa có đường dẫn: 404 không kèm mã lỗi.
+const _missingApi = Failure(
+  kind: FailureKind.notFound,
+  message: 'Không tìm thấy dữ liệu.',
+);
 
 final class _FakeRealtimeRepository implements ConversationRealtimeRepository {
   final _events = StreamController<ConversationRealtimeEvent>.broadcast();
@@ -814,9 +1371,11 @@ ConversationHomeController _controller(
   ConversationRealtimeRepository? realtime,
   String? Function()? currentUserId,
   ConversationListPrefsRepository? listPrefs,
+  ConversationStateRepository? conversationState,
 }) {
   return ConversationHomeController(
     listPrefs: listPrefs,
+    conversationState: conversationState,
     workspaceId: 'workspace-1',
     loadConversationHomeUseCase: LoadConversationHomeUseCase(
       conversationRepository: repository,
@@ -842,6 +1401,9 @@ ConversationSummary _summary({
   bool privateSessionMode = false,
   String? slug,
   DateTime? updatedAt,
+  DateTime? pinnedAt,
+  DateTime? hiddenAt,
+  DateTime? clearedAt,
 }) {
   return ConversationSummary(
     id: id,
@@ -859,6 +1421,10 @@ ConversationSummary _summary({
     isAutomation: isAutomation,
     privateSessionMode: privateSessionMode,
     slug: slug,
+    favorite: pinnedAt != null,
+    pinnedAt: pinnedAt,
+    hiddenAt: hiddenAt,
+    clearedAt: clearedAt,
   );
 }
 
