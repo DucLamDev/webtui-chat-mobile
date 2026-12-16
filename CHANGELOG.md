@@ -16,8 +16,8 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   tự). Người khác thấy chấm đỏ "Bận" ở đầu chat, danh bạ, chi tiết nhóm; tới giờ thì tự hết. Ở danh sách thành viên
   nhóm, người đang Bận có nhãn "Bận" cạnh tên, nhãn "Trưởng nhóm" / "Phó nhóm" chuyển xuống dòng dưới cùng ghi chú. Bận
   của người lâu không mở tổ chức này không còn tự mất sau nửa phút.
-- Các tính năng này chỉ hiện khi máy chủ hỗ trợ; chat mã hoá đầu cuối không có nhãn dán và vị trí. Mất mạng hoặc chưa
-  chắc đã gửi được thì app báo rõ, không tự gửi lại.
+- Các tính năng này chỉ hiện khi máy chủ hỗ trợ (máy chủ bản 1.88.0); chat mã hoá đầu cuối không có nhãn dán và vị
+  trí. Mất mạng hoặc chưa chắc đã gửi được thì app báo rõ, không tự gửi lại.
 - Quyền mới: vị trí khi đang dùng app (Android: vị trí gần đúng và chính xác; iPhone: "Khi dùng app"). Trước khi phát
   hành cần cập nhật khai báo Data safety (Google Play) và nhãn quyền riêng tư (App Store).
 
