@@ -61,10 +61,16 @@ enum ConversationRealtimeEventType {
   /// `channel_id`, `user_id`, `actor_user_id`. Làm mới danh sách hội thoại.
   channelMemberAdded,
 
-  /// Thông tin kênh vừa đổi (`ChannelUpdated`, hiện là ảnh nhóm): `payload` có
-  /// `channel_id`, `workspace_id`, `avatar_url`, `actor_user_id`. Làm mới danh
-  /// sách hội thoại / màn thông tin kênh.
+  /// Thông tin kênh vừa đổi (`ChannelUpdated`: ảnh, tên, chế độ nhắn): `payload`
+  /// có `channel_id`, `workspace_id`, `avatar_url`, `name`, `posting_mode`,
+  /// `actor_user_id`. Làm mới danh sách hội thoại / màn thông tin kênh.
   channelUpdated,
+
+  /// Vai trò một thành viên trong nhóm vừa đổi (`ChannelMemberUpdated`):
+  /// `userId` là người bị đổi, `payload` có `role`, `actor_user_id`. Làm mới
+  /// màn thông tin nhóm; là mình thì làm mới cả danh sách hội thoại (quyền
+  /// nhắn / quản lý đổi theo vai trò).
+  channelMemberUpdated,
 
   /// Một thành viên vừa rời nhóm (`ChannelMemberLeft`, gửi vào room kênh và
   /// room cá nhân của người rời): `userId` là người rời. Là mình thì bỏ nhóm

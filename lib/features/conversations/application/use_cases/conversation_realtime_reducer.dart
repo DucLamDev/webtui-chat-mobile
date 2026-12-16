@@ -22,7 +22,14 @@ enum ChannelMembershipChange {
 
   /// `ChannelMemberLeft` của người khác → làm mới số thành viên / thông tin.
   memberLeft,
+
+  /// `ChannelMemberLeft` của chính mình kèm `reason: removed` → bị mời ra khỏi
+  /// nhóm: bỏ khỏi danh sách, đang mở thì đóng và báo lý do.
+  removedByAdmin,
 }
+
+/// `reason` của `ChannelMemberLeft` khi người dùng bị mời ra khỏi nhóm.
+const removedReason = 'removed';
 
 final class ConversationRealtimeReducer {
   const ConversationRealtimeReducer();
@@ -42,9 +49,12 @@ final class ConversationRealtimeReducer {
       case ConversationRealtimeEventType.channelMemberLeft:
         final leaver = event.userId?.trim() ?? '';
         final me = currentUserId?.trim() ?? '';
-        return leaver.isNotEmpty && leaver == me
-            ? ChannelMembershipChange.leftByMe
-            : ChannelMembershipChange.memberLeft;
+        if (leaver.isEmpty || leaver != me) {
+          return ChannelMembershipChange.memberLeft;
+        }
+        return event.reason?.trim() == removedReason
+            ? ChannelMembershipChange.removedByAdmin
+            : ChannelMembershipChange.leftByMe;
       default:
         return null;
     }
@@ -161,6 +171,7 @@ final class ConversationRealtimeReducer {
       ConversationRealtimeEventType.noticeChannelCreated ||
       ConversationRealtimeEventType.channelMemberAdded ||
       ConversationRealtimeEventType.channelUpdated ||
+      ConversationRealtimeEventType.channelMemberUpdated ||
       ConversationRealtimeEventType.channelMemberLeft ||
       ConversationRealtimeEventType.channelArchived ||
       ConversationRealtimeEventType.groupCallStarted ||

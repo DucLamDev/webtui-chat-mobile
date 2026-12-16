@@ -23,6 +23,7 @@ import '../../../meetings/presentation/meeting_room_screen.dart';
 import '../../domain/entities/collaboration_room.dart';
 import '../../domain/entities/conversation_summary.dart';
 import '../controllers/collaboration_task_controller.dart';
+import '../controllers/group_management_controller.dart';
 import 'collaboration_tasks_panel.dart';
 import 'collaboration_whiteboard.dart';
 import 'meeting_scheduler_sheet.dart';
@@ -108,6 +109,34 @@ class _CollaborationRoomSheetState
 
   bool get _canManage =>
       widget.conversation?.canManage == true || _settings?.isDirect == true;
+
+  /// Nhóm chỉ cho trưởng / phó nhóm nhắn mà mình không phải: máy chủ chặn mở
+  /// phòng thoại, tạo lịch họp, gọi cả nhóm. Theo danh sách hội thoại mới nhất
+  /// (chế độ nhắn đổi lúc đang mở bảng), chưa có thì theo hội thoại truyền vào.
+  /// Chỉ gọi trong lúc dựng giao diện.
+  bool get _canPost {
+    final live = ref.watch(
+      groupLiveInfoProvider((
+        workspaceId: widget.workspaceId,
+        channelId: widget.channelId,
+      )),
+    );
+    return live?.canPost ?? widget.conversation?.canPost ?? true;
+  }
+
+  /// Máy chủ có gọi cả nhóm (nút "Gọi cả nhóm" tự ẩn khi không có).
+  bool get _groupCallsEnabled =>
+      ref.watch(activeServerDiscoveryProvider)?.capabilities.groupCalls == true;
+
+  Widget _postingRestrictedNote(Key key, String text) {
+    return Text(
+      text,
+      key: key,
+      style: WebTuiTypography.bodySmall.copyWith(
+        color: WebTuiColors.textSecondary,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -657,13 +686,24 @@ class _CollaborationRoomSheetState
                           ),
                   ),
                 ),
-                if (settings.canOpenMeeting && !settings.isDirect && _canManage)
+                if (settings.canOpenMeeting &&
+                    !settings.isDirect &&
+                    _canManage &&
+                    (_canPost || _groupCallsEnabled))
                   Padding(
                     padding: const EdgeInsets.only(top: WebTuiSpacing.sm),
-                    child: GroupCallButton(
-                      busy: _saving,
-                      onStart: (kind) => unawaited(_startGroupCall(kind)),
-                    ),
+                    child: _canPost
+                        ? GroupCallButton(
+                            busy: _saving,
+                            onStart: (kind) => unawaited(_startGroupCall(kind)),
+                          )
+                        : _postingRestrictedNote(
+                            const Key('group-call-restricted'),
+                            tr(
+                              'Chỉ trưởng nhóm, phó nhóm được gọi cả nhóm.',
+                              'Only the group owner and admins can call the whole group.',
+                            ),
+                          ),
                   ),
               ],
             ),
@@ -719,13 +759,27 @@ class _CollaborationRoomSheetState
             ),
           ),
           const SizedBox(width: WebTuiSpacing.sm),
-          FilledButton.icon(
-            onPressed: _saving ? null : () => _setVoiceRoom(!active),
-            icon: Icon(active ? Icons.stop_circle_outlined : Icons.mic_rounded),
-            label: Text(
-              active ? tr('Kết thúc', 'End') : tr('Bắt đầu', 'Start'),
+          // Kết thúc phòng đang mở vẫn được; chỉ mở phòng mới bị chặn.
+          if (!active && !_canPost)
+            Flexible(
+              child: _postingRestrictedNote(
+                const Key('voice-room-restricted'),
+                tr(
+                  'Chỉ trưởng nhóm, phó nhóm được mở phòng thoại.',
+                  'Only the group owner and admins can open a voice room.',
+                ),
+              ),
+            )
+          else
+            FilledButton.icon(
+              onPressed: _saving ? null : () => _setVoiceRoom(!active),
+              icon: Icon(
+                active ? Icons.stop_circle_outlined : Icons.mic_rounded,
+              ),
+              label: Text(
+                active ? tr('Kết thúc', 'End') : tr('Bắt đầu', 'Start'),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -750,7 +804,19 @@ class _CollaborationRoomSheetState
       title: tr('Lịch họp', 'Meeting schedule'),
       child: Column(
         children: [
-          if (_canManage) ...[
+          if (_canManage && !_canPost) ...[
+            SizedBox(
+              width: double.infinity,
+              child: _postingRestrictedNote(
+                const Key('create-meeting-restricted'),
+                tr(
+                  'Chỉ trưởng nhóm, phó nhóm được tạo lịch họp.',
+                  'Only the group owner and admins can schedule meetings.',
+                ),
+              ),
+            ),
+            const Divider(height: WebTuiSpacing.xl),
+          ] else if (_canManage) ...[
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
@@ -1406,7 +1472,14 @@ class _CollaborationRoomSheetState
             ],
           ),
           const SizedBox(height: WebTuiSpacing.md),
-          if (fillHeight) Expanded(child: child) else child,
+          // Material trong suốt: dòng ListTile trong thẻ có nền vẫn hiện hiệu
+          // ứng chạm (không thì Flutter báo lỗi nền che hiệu ứng).
+          if (fillHeight)
+            Expanded(
+              child: Material(type: MaterialType.transparency, child: child),
+            )
+          else
+            Material(type: MaterialType.transparency, child: child),
         ],
       ),
     );

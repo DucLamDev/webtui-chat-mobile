@@ -330,6 +330,40 @@ void main() {
   });
 
   test(
+    'group_management và call_history: thiếu = tắt, có thì giữ trong bản lưu',
+    () {
+      final payload = _payload();
+      final discovery =
+          (payload['data']! as Map<String, Object?>)['discovery']!
+              as Map<String, Object?>;
+      final old = SelfHostedServerDiscovery.fromApiResponse(
+        payload: payload,
+        requestedServer: Uri.parse('https://chat.company.example'),
+        mobileVersion: '1.2.0',
+      );
+      expect(old.capabilities.groupManagement, isFalse);
+      expect(old.capabilities.callHistory, isFalse);
+
+      final caps = discovery['capabilities']! as Map<String, Object?>;
+      caps['group_management'] = true;
+      caps['call_history'] = true;
+      final parsed = SelfHostedServerDiscovery.fromApiResponse(
+        payload: payload,
+        requestedServer: Uri.parse('https://chat.company.example'),
+        mobileVersion: '1.2.0',
+      );
+      expect(parsed.capabilities.groupManagement, isTrue);
+      expect(parsed.capabilities.callHistory, isTrue);
+      final restored = SelfHostedServerDiscovery.fromStorageSnapshot(
+        encodedSnapshot: parsed.toStorageSnapshot(),
+        mobileVersion: '1.2.0',
+      );
+      expect(restored.capabilities.groupManagement, isTrue);
+      expect(restored.capabilities.callHistory, isTrue);
+    },
+  );
+
+  test(
     'client_errors và announcements: mặc định tắt, đọc và giữ trong bản lưu',
     () {
       final payload = _payload();

@@ -526,6 +526,8 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
     }
     final data = result.valueOrNull;
     if (data == null) {
+      // Chưa nhận nội dung (`take`): phiên hết hạn thì app về màn đăng nhập, vào
+      // lại Home vẫn còn để chọn nơi gửi.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -537,6 +539,9 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           ),
         ),
       );
+      return;
+    }
+    if (!ref.read(chatShareIntentServiceProvider).take(payload)) {
       return;
     }
     final targets = _shareTargets(data);
@@ -576,13 +581,14 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
     final byChannelId = <String, ConversationSummary>{};
     for (final item in data.conversations) {
       final channelId = item.channelId.trim();
-      if (channelId.isNotEmpty) {
+      // Nhóm chỉ cho trưởng / phó nhóm nhắn mà mình không được nhắn: bỏ.
+      if (channelId.isNotEmpty && item.canPost) {
         byChannelId[channelId] = item;
       }
     }
     for (final item in data.channels) {
       final channelId = item.channelId.trim();
-      if (channelId.isNotEmpty && item.isMember) {
+      if (channelId.isNotEmpty && item.isMember && item.canPost) {
         byChannelId[channelId] = item;
       }
     }

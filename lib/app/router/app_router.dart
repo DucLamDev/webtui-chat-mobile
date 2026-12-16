@@ -34,6 +34,7 @@ import '../../features/my_notes/presentation/screens/my_note_editor_screen.dart'
 import '../../features/my_notes/presentation/screens/my_notes_screen.dart';
 import '../../features/notifications/presentation/screens/notifications_route_screen.dart';
 import '../../features/profile/presentation/screens/profile_screen.dart';
+import '../../features/scheduled_items/presentation/screens/scheduled_items_screen.dart';
 import '../../features/settings/presentation/screens/app_settings_screen.dart';
 import '../../features/settings/presentation/screens/feedback_screen.dart';
 import '../../features/settings/presentation/screens/privacy_sessions_screen.dart';
@@ -327,6 +328,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => _workspaceScoped(
           state,
           (workspaceId) => SharedFilesScreen(workspaceId: workspaceId),
+        ),
+      ),
+      GoRoute(
+        path: '/scheduled',
+        name: 'scheduled-items',
+        builder: (context, state) => _workspaceScoped(
+          state,
+          (workspaceId) => ScheduledItemsScreen(workspaceId: workspaceId),
         ),
       ),
       GoRoute(

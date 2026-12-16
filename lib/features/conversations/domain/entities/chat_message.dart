@@ -1,3 +1,4 @@
+import 'group_role.dart';
 import 'message_card.dart';
 import 'message_voice.dart';
 
@@ -366,6 +367,7 @@ final class ChannelMember {
     this.gender,
     this.lastReadMessageId,
     this.lastReadAt,
+    this.role = GroupRole.member,
   });
 
   final String channelId;
@@ -381,6 +383,9 @@ final class ChannelMember {
 
   /// Thời điểm thành viên đọc tới (máy chủ cũ không trả thì `null`).
   final DateTime? lastReadAt;
+
+  /// Vai trò trong nhóm; máy chủ cũ không trả thì coi là thành viên.
+  final GroupRole role;
 }
 
 /// Kiểu MIME máy chủ lưu được tin trước, đuôi tệp chỉ dùng khi MIME thiếu / chung

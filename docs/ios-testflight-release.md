@@ -57,6 +57,29 @@ base64 -w0 AuthKey_<KEY_ID>.p8 > asc_key.base64
 
 Sau khi đưa lên GitHub, xoá các file `dist.key`, `.p12`, `.p8`, `*.base64` trên máy hoặc cất vào kho bí mật của công ty.
 
+### 1.5. Mục "WebTUI Chat" trong bảng Chia sẻ của iPhone (tuỳ chọn)
+
+Gửi ảnh, tệp, liên kết từ app khác (Ảnh, Tệp, Safari…) thẳng vào chat. iPhone bắt buộc phần này là một app con riêng
+(`ios/ShareExtension/`) có App ID và profile riêng. Chưa làm mục này thì cứ để trống `ENABLE_IOS_SHARE_EXTENSION`: bản
+phát hành vẫn chạy như cũ, chỉ không có mục trong bảng Chia sẻ.
+
+developer.apple.com → Certificates, Identifiers & Profiles, làm đúng thứ tự:
+
+1. **Identifiers** → + → **App Groups** → tạo `group.com.vpsttt.webtuiChat`.
+2. **Identifiers** → App ID `com.vpsttt.webtuiChat` → bật **App Groups** → *Configure* → chọn group vừa tạo → Save.
+3. **Identifiers** → + → **App IDs** → tạo `com.vpsttt.webtuiChat.ShareExtension` (Explicit), bật **App Groups** với cùng
+   group đó. Không cần Push Notifications hay Associated Domains.
+4. **Profiles** → tạo lại profile của app chính (mục 1.3): profile cũ chưa có App Groups nên không ký được nữa.
+5. **Profiles** → + → **App Store Connect** → chọn App ID ở bước 3 và cùng chứng chỉ ở mục 1.2 → đặt tên (vd.
+   `WebTUI Chat Share App Store`) → tải về, đổi sang base64 như mục 1.3.
+
+Sau đó trên GitHub (environment `production`): cập nhật `APPLE_PROVISIONING_PROFILE_BASE64` (và
+`APPLE_PROVISIONING_PROFILE_NAME` nếu đổi tên), thêm secret `APPLE_SHARE_PROVISIONING_PROFILE_BASE64`, thêm biến
+`APPLE_SHARE_PROVISIONING_PROFILE_NAME` và `ENABLE_IOS_SHARE_EXTENSION=true`, rồi phát hành tag mới.
+
+Dựng trên Mac: `dart run tool/enable_ios_share_extension.dart` rồi mở `ios/Runner.xcworkspace`, chọn team cho target
+`ShareExtension`.
+
 ## 2. Cấu hình GitHub
 
 GitHub repo → **Settings** → **Environments** → **production** (tạo nếu chưa có; nên bật *Required reviewers* để mỗi lần
@@ -69,6 +92,7 @@ phát hành phải có người duyệt).
 | `APPLE_DISTRIBUTION_CERT_P12_BASE64` | nội dung `dist.p12.base64` |
 | `APPLE_DISTRIBUTION_CERT_PASSWORD` | mật khẩu `.p12` |
 | `APPLE_PROVISIONING_PROFILE_BASE64` | nội dung `profile.base64` |
+| `APPLE_SHARE_PROVISIONING_PROFILE_BASE64` | profile của mục Chia sẻ, chỉ khi làm mục 1.5 |
 | `APPSTORE_CONNECT_API_KEY_ID` | Key ID |
 | `APPSTORE_CONNECT_API_ISSUER_ID` | Issuer ID |
 | `APPSTORE_CONNECT_API_PRIVATE_KEY_BASE64` | nội dung `asc_key.base64` |
@@ -91,6 +115,8 @@ Lấy giá trị từ các `--dart-define` trong `ios.txt` (cùng giá trị ser
 | `MOBILE_APP_LINK_HOST` | `chat.vpsttt.com` |
 | `APPLE_TEAM_ID` | Team ID 10 ký tự |
 | `APPLE_PROVISIONING_PROFILE_NAME` | đúng tên profile ở bước 1.3 |
+| `APPLE_SHARE_PROVISIONING_PROFILE_NAME` | đúng tên profile của mục Chia sẻ (mục 1.5) |
+| `ENABLE_IOS_SHARE_EXTENSION` | `true` khi đã làm xong mục 1.5; để trống nếu chưa |
 | `ENABLE_IOS_RELEASE` | `true` |
 | `IOS_SUBMIT_FOR_REVIEW` | `false` lần đầu; `true` khi muốn tự gửi duyệt (mục 3) |
 | `IOS_AUTOMATIC_RELEASE` | `true`: duyệt xong tự lên App Store; `false`: phát hành tay |
@@ -135,6 +161,7 @@ Store Connect giữ nguyên.
 | `security import` báo *MAC verification failed* | Tạo lại `.p12` với `-legacy` (mục 1.2). |
 | *No profile for team … matching …* / *doesn't include signing certificate* | Profile không chứa chứng chỉ đang dùng hoặc `APPLE_PROVISIONING_PROFILE_NAME` sai tên: tạo lại profile, cập nhật secret và biến. |
 | *Provisioning profile doesn't support Push Notifications / Associated Domains* | Bật capability cho App ID rồi tạo lại profile. |
+| *… doesn't support the App Groups capability* / *doesn't include the com.apple.security.application-groups entitlement* | Làm lại bước 2–5 của mục 1.5 (app chính và mục Chia sẻ đều phải có App Groups). |
 | Bước *Validate public production endpoints* lỗi apple-app-site-association | Xem mục 2.3. |
 | *The bundle version must be higher* | Số build đã dùng: chạy lại workflow (số build tăng theo lần chạy). |
 | Build kẹt *Missing Compliance* | Trả lời câu hỏi mã hoá trên App Store Connect, hoặc khai báo `ITSAppUsesNonExemptEncryption` trong `ios/Runner/Info.plist` sau khi đã xác định đúng. |

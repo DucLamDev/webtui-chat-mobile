@@ -165,7 +165,13 @@ class WebTuiConversationListItem extends StatelessWidget {
                                       ),
                                       if (badgeLabel != null) ...[
                                         const SizedBox(width: 6),
-                                        _InlineBadge(label: badgeLabel!),
+                                        // Flexible: chữ to / màn hẹp thì nhãn tự rút gọn
+                                        // thay vì tràn khỏi dòng tên.
+                                        Flexible(
+                                          child: _InlineBadge(
+                                            label: badgeLabel!,
+                                          ),
+                                        ),
                                       ],
                                       if (muted) ...[
                                         const SizedBox(width: 4),
@@ -282,6 +288,8 @@ class _InlineBadge extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: WebTuiTypography.labelSmall.copyWith(
             // Xanh đậm hơn màu nhấn: đạt 4,5:1 trên nền xanh nhạt.
             color: dark ? const Color(0xFF8CC2FF) : const Color(0xFF0957B0),

@@ -98,6 +98,104 @@ void main() {
     expect(client.disconnects, 1);
     expect(c.micOn, isFalse);
   });
+
+  group('chia sẻ màn hình', () {
+    MeetingScreenShareView share(String id, {bool frames = true}) =>
+        MeetingScreenShareView(
+          participantId: id,
+          name: 'Người $id',
+          hasFrames: frames,
+        );
+
+    Future<void> change(_FakeClient client) async {
+      client.emit(MeetingRoomSignal.participantsChanged);
+      await Future<void>.delayed(Duration.zero);
+    }
+
+    test('không ai chia sẻ thì không có luồng đang xem', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      expect(c.activeShare, isNull);
+      expect(c.screenShares, isEmpty);
+    });
+
+    test('mặc định xem người chia sẻ mới nhất', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      client.shares = [share('a')];
+      await change(client);
+      expect(c.activeShare?.participantId, 'a');
+      client.shares = [share('a'), share('b')];
+      await change(client);
+      expect(c.activeShare?.participantId, 'b');
+      expect(c.screenShares.map((s) => s.participantId), ['a', 'b']);
+    });
+
+    test('chọn tay giữ nguyên khi có người khác bắt đầu chia sẻ', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      client.shares = [share('a'), share('b')];
+      await change(client);
+      c.selectShare('a');
+      expect(c.activeShare?.participantId, 'a');
+      client.shares = [share('a'), share('b'), share('c')];
+      await change(client);
+      expect(c.activeShare?.participantId, 'a');
+      // Chọn người không chia sẻ thì bỏ qua.
+      c.selectShare('zzz');
+      expect(c.activeShare?.participantId, 'a');
+    });
+
+    test('người được chọn dừng chia sẻ thì quay về người mới nhất', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      client.shares = [share('a'), share('b')];
+      await change(client);
+      c.selectShare('a');
+      client.shares = [share('b')];
+      await change(client);
+      expect(c.activeShare?.participantId, 'b');
+      // Người đó chia sẻ lại thì không còn lựa chọn tay cũ.
+      client.shares = [share('b'), share('a')];
+      await change(client);
+      expect(c.activeShare?.participantId, 'a');
+    });
+
+    test('hết người chia sẻ thì về lưới', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      client.shares = [share('a')];
+      await change(client);
+      client.shares = const [];
+      await change(client);
+      expect(c.activeShare, isNull);
+    });
+
+    test('rời họp hoặc mất kết nối thì xoá luồng chia sẻ', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      client.shares = [share('a')];
+      await change(client);
+      client.emit(MeetingRoomSignal.disconnected);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.activeShare, isNull);
+    });
+
+    test('track chưa có khung hình vẫn được giữ làm luồng đang xem', () async {
+      final client = _FakeClient();
+      final c = MeetingRoomController(client: client, join: _join());
+      await c.start();
+      client.shares = [share('a', frames: false)];
+      await change(client);
+      expect(c.activeShare?.hasFrames, isFalse);
+    });
+  });
 }
 
 final class _FakeClient implements MeetingRoomClient {
@@ -106,6 +204,7 @@ final class _FakeClient implements MeetingRoomClient {
   bool denyMic = false;
   int disconnects = 0;
   Completer<void>? connectGate;
+  List<MeetingScreenShareView> shares = const [];
 
   void emit(MeetingRoomSignal s) => _ctrl.add(s);
 
@@ -113,6 +212,10 @@ final class _FakeClient implements MeetingRoomClient {
   Stream<MeetingRoomSignal> get signals => _ctrl.stream;
   @override
   List<MeetingParticipantView> get participants => const [];
+  @override
+  List<MeetingScreenShareView> get screenShares => shares;
+  @override
+  Widget? screenFor(String participantId) => null;
   @override
   Future<void> connect({
     required String serverUrl,

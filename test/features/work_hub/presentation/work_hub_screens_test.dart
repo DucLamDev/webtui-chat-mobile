@@ -638,6 +638,7 @@ void main() {
         final keys = [
           'app_meetings',
           'app_shared_files',
+          'app_scheduled',
           'workspace_module_my_notes',
           'app_add',
         ];
@@ -646,7 +647,7 @@ void main() {
           matching: find.byKey(const Key('app_tile_color')),
         );
         final firstColors = <Color>{};
-        for (final key in keys.take(3)) {
+        for (final key in keys.take(4)) {
           expect(tester.getSize(colorBox(key)), const Size(52, 52));
           final decoration =
               tester.widget<DecoratedBox>(colorBox(key)).decoration
@@ -667,7 +668,7 @@ void main() {
             expect(_contrast(icon.color!, color), greaterThanOrEqualTo(3));
           }
         }
-        expect(firstColors, hasLength(3), reason: 'mỗi ứng dụng một màu');
+        expect(firstColors, hasLength(4), reason: 'mỗi ứng dụng một màu');
         // Ô Thêm: nền surface + viền đứt, không gradient.
         expect(colorBox('app_add'), findsNothing);
         expect(
@@ -677,9 +678,9 @@ void main() {
           ),
           findsOneWidget,
         );
-        // Lưới 4 cột: 4 ô cùng hàng, cùng cỡ, chữ thẳng hàng.
+        // Lưới 4 cột: 4 ô đầu cùng hàng, cùng cỡ, chữ thẳng hàng; ô Thêm xuống hàng sau.
         final rects = [
-          for (final key in keys) tester.getRect(find.byKey(Key(key))),
+          for (final key in keys.take(4)) tester.getRect(find.byKey(Key(key))),
         ];
         for (final rect in rects) {
           expect(rect.top, moreOrLessEquals(rects.first.top));
@@ -690,8 +691,8 @@ void main() {
         final labels = [
           'Lịch họp',
           'Tệp chia sẻ',
+          'Hẹn giờ & nhắc',
           'Ghi chú',
-          'Thêm',
         ].map((label) => tester.getRect(find.text(label).first));
         for (final rect in labels) {
           expect(rect.top, moreOrLessEquals(labels.first.top));
