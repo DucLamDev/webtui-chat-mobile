@@ -12,12 +12,14 @@ class ContactsUnderlineTab {
   const ContactsUnderlineTab({
     required this.key,
     required this.label,
-    required this.count,
+    this.count,
   });
 
   final Key key;
   final String label;
-  final int count;
+
+  /// Số đếm nhỏ cạnh chữ; `null` = không hiện (tab không có số, như Cuộc gọi).
+  final int? count;
 }
 
 /// Thanh tab gạch chân kiểu Zalo: chữ đậm, gạch primary dưới tab chọn, số
@@ -78,7 +80,7 @@ class _UnderlineTab extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${tab.label} ${tab.count}',
+      label: tab.count == null ? tab.label : '${tab.label} ${tab.count}',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,
@@ -101,15 +103,17 @@ class _UnderlineTab extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    '${tab.count}',
-                    style: WebTuiTypography.bodySmall.copyWith(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: WebTuiColors.textMuted,
+                  if (tab.count != null) ...[
+                    const SizedBox(width: 5),
+                    Text(
+                      '${tab.count}',
+                      style: WebTuiTypography.bodySmall.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: WebTuiColors.textMuted,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

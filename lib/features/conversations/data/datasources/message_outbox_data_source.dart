@@ -207,6 +207,7 @@ Map<String, Object?> _itemToJson(MessageOutboxItem item) {
     'status': item.status.name,
     'attemptCount': item.attemptCount,
     'lastError': item.lastError,
+    if (item.postingRestricted) 'postingRestricted': true,
     'createdAt': item.createdAt.toUtc().toIso8601String(),
     'updatedAt': item.updatedAt.toUtc().toIso8601String(),
   };
@@ -251,6 +252,7 @@ MessageOutboxItem _itemFromJson(Map<String, Object?> json) {
     status: _status(json['status']),
     attemptCount: _int(json['attemptCount']),
     lastError: _nullableString(json['lastError']),
+    postingRestricted: _bool(json['postingRestricted']),
     createdAt:
         _dateTime(json['createdAt']) ??
         DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),

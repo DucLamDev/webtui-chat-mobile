@@ -955,7 +955,9 @@ final class ConversationRealtimeEventMapper {
           nullableStringField(payload, const ['message_id', 'messageId']),
       // `ChannelMemberLeft`: người rời nằm ở `payload.user_id`, ưu tiên hơn
       // người gửi sự kiện ở ngoài.
-      userId: type == ConversationRealtimeEventType.channelMemberLeft
+      userId:
+          type == ConversationRealtimeEventType.channelMemberLeft ||
+              type == ConversationRealtimeEventType.channelMemberUpdated
           ? nullableStringField(payload, const ['user_id', 'userId']) ??
                 nullableStringField(map, const ['user_id', 'userId'])
           : nullableStringField(map, const ['user_id', 'userId']) ??
@@ -1018,6 +1020,7 @@ const _keepsPayload = {
   ConversationRealtimeEventType.transcriptUpdated,
   ConversationRealtimeEventType.channelReadUpdated,
   ConversationRealtimeEventType.channelUpdated,
+  ConversationRealtimeEventType.channelMemberUpdated,
   ConversationRealtimeEventType.sessionRevoked,
   ConversationRealtimeEventType.deviceApprovalRequested,
   ConversationRealtimeEventType.inboxConversationUpdated,
@@ -1117,6 +1120,8 @@ ConversationRealtimeEventType _eventType(String value) {
     'ChannelMemberAdded' => ConversationRealtimeEventType.channelMemberAdded,
     'ChannelUpdated' => ConversationRealtimeEventType.channelUpdated,
     'ChannelMemberLeft' => ConversationRealtimeEventType.channelMemberLeft,
+    'ChannelMemberUpdated' =>
+      ConversationRealtimeEventType.channelMemberUpdated,
     'ChannelArchived' => ConversationRealtimeEventType.channelArchived,
     'OrderTicketUpdated' => ConversationRealtimeEventType.orderTicketUpdated,
     'SessionRevoked' => ConversationRealtimeEventType.sessionRevoked,

@@ -3,6 +3,7 @@ export 'webtui_avatar_viewer.dart';
 export 'webtui_badges.dart';
 export 'webtui_bottom_inset.dart';
 export 'webtui_dialogs.dart';
+export 'webtui_fade_swap.dart';
 export 'webtui_filter_chips.dart';
 export 'webtui_list_items.dart';
 export 'webtui_message_bubble.dart';

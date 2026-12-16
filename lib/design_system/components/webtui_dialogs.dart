@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../l10n/app_strings.dart';
 import '../tokens/webtui_colors.dart';
@@ -414,7 +415,9 @@ class WebTuiDialogTextField extends StatelessWidget {
     this.label,
     this.hint,
     this.maxLength,
+    this.maxLengthEnforcement,
     this.errorText,
+    this.errorMaxLines,
     this.autofocus = false,
     this.obscureText = false,
     this.keyboardType,
@@ -437,7 +440,15 @@ class WebTuiDialogTextField extends StatelessWidget {
   final String? label;
   final String? hint;
   final int? maxLength;
+
+  /// `MaxLengthEnforcement.none`: cho gõ / dán quá [maxLength] để báo lỗi ở ô
+  /// mà không cắt mất chữ người dùng đã gõ. `null` = mặc định (cắt bớt).
+  final MaxLengthEnforcement? maxLengthEnforcement;
   final String? errorText;
+
+  /// Số dòng tối đa của câu báo lỗi dưới ô (`null` = 1 dòng, bị cắt nếu dài);
+  /// đặt lớn hơn để câu báo dài xuống dòng, bộ đếm vẫn ở bên phải.
+  final int? errorMaxLines;
   final bool autofocus;
   final bool obscureText;
   final TextInputType? keyboardType;
@@ -501,6 +512,7 @@ class WebTuiDialogTextField extends StatelessWidget {
               ? TextInputAction.newline
               : textInputAction,
           maxLength: maxLength,
+          maxLengthEnforcement: maxLengthEnforcement,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
           style: WebTuiTypography.bodyMedium.copyWith(
@@ -510,6 +522,7 @@ class WebTuiDialogTextField extends StatelessWidget {
           decoration: InputDecoration(
             hintText: hint,
             errorText: errorText,
+            errorMaxLines: errorMaxLines,
             counterText: showCounter ? null : '',
             filled: true,
             fillColor: WebTuiColors.of(context).backgroundMuted,

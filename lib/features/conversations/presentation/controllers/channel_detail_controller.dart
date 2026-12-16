@@ -10,6 +10,7 @@ import '../../application/use_cases/message_attachment_use_cases.dart';
 import '../../domain/entities/channel_file.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/group_role.dart';
 
 /// Tăng mỗi khi nhận `ChannelUpdated` cho kênh (theo `channel_id`): màn
 /// thông tin kênh đang mở tải lại thông tin kênh mà không hiện màn chờ.
@@ -286,9 +287,23 @@ final class ChannelDetailController extends StateNotifier<ChannelDetailState> {
       noticeBot: current.noticeBot,
       slug: current.slug,
       lastMessageAt: current.lastMessageAt,
+      myRole: current.myRole,
+      postingMode: current.postingMode,
+      canPost: current.canPost,
+      canManageGroup: current.canManageGroup,
+      canAssignAdmins: current.canAssignAdmins,
       pinnedAt: current.pinnedAt,
       hiddenAt: current.hiddenAt,
       clearedAt: current.clearedAt,
+    );
+  }
+
+  /// Áp ngay tên / chế độ nhắn máy chủ vừa lưu, không chờ lần tải lại.
+  void applyGroupChange({String? title, PostingMode? postingMode}) {
+    final channel = state.channel;
+    if (channel == null) return;
+    state = state.copyWith(
+      channel: channel.copyWith(title: title, postingMode: postingMode),
     );
   }
 

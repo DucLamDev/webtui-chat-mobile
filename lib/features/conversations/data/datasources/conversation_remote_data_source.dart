@@ -10,6 +10,7 @@ import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/collaboration_room.dart';
 import '../../domain/entities/conversation_state.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/group_role.dart';
 import '../../domain/entities/inbox_channel_rules.dart';
 import 'message_attachment_remote_data_source.dart';
 
@@ -1454,6 +1455,20 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     noticeBot: noticeBot,
     slug: nullableStringField(map, const ['slug']),
     lastMessageAt: lastMessageAt,
+    myRole: groupRoleFromApi(field(map, const ['my_role', 'myRole'])),
+    postingMode: postingModeFromApi(
+      field(map, const ['posting_mode', 'postingMode']),
+    ),
+    // Thiếu = máy chủ cũ: được nhắn như trước.
+    canPost: field(map, const ['can_post', 'canPost']) != false,
+    canManageGroup: boolField(map, const [
+      'can_manage_group',
+      'canManageGroup',
+    ]),
+    canAssignAdmins: boolField(map, const [
+      'can_assign_admins',
+      'canAssignAdmins',
+    ]),
     pinnedAt: nullableDateTimeField(map, const ['pinned_at', 'pinnedAt']),
     hiddenAt: nullableDateTimeField(map, const ['hidden_at', 'hiddenAt']),
     clearedAt: nullableDateTimeField(map, const ['cleared_at', 'clearedAt']),
@@ -1625,6 +1640,10 @@ ChannelMember _channelMemberFromMap(JsonMap map, {required String channelId}) {
       'last_read_at',
       'lastReadAt',
     ]),
+    role: groupRoleFromApi(
+      field(source, const ['role', 'group_role']),
+      fallback: GroupRole.member,
+    ),
   );
 }
 

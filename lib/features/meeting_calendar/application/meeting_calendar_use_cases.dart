@@ -677,7 +677,10 @@ final class LoadMeetingPeopleUseCase {
                 (channel.membershipStatus == MembershipStatus.active ||
                     channel.membershipStatus == MembershipStatus.muted) &&
                 !channel.noticeBot &&
-                !channel.isAutomation)
+                !channel.isAutomation &&
+                // Nhóm chỉ trưởng / phó nhóm được nhắn: người khác không tạo
+                // họp vào đó được (máy chủ chặn).
+                channel.canPost)
               MeetingGroupOption(
                 channelId: channel.channelId,
                 name: channel.title,

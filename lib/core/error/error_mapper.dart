@@ -108,9 +108,12 @@ Failure _failureFromResponse(
   final statusCode = response?.statusCode ?? 0;
   final envelope = _ErrorEnvelope.tryParse(response?.data);
 
+  final restricted = envelope?.code == channelPostingRestrictedCode;
   return Failure(
     kind: _kindFromStatus(statusCode),
-    message: envelope?.message ?? _messageFromStatus(statusCode),
+    message: restricted
+        ? channelPostingRestrictedMessage
+        : envelope?.message ?? _messageFromStatus(statusCode),
     code: envelope?.code,
     requestId: envelope?.requestId ?? requestId,
     cause: cause,

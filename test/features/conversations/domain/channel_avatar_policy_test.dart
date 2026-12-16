@@ -9,6 +9,7 @@ ConversationSummary channel({
   bool canManage = false,
   bool privateSessionMode = false,
   bool noticeBot = false,
+  bool canPost = true,
 }) {
   return ConversationSummary(
     id: 'ch',
@@ -23,6 +24,7 @@ ConversationSummary channel({
     canManage: canManage,
     privateSessionMode: privateSessionMode,
     noticeBot: noticeBot,
+    canPost: canPost,
   );
 }
 
@@ -35,6 +37,23 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'nhóm chỉ trưởng / phó nhóm được nhắn: người không được nhắn thì không',
+      () {
+        expect(canChangeChannelAvatar(channel(canPost: false)), isFalse);
+        expect(
+          canChangeChannelAvatar(
+            channel(
+              visibility: ChannelVisibility.public,
+              canManage: true,
+              canPost: false,
+            ),
+          ),
+          isFalse,
+        );
+      },
+    );
 
     test('không phải thành viên nhóm thì không', () {
       expect(

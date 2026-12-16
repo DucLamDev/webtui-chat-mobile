@@ -44,6 +44,7 @@ import '../controllers/chat_room_controller.dart';
 import '../controllers/collaboration_task_controller.dart';
 import '../controllers/composer_link_preview_controller.dart';
 import '../controllers/conversation_home_controller.dart';
+import '../controllers/group_management_controller.dart';
 import '../controllers/message_sender_directory.dart';
 import '../controllers/notice_bot_identity.dart';
 import '../controllers/peer_presence.dart';
@@ -55,6 +56,7 @@ import '../widgets/chat_greeting_empty_state.dart';
 import '../widgets/chat_room_app_bar.dart';
 import '../widgets/collaboration_room_sheet.dart';
 import '../widgets/colleague_profile_sheet.dart';
+import '../widgets/group_management_widgets.dart';
 import '../widgets/message_action_overlay.dart';
 import '../widgets/message_cards/message_card_view.dart';
 import '../widgets/message_cards/streaming_message_bubble.dart';
@@ -578,6 +580,22 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     final noticeBot = _isNoticeBotChannel(workspaceId);
     final botIdentity = noticeBot ? ref.watch(noticeBotIdentityProvider) : null;
     final roomTitle = botIdentity?.title ?? widget.title;
+    // Nhóm đổi tên / đổi chế độ nhắn: đầu phòng và ô soạn theo danh sách mới
+    // nhất (không đổi `roomTitle` vì nó nằm trong khoá của bộ điều khiển phòng).
+    final groupLive = noticeBot
+        ? null
+        : ref.watch(
+            groupLiveInfoProvider((
+              workspaceId: workspaceId,
+              channelId: widget.channelId,
+            )),
+          );
+    final headerTitle = groupLive?.title.trim().isNotEmpty == true
+        ? groupLive!.title.trim()
+        : roomTitle;
+    final postingRestricted =
+        !noticeBot &&
+        (groupLive?.canPost ?? widget.conversation?.canPost ?? true) == false;
     final scope = ChatRoomScope(
       workspaceId: workspaceId,
       channelId: widget.channelId,
@@ -638,11 +656,19 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         safetyTargetUserId != null &&
         moderationState.isBlocked(safetyTargetUserId);
     _chatController = controller;
+    if (postingRestricted &&
+        (state.replyToMessage != null || state.editingMessage != null)) {
+      // Bị đổi sang chế độ chỉ trưởng / phó nhóm được nhắn lúc đang trả lời /
+      // sửa tin: thoát trạng thái đó, bản nháp chữ vẫn giữ.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) controller.cancelComposerContext();
+      });
+    }
     _startInitialCallOnce(
       context: context,
       controller: controller,
       state: state,
-      canCall: callsEnabled && !interactionBlocked,
+      canCall: callsEnabled && !interactionBlocked && !postingRestricted,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
@@ -937,6 +963,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         onClearThread: controller.clearThread,
         onFocusMessage: controller.focusMessage,
         onCancelComposerContext: controller.cancelComposerContext,
+        postingRestricted: postingRestricted,
         onRetryCall: callsEnabled
             ? interactionBlocked
                   ? (_) => _showCapabilityUnavailable(
@@ -976,7 +1003,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
               )
             else
               _EmbeddedChatHeader(
-                title: roomTitle,
+                title: headerTitle,
                 avatarUrl: roomAvatarUrl,
                 avatarGender: roomAvatarGender,
                 presence: peerPresence,
@@ -1016,7 +1043,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
               onClose: controller.exitSelection,
             )
           : ChatRoomAppBar(
-              title: roomTitle,
+              title: headerTitle,
               avatarUrl: noticeBot ? botIdentity?.logoUrl : roomAvatarUrl,
               avatarGender: roomAvatarGender,
               publicAvatar: noticeBot,
@@ -1028,7 +1055,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
                   : (conversation?.memberCount ?? 0) > 0
                   ? conversation!.memberCount
                   : senderDirectory.length,
-              callsEnabled: callsEnabled,
+              callsEnabled: callsEnabled && !postingRestricted,
               notificationAction: noticeBot
                   ? NoticeBotMuteAction(
                       workspaceId: workspaceId,
@@ -1923,6 +1950,7 @@ class ChatRoomBody extends StatefulWidget {
     required this.onFocusMessage,
     required this.onCancelComposerContext,
     required this.onRetryCall,
+    this.postingRestricted = false,
     this.seenMessageId,
     this.onGreetingWave,
     this.onGreetingSuggestion,
@@ -2056,6 +2084,10 @@ class ChatRoomBody extends StatefulWidget {
   final ValueChanged<ChatMessage> onFocusMessage;
   final VoidCallback onCancelComposerContext;
   final ValueChanged<CallMode> onRetryCall;
+
+  /// Nhóm chỉ cho trưởng / phó nhóm nhắn mà mình không phải: thay ô soạn bằng
+  /// dải chữ, ẩn Trả lời / Sửa.
+  final bool postingRestricted;
 
   @override
   State<ChatRoomBody> createState() => _ChatRoomBodyState();
@@ -2220,6 +2252,7 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
     if (token == null ||
         widget.noticeBot ||
         widget.interactionBlocked ||
+        widget.postingRestricted ||
         widget.state.selectionMode) {
       return const [];
     }
@@ -2320,6 +2353,7 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
                 .where((message) => !_isBlockedMessage(message))
                 .toList(growable: false),
             draft: widget.state.threadDraft,
+            readOnly: widget.postingRestricted,
             sending: widget.state.isSendingThread,
             onDraftChanged: widget.onThreadDraftChanged,
             onSend: widget.onSendThread,
@@ -2558,6 +2592,8 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
                                                       senderBlocked,
                                                   sharedContentBlocked:
                                                       widget.interactionBlocked,
+                                                  postingRestricted:
+                                                      widget.postingRestricted,
                                                   onReportMessage:
                                                       widget.onReportMessage,
                                                   onReportUser:
@@ -2765,6 +2801,7 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
                   link.url != null &&
                   widget.state.editingMessage == null &&
                   !widget.noticeBot &&
+                  !widget.postingRestricted &&
                   !widget.interactionBlocked)
             ComposerLinkPreviewBar(
               workspaceId: widget.workspaceId,
@@ -2774,47 +2811,62 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
               failed: link.failed,
               onDismiss: () => widget.onDismissLinkPreview?.call(),
             ),
-          if (!widget.noticeBot &&
-              !widget.interactionBlocked &&
-              widget.state.canSend)
-            SecretMessageComposer(
-              key: ValueKey(widget.state.scope.channelId),
-              workspaceId: widget.workspaceId,
-              channelId: widget.state.scope.channelId,
-              onSent: widget.onRetry,
-            ),
           if (widget.noticeBot)
             const NoticeBotReadOnlyBar()
-          else if (widget.interactionBlocked)
-            _BlockedConversationComposer(
-              onManage: widget.onManageBlockedConversation,
-            )
           else
-            _Composer(
-              controller: widget.draftController,
-              focusNode: widget.draftFocusNode,
-              sending: widget.state.isSending,
-              canSend: widget.state.canSend,
-              isRecordingVoice: widget.state.isRecordingVoice,
-              voiceRecordingStartedAt: widget.state.voiceRecordingStartedAt,
-              attachments: widget.state.pendingAttachments,
-              replyToMessage: widget.state.replyToMessage,
-              editingMessage: widget.state.editingMessage,
-              onChanged: widget.onDraftChanged,
-              onPickAttachment: widget.onPickAttachment,
-              onScanQrCode: widget.onScanQrCode,
-              onStartVoiceRecording: widget.onStartVoiceRecording,
-              onStopVoiceRecording: widget.onStopVoiceRecording,
-              onCancelVoiceRecording: widget.onCancelVoiceRecording,
-              onRetryAttachment: widget.onRetryAttachment,
-              onRemoveAttachment: widget.onRemoveAttachment,
-              onSend: widget.onSend,
-              onSchedule: widget.onSchedule,
-              onCreatePoll: widget.onCreatePoll,
-              allowPolls: widget.allowPolls,
-              onCancelContext: widget.onCancelComposerContext,
+            // Nhóm đổi chế độ nhắn khi đang mở: ô soạn và thanh báo thay chỗ
+            // nhau mờ dần, không giật.
+            WebTuiFadeSwap<bool>(
+              key: ValueKey('composer-swap-${widget.state.scope.channelId}'),
+              value: widget.postingRestricted,
+              builder: (context, restricted) =>
+                  restricted ? const PostingRestrictedBar() : _buildComposer(),
             ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildComposer() {
+    if (widget.interactionBlocked) {
+      return _BlockedConversationComposer(
+        onManage: widget.onManageBlockedConversation,
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.state.canSend)
+          SecretMessageComposer(
+            key: ValueKey(widget.state.scope.channelId),
+            workspaceId: widget.workspaceId,
+            channelId: widget.state.scope.channelId,
+            onSent: widget.onRetry,
+          ),
+        _Composer(
+          controller: widget.draftController,
+          focusNode: widget.draftFocusNode,
+          sending: widget.state.isSending,
+          canSend: widget.state.canSend,
+          isRecordingVoice: widget.state.isRecordingVoice,
+          voiceRecordingStartedAt: widget.state.voiceRecordingStartedAt,
+          attachments: widget.state.pendingAttachments,
+          replyToMessage: widget.state.replyToMessage,
+          editingMessage: widget.state.editingMessage,
+          onChanged: widget.onDraftChanged,
+          onPickAttachment: widget.onPickAttachment,
+          onScanQrCode: widget.onScanQrCode,
+          onStartVoiceRecording: widget.onStartVoiceRecording,
+          onStopVoiceRecording: widget.onStopVoiceRecording,
+          onCancelVoiceRecording: widget.onCancelVoiceRecording,
+          onRetryAttachment: widget.onRetryAttachment,
+          onRemoveAttachment: widget.onRemoveAttachment,
+          onSend: widget.onSend,
+          onSchedule: widget.onSchedule,
+          onCreatePoll: widget.onCreatePoll,
+          allowPolls: widget.allowPolls,
+          onCancelContext: widget.onCancelComposerContext,
+        ),
       ],
     );
   }
@@ -3266,11 +3318,15 @@ class _ThreadPanel extends StatelessWidget {
     required this.onDraftChanged,
     required this.onSend,
     required this.onClose,
+    this.readOnly = false,
   });
 
   final ChatMessage rootMessage;
   final List<ChatMessage> messages;
   final String draft;
+
+  /// Không được nhắn trong nhóm: vẫn đọc được luồng, không gửi được.
+  final bool readOnly;
   final bool sending;
   final ValueChanged<String> onDraftChanged;
   final VoidCallback onSend;
@@ -3284,7 +3340,7 @@ class _ThreadPanel extends StatelessWidget {
     final visible = replies.length > 3
         ? replies.sublist(replies.length - 3)
         : replies;
-    final canSend = draft.trim().isNotEmpty && !sending;
+    final canSend = draft.trim().isNotEmpty && !sending && !readOnly;
     return Material(
       color: WebTuiColors.surface,
       child: Container(
@@ -3374,16 +3430,15 @@ class _ThreadPanel extends StatelessWidget {
                   child: TextFormField(
                     key: ValueKey('${rootMessage.id}:${draft.isEmpty}'),
                     initialValue: draft,
-                    enabled: !sending,
+                    enabled: !sending && !readOnly,
                     minLines: 1,
                     maxLines: 3,
                     textInputAction: TextInputAction.newline,
                     onChanged: onDraftChanged,
                     decoration: InputDecoration(
-                      hintText: tr(
-                        'Trả lời trong thread...',
-                        'Reply in thread...',
-                      ),
+                      hintText: readOnly
+                          ? postingRestrictedMessage
+                          : tr('Trả lời trong thread...', 'Reply in thread...'),
                       isDense: true,
                       filled: true,
                       fillColor: WebTuiColors.backgroundMuted,
@@ -4425,6 +4480,7 @@ Future<void> _showMessageActions(
   required void Function(ChatMessage message, String targetChannelId) onForward,
   ValueChanged<ChatMessage>? onHide,
   ValueChanged<ChatMessage>? onSelect,
+  bool postingRestricted = false,
 }) {
   if (message.isSecret) {
     return Future.value();
@@ -4454,6 +4510,7 @@ Future<void> _showMessageActions(
     onReplyPrivately: onReplyPrivately,
     isSenderBlocked: isSenderBlocked,
     sharedContentBlocked: sharedContentBlocked,
+    postingRestricted: postingRestricted,
     onReportMessage: onReportMessage,
     onReportUser: onReportUser,
     onToggleBlockUser: onToggleBlockUser,
@@ -4506,8 +4563,11 @@ class _MessageQuickActions {
     required this.onForward,
     this.onHide,
     this.onSelect,
+    this.postingRestricted = false,
   });
 
+  /// Không được nhắn trong nhóm: ẩn Trả lời và Sửa.
+  final bool postingRestricted;
   final ValueChanged<ChatMessage>? onHide;
   final ValueChanged<ChatMessage>? onSelect;
   final BuildContext hostContext;
@@ -4542,13 +4602,14 @@ class _MessageQuickActions {
         .toList(growable: false);
     final hasVideo = media.any((attachment) => attachment.isVideo);
     return [
-      MessageActionItem(
-        id: 'reply',
-        label: tr('Trả lời', 'Reply'),
-        icon: WebTuiIcons.reply,
-        color: workAppViolet,
-        onSelected: () => onReply(message),
-      ),
+      if (!postingRestricted)
+        MessageActionItem(
+          id: 'reply',
+          label: tr('Trả lời', 'Reply'),
+          icon: WebTuiIcons.reply,
+          color: workAppViolet,
+          onSelected: () => onReply(message),
+        ),
       if (!sharedContentBlocked)
         MessageActionItem(
           id: 'forward',
@@ -4654,7 +4715,7 @@ class _MessageQuickActions {
         ),
       if (onSelect != null && isSelectableMessage(message))
         _selectAction(message, onSelect!),
-      if (message.isMine && !sharedContentBlocked)
+      if (message.isMine && !sharedContentBlocked && !postingRestricted)
         MessageActionItem(
           id: 'edit',
           label: tr('Sửa', 'Edit'),
@@ -4960,6 +5021,7 @@ class _ForwardChannelPicker extends ConsumerWidget {
                   (channel) =>
                       channel.channelId != currentChannelId &&
                       channel.isMember &&
+                      channel.canPost &&
                       !channel.privateSessionMode,
                 )
                 .toList(growable: false);
