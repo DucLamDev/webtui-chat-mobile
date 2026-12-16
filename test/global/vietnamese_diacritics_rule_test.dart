@@ -12,6 +12,9 @@ void main() {
       }
       final source = file.readAsStringSync();
       for (final literal in _dartStringLiterals(source)) {
+        if (_protocolIdentifiers.contains(literal.text)) {
+          continue;
+        }
         if (_looksLikeUnaccentedVietnamese(literal.text)) {
           violations.add(_Violation(file.path, literal.text));
         }
@@ -27,6 +30,15 @@ void main() {
     );
   });
 }
+
+/// Định danh giao thức dùng chung với máy chủ (không hiện cho người dùng), khớp
+/// nguyên văn cả chuỗi. Chữ hiển thị đi kèm (nhãn "Xin lỗi", "Đang làm việc")
+/// vẫn bị kiểm như thường. Chỉ thêm mã thật sự là định danh, kèm lý do.
+const _protocolIdentifiers = {
+  // Mã nhãn dán trong bộ "Mèo Cam" (trùng danh mục máy chủ và tên tệp ảnh).
+  'xin-loi',
+  'dang-lam-viec',
+};
 
 bool _looksLikeUnaccentedVietnamese(String value) {
   final text = value.trim();

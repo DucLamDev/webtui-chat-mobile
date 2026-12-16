@@ -234,6 +234,10 @@ final class SelfHostedServerDiscovery {
         // Tab Công việc (lối tắt, đếm việc, lịch họp chung) và "Đã xem".
         workHub: capabilities['work_hub'] == true,
         readReceipts: capabilities['read_receipts'] == true,
+        // Nhãn dán, vị trí, trạng thái Bận; máy chủ cũ không trả → ẩn.
+        stickers: capabilities['stickers'] == true,
+        locations: capabilities['locations'] == true,
+        userStatus: capabilities['user_status'] == true,
         // Báo lỗi app tự động và thông báo công ty; thiếu cờ = tắt / ẩn.
         clientErrors: capabilities['client_errors'] == true,
         announcements: capabilities['announcements'] == true,
@@ -490,6 +494,9 @@ final class SelfHostedCapabilities {
     this.noticeBot = false,
     this.workHub = false,
     this.readReceipts = false,
+    this.stickers = false,
+    this.locations = false,
+    this.userStatus = false,
     this.clientErrors = false,
     this.announcements = false,
     this.groupManagement = false,
@@ -565,6 +572,15 @@ final class SelfHostedCapabilities {
   /// Máy chủ phát sự kiện đã đọc cho chat 1-1 ("Đã xem").
   final bool readReceipts;
 
+  /// Máy chủ nhận tin nhãn dán (`metadata.sticker`).
+  final bool stickers;
+
+  /// Máy chủ nhận tin vị trí (`metadata.location`).
+  final bool locations;
+
+  /// Máy chủ có trạng thái Bận (`/users/me/status`, trường `busy` ở hiện diện).
+  final bool userStatus;
+
   /// Máy chủ nhận báo lỗi tự gửi của app (`client-errors`).
   final bool clientErrors;
 
@@ -611,6 +627,9 @@ final class SelfHostedCapabilities {
       'notice_bot': noticeBot,
       'work_hub': workHub,
       'read_receipts': readReceipts,
+      'stickers': stickers,
+      'locations': locations,
+      'user_status': userStatus,
       'client_errors': clientErrors,
       'announcements': announcements,
       'group_management': groupManagement,

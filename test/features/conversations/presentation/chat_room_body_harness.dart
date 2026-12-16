@@ -10,6 +10,8 @@ import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
 import 'package:webtui_chat/design_system/tokens/webtui_colors.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/call_session.dart';
 import 'package:webtui_chat/features/conversations/domain/entities/chat_message.dart';
+import 'package:webtui_chat/features/conversations/domain/entities/message_location.dart';
+import 'package:webtui_chat/features/conversations/domain/entities/message_sticker.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/chat_room_controller.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/message_sender_directory.dart';
 import 'package:webtui_chat/features/conversations/presentation/controllers/peer_presence.dart';
@@ -173,6 +175,13 @@ Future<void> pumpChatRoom(
   ValueChanged<String>? onGreetingSuggestion,
   ValueChanged<String>? onOpenSenderProfile,
   TextEditingController? draftController,
+  ValueChanged<ChatMessage>? onReply,
+  bool interactionBlocked = false,
+  bool allowStickers = false,
+  bool allowLocation = false,
+  ValueChanged<StickerDefinition>? onSendSticker,
+  ValueChanged<MessageLocation>? onSendLocation,
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -230,11 +239,15 @@ Future<void> pumpChatRoom(
     onCreatePoll: noop,
     onOpenLink: noop1,
     onSendThread: noop,
-    onReply: noop1,
+    onReply: onReply ?? noop1,
     onCardReply: null,
     onReplyPrivately: noop1,
     blockedUserIds: const {},
-    interactionBlocked: false,
+    interactionBlocked: interactionBlocked,
+    allowStickers: allowStickers,
+    allowLocation: allowLocation,
+    onSendSticker: onSendSticker,
+    onSendLocation: onSendLocation,
     noticeBot: noticeBot,
     allowPolls: allowPolls,
     postingRestricted: postingRestricted,
@@ -287,7 +300,10 @@ Future<void> pumpChatRoom(
   }
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [activeServerDiscoveryProvider.overrideWithValue(null)],
+      overrides: [
+        activeServerDiscoveryProvider.overrideWithValue(null),
+        ...overrides,
+      ],
       child: app,
     ),
   );

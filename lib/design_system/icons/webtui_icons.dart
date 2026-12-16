@@ -147,6 +147,10 @@ abstract final class WebTuiIcons {
   static const IconData profile = PhosphorRegular.userCircle;
   static const IconData email = PhosphorRegular.envelopeSimple;
   static const IconData location = PhosphorRegular.mapPin;
+  static const IconData sticker = PhosphorRegular.sticker;
+
+  /// Trạng thái Bận.
+  static const IconData busy = PhosphorRegular.minusCircle;
   static const IconData startDate = PhosphorRegular.calendarBlank;
   static const IconData wave = PhosphorRegular.handWaving;
 

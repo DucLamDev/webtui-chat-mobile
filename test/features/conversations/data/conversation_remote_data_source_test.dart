@@ -90,6 +90,47 @@ void main() {
     },
   );
 
+  test('kênh: đọc cờ e2ee, thiếu thì coi như không mã hoá', () async {
+    final remote = ConversationRemoteDataSource(
+      _FakeApiTransport({
+        'data': {
+          'channels': [
+            {
+              'id': 'ma-hoa',
+              'workspace_id': 'workspace-1',
+              'name': 'Kín',
+              'updated_at': '2026-07-10T08:00:00Z',
+              'membership_status': 'active',
+              'e2ee': true,
+            },
+            {
+              'id': 'thuong',
+              'workspace_id': 'workspace-1',
+              'name': 'Thường',
+              'updated_at': '2026-07-10T08:00:00Z',
+              'membership_status': 'active',
+              'e2ee': false,
+            },
+            {
+              'id': 'may-chu-cu',
+              'workspace_id': 'workspace-1',
+              'name': 'Cũ',
+              'updated_at': '2026-07-10T08:00:00Z',
+              'membership_status': 'active',
+            },
+          ],
+        },
+      }),
+    );
+    final byId = {
+      for (final c in await remote.listChannels(workspaceId: 'workspace-1'))
+        c.id: c,
+    };
+    expect(byId['ma-hoa']!.e2ee, isTrue);
+    expect(byId['thuong']!.e2ee, isFalse);
+    expect(byId['may-chu-cu']!.e2ee, isFalse);
+  });
+
   test(
     'kênh gốc phiên riêng (Đơn hàng...): không có số chưa đọc, nhóm khác giữ số',
     () async {

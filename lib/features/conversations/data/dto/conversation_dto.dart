@@ -2,6 +2,7 @@ import '../../../../l10n/app_strings.dart';
 import '../../domain/entities/channel_file.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
+import '../../domain/entities/message_location.dart';
 
 final class ChannelDto {
   const ChannelDto({
@@ -21,6 +22,7 @@ final class ChannelDto {
     required this.privateSessionMode,
     this.isAutomation = false,
     this.noticeBot = false,
+    this.e2ee = false,
     this.slug,
     this.description,
   });
@@ -41,6 +43,7 @@ final class ChannelDto {
   final bool privateSessionMode;
   final bool isAutomation;
   final bool noticeBot;
+  final bool e2ee;
   final String? slug;
   final String? description;
 
@@ -62,6 +65,7 @@ final class ChannelDto {
       privateSessionMode: json['private_session_mode'] == true,
       isAutomation: json['is_automation'] == true,
       noticeBot: json['notice_bot'] == true,
+      e2ee: json['e2ee'] == true,
       slug: _nullableString(json['slug']),
       description: _nullableString(json['description']),
     );
@@ -88,6 +92,7 @@ final class ChannelDto {
       privateSessionMode: privateSessionMode,
       isAutomation: isAutomation,
       noticeBot: noticeBot,
+      e2ee: e2ee,
       slug: slug,
     );
   }
@@ -164,7 +169,7 @@ final class DirectConversationDto {
           ? tr('Hội thoại riêng', 'Direct conversation')
           : title,
       preview: message?.body.trim().isNotEmpty == true
-          ? message!.body
+          ? messagePreviewText(message!.body)
           : tr('Chưa có tin nhắn', 'No messages yet'),
       avatarLabel: title.isEmpty
           ? tr('Hội thoại riêng', 'Direct conversation')

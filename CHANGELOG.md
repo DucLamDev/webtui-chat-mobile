@@ -3,6 +3,24 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.92.0 · 16/12/2026
+### Vuốt để trả lời, nhãn dán, gửi vị trí và trạng thái "Bận"
+- Vuốt một tin sang trái để trả lời ngay tin đó (rung nhẹ khi kéo đủ xa). Không áp dụng khi đang chọn nhiều tin, tin đã
+  xoá, khung chat không gửi được hoặc nhóm chỉ cho trưởng nhóm, phó nhóm nhắn.
+- Nhãn dán: nút nhãn dán cạnh nút biểu cảm trong ô soạn tin, bộ "Mèo Cam" 16 hình, chạm là gửi. Tin nhãn dán hiện thành
+  hình lớn.
+- Gửi vị trí: mục "Vị trí" trong ô soạn tin hỏi quyền vị trí lúc bấm, lấy vị trí hiện tại và chỉ gửi khi bấm "Gửi vị
+  trí này". Thẻ vị trí có nút mở bản đồ. App không lấy vị trí khi chạy nền. Danh sách hội thoại, dòng "Đang trả lời",
+  thread và tin ghim ghi gọn "Vị trí" thay cho đường dẫn bản đồ dài.
+- Trạng thái Bận: Hồ sơ → Trạng thái, chọn Bận 30 phút / 1 giờ / hết hôm nay / tới khi tắt, kèm ghi chú (tối đa 80 ký
+  tự). Người khác thấy chấm đỏ và dòng "Bận · ghi chú · tới HH:mm" ở đầu chat, danh bạ, danh sách thành viên nhóm
+  (nhãn "Trưởng nhóm" / "Phó nhóm" vẫn ở cạnh tên); tới giờ thì tự hết. Bận của người lâu không mở tổ chức này không
+  còn tự mất sau nửa phút.
+- Các tính năng này chỉ hiện khi máy chủ hỗ trợ (máy chủ bản 1.88.0); chat mã hoá đầu cuối không có nhãn dán và vị
+  trí. Mất mạng hoặc chưa chắc đã gửi được thì app báo rõ, không tự gửi lại.
+- Quyền mới: vị trí khi đang dùng app (Android: vị trí gần đúng và chính xác; iPhone: "Khi dùng app"). Trước khi phát
+  hành cần cập nhật khai báo Data safety (Google Play) và nhãn quyền riêng tư (App Store).
+
 ## 1.91.0 · 16/12/2026
 ### Tự báo lỗi khi app sập và Thông báo công ty có nút "Đã đọc và xác nhận"
 - App tự ghi lỗi và lần sập (cả lỗi lúc mở app, lỗi khi đang nhận thông báo hay cuộc gọi lúc app chạy nền) rồi gửi cho

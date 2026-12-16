@@ -56,6 +56,20 @@ the production backend.
   an app-level privacy manifest, and a committed CocoaPods `Podfile`. The
   manifest is a source baseline; reconcile it with Xcode's aggregated privacy
   report and the final App Store Connect answers for every release.
+- Location is used only to share the current position when the user taps
+  "Send this location" (Android `ACCESS_COARSE/FINE_LOCATION` at use time; iOS
+  `NSLocationWhenInUseUsageDescription` only). `geolocator_apple` links the
+  "Always" permission API, which makes App Store Connect report ITMS-90683 unless
+  the Always purpose string exists; the Podfile `post_install` therefore sets
+  `BYPASS_PERMISSION_LOCATION_ALWAYS=1` for that pod (CocoaPods build; if the
+  project ever moves to Swift Package Manager, build with the environment
+  variable `BYPASS_PERMISSION_LOCATION_ALWAYS=1` instead). No Always string, no
+  background location, no location background mode. The iOS privacy manifest
+  lists precise and coarse location (linked, not tracking, App Functionality).
+  Before release, declare location in Play Console Data safety (Location:
+  approximate and precise, collected, shared only with the chat recipients,
+  optional, purpose App functionality) and in App Store Connect privacy
+  answers (Precise and Coarse Location, linked to user, not used for tracking).
 - The in-app privacy screen exposes a privacy-policy link when the release URL
   is configured and includes typed confirmation for permanent account deletion.
 - Registration loads the current legal-document versions from the backend,

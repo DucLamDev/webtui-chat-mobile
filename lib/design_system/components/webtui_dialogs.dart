@@ -433,10 +433,14 @@ class WebTuiDialogTextField extends StatelessWidget {
     this.enabled = true,
     this.autocorrect = true,
     this.enableSuggestions = true,
+    this.inputFormatters,
     super.key,
   });
 
   final TextEditingController controller;
+
+  /// Bộ lọc nhập riêng (vd cắt theo ký tự Unicode thay cho [maxLength]).
+  final List<TextInputFormatter>? inputFormatters;
   final String? label;
   final String? hint;
   final int? maxLength;
@@ -512,6 +516,7 @@ class WebTuiDialogTextField extends StatelessWidget {
               ? TextInputAction.newline
               : textInputAction,
           maxLength: maxLength,
+          inputFormatters: inputFormatters,
           maxLengthEnforcement: maxLengthEnforcement,
           onChanged: onChanged,
           onSubmitted: onSubmitted,

@@ -19,6 +19,7 @@ import '../../core/notifications/push_notification_service.dart';
 import '../../core/notifications/scoped_local_notification_service.dart';
 import '../../core/platform/biometric_auth_service.dart';
 import '../../core/platform/chat_share_intent_service.dart';
+import '../../core/platform/device_location_service.dart';
 import '../../core/platform/external_url_launcher.dart';
 import '../../core/platform/native_deep_link_service.dart';
 import '../../core/platform/native_instance_binding_service.dart';
@@ -188,6 +189,7 @@ import '../../features/notifications/domain/repositories/notification_repository
 import '../../features/profile/application/use_cases/profile_use_cases.dart';
 import '../../features/profile/data/datasources/avatar_remote_data_source.dart';
 import '../../features/profile/data/datasources/profile_remote_data_source.dart';
+import '../../features/profile/data/datasources/user_status_remote_data_source.dart';
 import '../../features/profile/data/repositories/avatar_upload_repository_impl.dart';
 import '../../features/profile/data/repositories/image_picker_avatar_repository.dart';
 import '../../features/profile/data/repositories/profile_repository_impl.dart';
@@ -424,6 +426,11 @@ final notificationPermissionStatusProvider = FutureProvider.autoDispose<String>(
   (ref) =>
       ref.watch(pushNotificationServiceProvider).notificationPermissionStatus(),
 );
+
+/// Vị trí hiện tại một lần cho tính năng gửi vị trí (không theo dõi nền).
+final deviceLocationServiceProvider = Provider<DeviceLocationService>((_) {
+  return const GeolocatorDeviceLocationService();
+});
 
 final externalUrlLauncherProvider = Provider<ExternalUrlLauncher>((_) {
   return const MethodChannelExternalUrlLauncher();
@@ -946,6 +953,12 @@ final profileRemoteDataSourceProvider = Provider<ProfileRemoteDataSource>((
         .readActiveWorkspaceId,
   );
 });
+
+final userStatusRemoteDataSourceProvider = Provider<UserStatusRemoteDataSource>(
+  (ref) {
+    return UserStatusRemoteDataSource(ref.watch(apiTransportProvider));
+  },
+);
 
 final avatarRemoteDataSourceProvider = Provider<AvatarRemoteDataSource>((ref) {
   return AvatarRemoteDataSource(ref.watch(apiTransportProvider));

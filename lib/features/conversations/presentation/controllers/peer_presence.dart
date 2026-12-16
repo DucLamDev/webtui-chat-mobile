@@ -7,19 +7,30 @@ import '../../../../core/network/api_response.dart';
 import '../../../../core/result/result.dart';
 import '../../../../design_system/components/webtui_avatar.dart';
 import '../../../../l10n/app_strings.dart';
+import '../../../profile/domain/entities/user_busy_state.dart';
 import '../../application/use_cases/load_conversation_home_use_case.dart';
 import '../../domain/entities/conversation_realtime_event.dart';
 import '../../domain/entities/conversation_summary.dart';
 
 /// Nhãn trạng thái hoạt động của người kia ở đầu phòng chat 1-1.
 final class PeerPresenceLabel {
-  const PeerPresenceLabel({required this.text, required this.online});
+  const PeerPresenceLabel({
+    required this.text,
+    required this.online,
+    this.busy = false,
+    this.busyDetail = '',
+  });
 
   /// Dòng phụ dưới tên.
   final String text;
 
   /// `true`: hiện chấm xanh.
   final bool online;
+
+  /// `true`: người kia đang Bận (chấm + huy hiệu đỏ, [busyDetail] = ghi chú
+  /// và "tới HH:mm"; [text] đã gồm cả huy hiệu để đọc / hiện dạng chữ).
+  final bool busy;
+  final String busyDetail;
 }
 
 /// Chọn nhãn từ dữ liệu hiện diện (cùng nguồn danh sách hội thoại):
@@ -28,6 +39,17 @@ final class PeerPresenceLabel {
 /// (ẩn dòng phụ và chấm).
 PeerPresenceLabel? peerPresenceLabel(PresenceSummary? presence, DateTime now) {
   if (presence == null) return null;
+  // Đang Bận (và chưa qua `busy_until`) thì dòng phụ là "Bận": chỉ hiển thị,
+  // không chặn nhắn tin / gọi.
+  if (presence.busyState.activeAt(now)) {
+    final detail = presence.busyState.detailText(now);
+    return PeerPresenceLabel(
+      text: presence.busyState.labelText(now),
+      online: presence.status == ConversationPresence.online,
+      busy: true,
+      busyDetail: detail,
+    );
+  }
   if (presence.status == ConversationPresence.online) {
     return PeerPresenceLabel(
       text: tr('Đang hoạt động', 'Active now'),
@@ -116,7 +138,12 @@ PresenceSummary? presenceFromRealtimeEvent(ConversationRealtimeEvent event) {
     'lastHeartbeatAt',
   ]);
   if (userId.isEmpty || status == null || beat == null) return null;
-  return PresenceSummary(userId: userId, status: status, lastHeartbeatAt: beat);
+  return PresenceSummary(
+    userId: userId,
+    status: status,
+    lastHeartbeatAt: beat,
+    busyState: UserBusyState.fromPresenceMap(payload),
+  );
 }
 
 /// Báo cho các nguồn hiện diện một sự kiện `PresenceChanged` của [workspaceId].
@@ -161,15 +188,26 @@ Map<String, PresenceSummary> presenceSummaryByUser(
       latest[item.userId] = item.lastHeartbeatAt;
     }
   }
+  // Bận theo người, không theo thiết bị: bản ghi nào báo bận thì người đó bận.
+  final busy = <String, UserBusyState>{};
+  for (final item in items) {
+    if (item.busyState.busy) busy[item.userId] = item.busyState;
+  }
   return {
     for (final entry in status.entries)
       entry.key: PresenceSummary(
         userId: entry.key,
         status: entry.value,
         lastHeartbeatAt: latest[entry.key]!,
+        busyState: busy[entry.key] ?? UserBusyState.idle,
       ),
   };
 }
+
+/// Mốc hoạt động "không biết" cho bản ghi chỉ giữ Bận (xem
+/// [workspacePresenceSourceProvider]); [peerPresenceLabel] bỏ qua mốc trước năm
+/// 2000 nên không hiện "Hoạt động … trước".
+final _unknownHeartbeat = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
 /// Nguồn hiện diện chung của một workspace (một lượt `GET /presence` cho cả
 /// chấm xanh danh sách lẫn thanh trên phòng chat 1-1). Cập nhật: ngay khi có
@@ -177,22 +215,44 @@ Map<String, PresenceSummary> presenceSummaryByUser(
 /// [workspacePresenceRefreshInterval] làm dự phòng (máy chủ cũ chưa có sự
 /// kiện). Lỗi mạng thì giữ kết quả lần trước. Bộ hẹn giờ bị huỷ khi không còn
 /// màn nào nghe.
+///
+/// `GET /presence` chỉ có người còn bản ghi hiện diện ở workspace này; người
+/// lâu không mở workspace (máy chủ đã dọn bản ghi) vẫn có `PresenceChanged`
+/// khi đổi Bận. Bận nhận qua sự kiện của những người đó được giữ qua các lượt
+/// tải định kỳ (bản ghi ngoại tuyến, không mốc hoạt động), để Bận không nhảy
+/// về số liệu cũ của danh bạ / danh sách thành viên. Tải lại bắt buộc (quay
+/// lại từ nền, nối lại WebSocket) thì bỏ vì có thể đã lỡ sự kiện.
 final workspacePresenceSourceProvider = StreamProvider.autoDispose
     .family<Map<String, PresenceSummary>, String>((ref, workspaceId) {
       final repository = ref.watch(conversationRepositoryProvider);
       final controller = StreamController<Map<String, PresenceSummary>>();
       var current = <String, PresenceSummary>{};
+      final busyFromEvents = <String, UserBusyState>{};
       Timer? timer;
       var disposed = false;
       var generation = 0;
 
-      Future<void> load() async {
+      Future<void> load({bool forced = false}) async {
         timer?.cancel();
         final mine = ++generation;
+        if (forced) busyFromEvents.clear();
         final result = await repository.listPresence(workspaceId: workspaceId);
         if (disposed || mine != generation) return;
         if (result case Success<List<PresenceSummary>>(value: final list)) {
-          current = presenceSummaryByUser(list);
+          final next = presenceSummaryByUser(list);
+          for (final MapEntry(key: userId, value: busy)
+              in busyFromEvents.entries) {
+            next.putIfAbsent(
+              userId,
+              () => PresenceSummary(
+                userId: userId,
+                status: ConversationPresence.offline,
+                lastHeartbeatAt: _unknownHeartbeat,
+                busyState: busy,
+              ),
+            );
+          }
+          current = next;
           controller.add(Map.unmodifiable(current));
         }
         timer = Timer(
@@ -205,11 +265,13 @@ final workspacePresenceSourceProvider = StreamProvider.autoDispose
         if (disposed || change == null || change.workspaceId != workspaceId) {
           return;
         }
-        current = {...current, change.summary.userId: change.summary};
+        final summary = change.summary;
+        busyFromEvents[summary.userId] = summary.busyState;
+        current = {...current, summary.userId: summary};
         controller.add(Map.unmodifiable(current));
       });
       ref.listen<int>(presenceRefreshTickProvider, (_, _) {
-        if (!disposed) unawaited(load());
+        if (!disposed) unawaited(load(forced: true));
       });
       ref.onDispose(() {
         disposed = true;
@@ -265,6 +327,33 @@ final workspacePresenceProvider = StreamProvider.autoDispose
         }),
       );
     });
+
+/// Trạng thái Bận của cả workspace theo người (cùng nguồn hiện diện). Người
+/// không có bản ghi thì không có khoá; nơi dùng so với giờ hiện tại bằng
+/// `activeAt(now)` nên Bận tự hết khi qua `busy_until`.
+final workspaceBusyProvider = StreamProvider.autoDispose
+    .family<Map<String, UserBusyState>, String>((ref, workspaceId) {
+      return _deriveFromSource<Map<String, UserBusyState>>(
+        ref,
+        workspaceId,
+        (all) => Map.unmodifiable({
+          for (final e in all.entries) e.key: e.value.busyState,
+        }),
+      );
+    });
+
+/// Bận hiệu lực của một người: bản ghi hiện diện (mới nhất, có cả sự kiện
+/// realtime) thắng, không có thì dùng trường Bận của danh sách thành viên.
+/// Trả `null` khi không bận (kể cả đã qua `busy_until`).
+UserBusyState? activeBusyFor({
+  required String userId,
+  required Map<String, UserBusyState> presenceBusy,
+  UserBusyState? memberBusy,
+  required DateTime now,
+}) {
+  final state = presenceBusy[userId] ?? memberBusy;
+  return state != null && state.activeAt(now) ? state : null;
+}
 
 /// Chu kỳ tải lại dự phòng. Giữ 30 giây: đã có `PresenceChanged` + tải ngay khi
 /// resume / nối lại WebSocket, và nguồn chung chỉ gọi một lượt cho mọi màn.

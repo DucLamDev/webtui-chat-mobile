@@ -9,6 +9,13 @@ Webtui Chat processes:
 - Account and profile data such as email, phone number, username, display name,
   avatar, and workspace membership.
 - Chat content such as messages, reactions, channels, files, attachments, and notification state.
+- Location only when you choose to share it: tapping "Location" in a chat asks
+  for location permission and reads your current position once; it is sent
+  (coordinates and accuracy, as a chat message to that conversation) only after
+  you tap "Send this location". The app does
+  not track your location in the background and does not read it at any other time.
+- Busy status (optional): the Busy flag, note, and end time you set are visible
+  to colleagues in the same workspace; Busy does not mute notifications.
 - Device and session data such as app-generated device ID, refresh session, FCM token, platform, app version, and release channel.
 - Workspace admin data such as bot, webhook, API token metadata, automation, audit log, and ticket metadata when the user has permission.
 - Crash reports (on by default, can be turned off): when the app crashes or hits

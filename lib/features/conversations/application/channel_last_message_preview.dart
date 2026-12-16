@@ -1,4 +1,5 @@
 import '../../../l10n/app_strings.dart';
+import '../domain/entities/message_location.dart';
 
 /// Dòng xem trước của NHÓM trong danh sách Tin nhắn, kiểu Zalo:
 /// "Tên: nội dung", tin của mình "Bạn: nội dung".
@@ -22,7 +23,8 @@ String? groupLastMessagePreview({
   // Tin bí mật: không lộ nội dung, cũng không ghép tên.
   if (secret) return tr('Tin nhắn bí mật', 'Secret message');
 
-  final text = body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  // Tin vị trí: "Vị trí" thay cho liên kết bản đồ dài máy chủ ghi vào body.
+  final text = messagePreviewText(body.replaceAll(RegExp(r'\s+'), ' ').trim());
   final isSystemLike = kind == 'system' || kind == 'event';
   final prefix = isSystemLike
       ? ''

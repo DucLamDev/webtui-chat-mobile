@@ -1,5 +1,8 @@
+import '../../../profile/domain/entities/user_busy_state.dart';
 import 'group_role.dart';
 import 'message_card.dart';
+import 'message_location.dart';
+import 'message_sticker.dart';
 import 'message_voice.dart';
 
 final class ChatMessage {
@@ -123,6 +126,23 @@ final class ChatMessage {
   /// `metadata.voice` của tin thoại (thời lượng, sóng âm).
   MessageVoiceMetadata? get voice =>
       MessageVoiceMetadata.fromMetadata(metadata);
+
+  /// `metadata.sticker` (nhãn dán); tin đã xoá / hỏng metadata → `null`.
+  MessageSticker? get sticker =>
+      isDeleted ? null : MessageSticker.fromMetadata(metadata);
+
+  /// `metadata.location` (vị trí); tin đã xoá / hỏng metadata → `null`.
+  MessageLocation? get location =>
+      isDeleted ? null : MessageLocation.fromMetadata(metadata);
+
+  /// Chữ một dòng (đang trả lời, thread, tin ghim, danh sách hội thoại): tin
+  /// vị trí thành "Vị trí" thay cho liên kết bản đồ dài; tin khác giữ `body`.
+  String get previewText =>
+      isDeleted ? body : messagePreviewText(body, metadata: metadata);
+
+  /// Tin nhãn dán / vị trí: máy chủ không cho sửa chữ (PATCH trả 400).
+  bool get hasStickerOrLocation =>
+      metadata['sticker'] is Map || metadata['location'] is Map;
 
   ChatMessage copyWith({
     String? body,
@@ -367,6 +387,7 @@ final class ChannelMember {
     this.gender,
     this.lastReadMessageId,
     this.lastReadAt,
+    this.busyState = UserBusyState.idle,
     this.role = GroupRole.member,
   });
 
@@ -377,6 +398,9 @@ final class ChannelMember {
   final String displayName;
   final String status;
   final DateTime joinedAt;
+
+  /// Trạng thái Bận (máy chủ cũ không trả → không bận).
+  final UserBusyState busyState;
   final String? avatarUrl;
   final String? gender;
   final String? lastReadMessageId;

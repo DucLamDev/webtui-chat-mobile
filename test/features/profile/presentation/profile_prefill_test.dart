@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
 import 'package:webtui_chat/features/profile/application/use_cases/profile_use_cases.dart';
@@ -31,7 +32,10 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [profileControllerProvider.overrideWith((ref) => c)],
+        overrides: [
+          activeServerDiscoveryProvider.overrideWithValue(null),
+          profileControllerProvider.overrideWith((ref) => c),
+        ],
         child: MaterialApp(
           theme: WebTuiTheme.light(),
           home: const ProfileScreen(),

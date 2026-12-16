@@ -29,6 +29,7 @@ import '../../../scheduled_items/presentation/screens/scheduled_items_screen.dar
 import '../../../work_hub/presentation/widgets/work_apps_grid.dart';
 import '../../../workspace/presentation/controllers/workspace_controller.dart';
 import '../../application/chat_message_extras.dart';
+import '../../application/sticker_location_policy.dart';
 import '../../application/use_cases/collaboration_task_use_cases.dart';
 import '../../application/use_cases/message_extras_use_cases.dart';
 import '../../domain/entities/call_busy_policy.dart';
@@ -37,6 +38,8 @@ import '../../domain/entities/channel_exit.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/conversation_summary.dart';
 import '../../domain/entities/link_preview.dart';
+import '../../domain/entities/message_location.dart';
+import '../../domain/entities/message_sticker.dart';
 import '../../domain/entities/message_voice.dart';
 import '../../domain/repositories/collaboration_task_repository.dart';
 import '../controllers/channel_membership_events.dart';
@@ -57,16 +60,21 @@ import '../widgets/chat_room_app_bar.dart';
 import '../widgets/collaboration_room_sheet.dart';
 import '../widgets/colleague_profile_sheet.dart';
 import '../widgets/group_management_widgets.dart';
+import '../widgets/location_share_sheet.dart';
 import '../widgets/message_action_overlay.dart';
 import '../widgets/message_cards/message_card_view.dart';
 import '../widgets/message_cards/streaming_message_bubble.dart';
 import '../widgets/message_extras_widgets.dart';
 import '../widgets/message_media_widgets.dart';
+import '../widgets/message_parts/location_message_card.dart';
 import '../widgets/message_parts/secret_message_widgets.dart';
+import '../widgets/message_parts/sticker_message_view.dart';
+import '../widgets/message_parts/swipe_to_reply.dart';
 import '../widgets/message_receipts_sheet.dart';
 import '../widgets/notice_bot_mute_action.dart';
 import '../widgets/notice_bot_read_only_bar.dart';
 import '../widgets/schedule_send_picker.dart';
+import '../widgets/sticker_picker_sheet.dart';
 import '../widgets/task_editor_sheet.dart';
 import '../widgets/voice_transcript_view.dart';
 import 'qr_scanner_screen.dart';
@@ -651,6 +659,17 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
     );
     final callsEnabled = serverCapabilities?.calls ?? false;
     final filesEnabled = serverCapabilities?.files ?? false;
+    // Nhãn dán / vị trí: thiếu cờ = ẩn; kênh mã hoá đầu cuối (`e2ee` của kênh)
+    // cũng ẩn. Chưa biết kênh (mở bằng liên kết): máy chủ vẫn trả 400 nếu lọt vào.
+    final encryptedChannel = widget.conversation?.e2ee ?? false;
+    final stickersEnabled = stickerLocationAvailable(
+      serverFlag: serverCapabilities?.stickers ?? false,
+      encryptedChannel: encryptedChannel,
+    );
+    final locationsEnabled = stickerLocationAvailable(
+      serverFlag: serverCapabilities?.locations ?? false,
+      encryptedChannel: encryptedChannel,
+    );
     final safetyTargetUserId = _safetyTargetUserId(state);
     final interactionBlocked =
         safetyTargetUserId != null &&
@@ -963,6 +982,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         onClearThread: controller.clearThread,
         onFocusMessage: controller.focusMessage,
         onCancelComposerContext: controller.cancelComposerContext,
+        allowStickers: stickersEnabled,
+        allowLocation: locationsEnabled,
+        onSendSticker: (sticker) => unawaited(controller.sendSticker(sticker)),
+        onSendLocation: (location) =>
+            unawaited(controller.sendLocation(location)),
         postingRestricted: postingRestricted,
         onRetryCall: callsEnabled
             ? interactionBlocked
@@ -1972,8 +1996,18 @@ class ChatRoomBody extends StatefulWidget {
     this.onLoadNewer,
     this.onJumpToLatest,
     this.onJumpToMention,
+    this.allowStickers = false,
+    this.allowLocation = false,
+    this.onSendSticker,
+    this.onSendLocation,
     super.key,
   });
+
+  /// Nút nhãn dán / mục "Vị trí" ở ô soạn (máy chủ có cờ, kênh không mã hoá).
+  final bool allowStickers;
+  final bool allowLocation;
+  final ValueChanged<StickerDefinition>? onSendSticker;
+  final ValueChanged<MessageLocation>? onSendLocation;
 
   /// Người nhắc tên được trong ô gợi ý `@` (thành viên phòng).
   final List<MentionCandidate> mentionCandidates;
@@ -2612,132 +2646,155 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
                                                   onSelect:
                                                       widget.onStartSelection,
                                                 ),
-                                          child: _withSelectionCheck(
-                                            messageId: message.id,
-                                            selectable: selectable,
-                                            selected: selected,
-                                            onToggle: () =>
-                                                _toggleSelection(message),
-                                            child: Semantics(
-                                              container: true,
-                                              excludeSemantics: true,
-                                              label: _messageSemanticLabel(
-                                                message,
-                                                _displayMessageBody(message),
-                                                _messageTimeLabel(message),
-                                              ),
-                                              child: _MessageRow(
-                                                message: message,
-                                                workspaceId: widget.workspaceId,
-                                                mentionNames: {
-                                                  for (final id
-                                                      in message.mentions)
-                                                    if (widget
-                                                            .senderDirectory[id] !=
-                                                        null)
-                                                      id: widget.senderDirectory
-                                                          .nameOf(id),
-                                                },
-                                                avatarLabel:
-                                                    widget.showSenderNames
-                                                    ? widget.senderDirectory
-                                                          .nameOf(
-                                                            message.senderId,
-                                                          )
-                                                    : widget.state.scope.title,
-                                                avatarUrl:
-                                                    widget.showSenderNames
-                                                    ? widget
-                                                          .senderDirectory[message
-                                                              .senderId]
-                                                          ?.avatarUrl
-                                                    : widget.directAvatarUrl,
-                                                avatarGender:
-                                                    widget.showSenderNames
-                                                    ? _groupSenderAvatarGender(
-                                                        message,
-                                                        widget.senderDirectory,
-                                                      )
-                                                    : widget.directAvatarGender,
-                                                avatarPublicImage:
-                                                    widget.noticeBot,
-                                                senderName: senderNameToShow(
+                                          child: SwipeToReply(
+                                            // Nhóm chỉ quản trị được nhắn: mục
+                                            // "Trả lời" đã ẩn, vuốt cũng tắt.
+                                            enabled:
+                                                !selectionMode &&
+                                                !message.isDeleted &&
+                                                !widget.interactionBlocked &&
+                                                !widget.postingRestricted &&
+                                                !widget.noticeBot,
+                                            onReply: () =>
+                                                widget.onReply(message),
+                                            child: _withSelectionCheck(
+                                              messageId: message.id,
+                                              selectable: selectable,
+                                              selected: selected,
+                                              onToggle: () =>
+                                                  _toggleSelection(message),
+                                              child: Semantics(
+                                                container: true,
+                                                excludeSemantics: true,
+                                                label: _messageSemanticLabel(
+                                                  message,
+                                                  _displayMessageBody(message),
+                                                  _messageTimeLabel(message),
+                                                ),
+                                                child: _MessageRow(
                                                   message: message,
-                                                  previous: previous,
-                                                  directory:
-                                                      widget.senderDirectory,
-                                                  isGroupChat:
-                                                      widget.showSenderNames,
-                                                ),
-                                                showAvatar:
-                                                    !message.isMine &&
-                                                    !sameSender,
-                                                onAvatarTap: _senderProfileTap(
-                                                  message,
-                                                ),
-                                                outgoing: message.isMine,
-                                                text: _displayMessageBody(
-                                                  message,
-                                                ),
-                                                timeLabel: _messageTimeLabel(
-                                                  message,
-                                                ),
-                                                reactions: _reactionLabels(
-                                                  message.reactions,
-                                                ),
-                                                onOpenLink: widget.onOpenLink,
-                                                onReact: (emoji) => widget
-                                                    .onReact(message, emoji),
-                                                onRetryCall: widget.onRetryCall,
-                                                onCardReply: widget.onCardReply,
-                                                hasAvatarColumn:
-                                                    widget.showSenderNames ||
-                                                    widget.directChat ||
-                                                    widget.noticeBot,
-                                                mediaTimeLabel:
-                                                    message.attachments.any(
-                                                      (attachment) =>
-                                                          attachment.isImage ||
-                                                          attachment.isVideo,
-                                                    )
-                                                    ? _timeLabel(
-                                                        message.createdAt,
+                                                  workspaceId:
+                                                      widget.workspaceId,
+                                                  mentionNames: {
+                                                    for (final id
+                                                        in message.mentions)
+                                                      if (widget
+                                                              .senderDirectory[id] !=
+                                                          null)
+                                                        id: widget
+                                                            .senderDirectory
+                                                            .nameOf(id),
+                                                  },
+                                                  avatarLabel:
+                                                      widget.showSenderNames
+                                                      ? widget.senderDirectory
+                                                            .nameOf(
+                                                              message.senderId,
+                                                            )
+                                                      : widget
+                                                            .state
+                                                            .scope
+                                                            .title,
+                                                  avatarUrl:
+                                                      widget.showSenderNames
+                                                      ? widget
+                                                            .senderDirectory[message
+                                                                .senderId]
+                                                            ?.avatarUrl
+                                                      : widget.directAvatarUrl,
+                                                  avatarGender:
+                                                      widget.showSenderNames
+                                                      ? _groupSenderAvatarGender(
+                                                          message,
+                                                          widget
+                                                              .senderDirectory,
+                                                        )
+                                                      : widget
+                                                            .directAvatarGender,
+                                                  avatarPublicImage:
+                                                      widget.noticeBot,
+                                                  senderName: senderNameToShow(
+                                                    message: message,
+                                                    previous: previous,
+                                                    directory:
+                                                        widget.senderDirectory,
+                                                    isGroupChat:
+                                                        widget.showSenderNames,
+                                                  ),
+                                                  showAvatar:
+                                                      !message.isMine &&
+                                                      !sameSender,
+                                                  onAvatarTap:
+                                                      _senderProfileTap(
+                                                        message,
+                                                      ),
+                                                  outgoing: message.isMine,
+                                                  text: _displayMessageBody(
+                                                    message,
+                                                  ),
+                                                  timeLabel: _messageTimeLabel(
+                                                    message,
+                                                  ),
+                                                  reactions: _reactionLabels(
+                                                    message.reactions,
+                                                  ),
+                                                  onOpenLink: widget.onOpenLink,
+                                                  onReact: (emoji) => widget
+                                                      .onReact(message, emoji),
+                                                  onRetryCall:
+                                                      widget.onRetryCall,
+                                                  onCardReply:
+                                                      widget.onCardReply,
+                                                  hasAvatarColumn:
+                                                      widget.showSenderNames ||
+                                                      widget.directChat ||
+                                                      widget.noticeBot,
+                                                  mediaTimeLabel:
+                                                      message.attachments.any(
+                                                        (attachment) =>
+                                                            attachment
+                                                                .isImage ||
+                                                            attachment.isVideo,
                                                       )
-                                                    : null,
-                                                statusLine: showStatusLine
-                                                    ? _MessageStatusLine(
-                                                        timeLabel: _timeLabel(
+                                                      ? _timeLabel(
                                                           message.createdAt,
-                                                        ),
-                                                        outgoing:
-                                                            message.isMine,
-                                                        // "Đã gửi" chỉ dưới tin cuối của
-                                                        // mình ở chat 1-1; tin khác chỉ có
-                                                        // giờ (trừ khi đang gửi / lỗi hoặc
-                                                        // người dùng chạm vào tin).
-                                                        statusLabel:
-                                                            message.isMine
-                                                            ? seen
-                                                                  ? tr(
-                                                                      'Đã xem',
-                                                                      'Seen',
-                                                                    )
-                                                                  : deliveryPending ||
-                                                                        lastOwn ||
-                                                                        _timeShownMessageId ==
-                                                                            message.id
-                                                                  ? _deliveryStatusLabel(
-                                                                      message,
-                                                                    )
-                                                                  : null
-                                                            : null,
-                                                        seen: seen,
-                                                        failed:
-                                                            message
-                                                                .deliveryStatus ==
-                                                            'failed',
-                                                      )
-                                                    : null,
+                                                        )
+                                                      : null,
+                                                  statusLine: showStatusLine
+                                                      ? _MessageStatusLine(
+                                                          timeLabel: _timeLabel(
+                                                            message.createdAt,
+                                                          ),
+                                                          outgoing:
+                                                              message.isMine,
+                                                          // "Đã gửi" chỉ dưới tin cuối của
+                                                          // mình ở chat 1-1; tin khác chỉ có
+                                                          // giờ (trừ khi đang gửi / lỗi hoặc
+                                                          // người dùng chạm vào tin).
+                                                          statusLabel:
+                                                              message.isMine
+                                                              ? seen
+                                                                    ? tr(
+                                                                        'Đã xem',
+                                                                        'Seen',
+                                                                      )
+                                                                    : deliveryPending ||
+                                                                          lastOwn ||
+                                                                          _timeShownMessageId ==
+                                                                              message.id
+                                                                    ? _deliveryStatusLabel(
+                                                                        message,
+                                                                      )
+                                                                    : null
+                                                              : null,
+                                                          seen: seen,
+                                                          failed:
+                                                              message
+                                                                  .deliveryStatus ==
+                                                              'failed',
+                                                        )
+                                                      : null,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -2866,6 +2923,10 @@ class _ChatRoomBodyState extends State<ChatRoomBody> {
           onCreatePoll: widget.onCreatePoll,
           allowPolls: widget.allowPolls,
           onCancelContext: widget.onCancelComposerContext,
+          allowStickers: widget.allowStickers && widget.onSendSticker != null,
+          allowLocation: widget.allowLocation && widget.onSendLocation != null,
+          onSendSticker: widget.onSendSticker,
+          onSendLocation: widget.onSendLocation,
         ),
       ],
     );
@@ -3415,7 +3476,7 @@ class _ThreadPanel extends StatelessWidget {
                 child: Text(
                   message.isDeleted
                       ? tr('Tin nhắn đã được thu hồi', 'Message unsent')
-                      : message.body,
+                      : message.previewText,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: WebTuiTypography.bodySmall.copyWith(
@@ -3530,9 +3591,19 @@ class _Composer extends StatefulWidget {
     required this.onCreatePoll,
     required this.onCancelContext,
     this.allowPolls = true,
+    this.allowStickers = false,
+    this.allowLocation = false,
+    this.onSendSticker,
+    this.onSendLocation,
     this.replyToMessage,
     this.editingMessage,
   });
+
+  /// Nút nhãn dán cạnh nút emoji / mục "Vị trí" trong menu đính kèm.
+  final bool allowStickers;
+  final bool allowLocation;
+  final ValueChanged<StickerDefinition>? onSendSticker;
+  final ValueChanged<MessageLocation>? onSendLocation;
 
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -3625,7 +3696,8 @@ class _ComposerState extends State<_Composer> {
                       ? tr('Đang sửa tin nhắn', 'Editing message')
                       : tr('Đang trả lời', 'Replying'),
                   preview:
-                      (widget.editingMessage ?? widget.replyToMessage)?.body ??
+                      (widget.editingMessage ?? widget.replyToMessage)
+                          ?.previewText ??
                       '',
                   onCancel: widget.onCancelContext,
                 ),
@@ -3676,6 +3748,14 @@ class _ComposerState extends State<_Composer> {
                         ? WebTuiColors.primary
                         : WebTuiColors.textSecondary,
                   ),
+                  if (widget.allowStickers)
+                    _ComposerIconButton(
+                      key: const Key('chat_composer_sticker'),
+                      tooltip: tr('Nhãn dán', 'Stickers'),
+                      onPressed: widget.sending ? null : _openStickerPicker,
+                      icon: WebTuiIcons.sticker,
+                      color: WebTuiColors.textSecondary,
+                    ),
                   Expanded(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(
@@ -3895,6 +3975,17 @@ class _ComposerState extends State<_Composer> {
                     ),
                   ),
                 ),
+                if (widget.allowLocation)
+                  WebTuiSheetActionTile(
+                    key: const Key('chat_composer_location'),
+                    icon: WebTuiIcons.location,
+                    title: tr('Vị trí', 'Location'),
+                    subtitle: tr(
+                      'Gửi vị trí hiện tại của bạn (chỉ khi bạn bấm gửi)',
+                      'Send your current location (only when you tap send)',
+                    ),
+                    onTap: () => close(_openLocationShare),
+                  ),
                 WebTuiSheetActionTile(
                   icon: WebTuiIcons.bellOff,
                   title: _silent
@@ -3933,6 +4024,20 @@ class _ComposerState extends State<_Composer> {
         );
       },
     );
+  }
+
+  Future<void> _openStickerPicker() async {
+    setState(() => _showEmojiTray = false);
+    widget.focusNode.unfocus();
+    final sticker = await showStickerPickerSheet(context);
+    if (sticker != null) widget.onSendSticker?.call(sticker);
+  }
+
+  Future<void> _openLocationShare() async {
+    setState(() => _showEmojiTray = false);
+    widget.focusNode.unfocus();
+    final location = await showLocationShareSheet(context);
+    if (location != null) widget.onSendLocation?.call(location);
   }
 
   void _toggleEmojiTray() {
@@ -4524,7 +4629,7 @@ Future<void> _showMessageActions(
     onHide: onHide,
     onSelect: onSelect,
   );
-  final body = _displayMessageBody(message).trim();
+  final body = messagePreviewText(_displayMessageBody(message)).trim();
   return showMessageActionOverlay(
     context,
     anchor: anchor,
@@ -4618,14 +4723,16 @@ class _MessageQuickActions {
           color: workAppBlue,
           onSelected: () => unawaited(_showForwardDialog()),
         ),
-      MessageActionItem(
-        id: 'copy',
-        label: tr('Sao chép', 'Copy'),
-        icon: WebTuiIcons.copy,
-        color: workAppBlue,
-        onSelected: () =>
-            unawaited(_copyMessageToClipboard(hostContext, message)),
-      ),
+      // Nhãn dán không có chữ để sao chép.
+      if (message.sticker?.definition == null)
+        MessageActionItem(
+          id: 'copy',
+          label: tr('Sao chép', 'Copy'),
+          icon: WebTuiIcons.copy,
+          color: workAppBlue,
+          onSelected: () =>
+              unawaited(_copyMessageToClipboard(hostContext, message)),
+        ),
       if (!sharedContentBlocked && media.isNotEmpty)
         MessageActionItem(
           id: 'save-media',
@@ -4715,14 +4822,16 @@ class _MessageQuickActions {
         ),
       if (onSelect != null && isSelectableMessage(message))
         _selectAction(message, onSelect!),
+      // Tin nhãn dán / vị trí: máy chủ không cho sửa chữ.
       if (message.isMine && !sharedContentBlocked && !postingRestricted)
-        MessageActionItem(
-          id: 'edit',
-          label: tr('Sửa', 'Edit'),
-          icon: WebTuiIcons.edit,
-          color: workAppBlue,
-          onSelected: () => onEdit(message),
-        ),
+        if (!message.hasStickerOrLocation)
+          MessageActionItem(
+            id: 'edit',
+            label: tr('Sửa', 'Edit'),
+            icon: WebTuiIcons.edit,
+            color: workAppBlue,
+            onSelected: () => onEdit(message),
+          ),
       if (onHide != null) _hideAction(message, onHide!),
       if (message.isMine)
         MessageActionItem(
@@ -5308,7 +5417,36 @@ class _MessageRow extends StatelessWidget {
         ],
       );
     }
-    final bubble = showBody
+    // Nhãn dán / vị trí: ảnh hoặc thẻ riêng, không bong bóng chữ. Gói / mã lạ
+    // hoặc metadata hỏng thì rơi về bong bóng chữ `body` như tin thường.
+    final sticker = message.sticker?.definition;
+    final location = sticker == null ? message.location : null;
+    final richBody = sticker != null
+        ? StickerMessageView(sticker: sticker)
+        : location != null
+        ? LocationMessageCard(location: location, outgoing: outgoing)
+        : null;
+    final bubble = richBody != null
+        ? Column(
+            crossAxisAlignment: outgoing
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              richBody,
+              if (reactions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: WebTuiSpacing.xs),
+                  child: Text(
+                    reactions.join('  '),
+                    style: WebTuiTypography.labelSmall.copyWith(
+                      color: WebTuiColors.textSecondary,
+                    ),
+                  ),
+                ),
+            ],
+          )
+        : showBody
         ? WebTuiMessageBubble(
             text: text,
             textSpan: message.isDeleted

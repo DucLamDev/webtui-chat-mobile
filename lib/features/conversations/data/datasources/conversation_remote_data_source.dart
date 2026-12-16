@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../../core/network/api_response.dart';
 import '../../../../core/network/api_transport.dart';
 import '../../../../l10n/app_strings.dart';
+import '../../../profile/domain/entities/user_busy_state.dart';
 import '../../application/channel_last_message_preview.dart';
 import '../../domain/entities/channel_exit.dart';
 import '../../domain/entities/channel_file.dart';
@@ -12,6 +13,7 @@ import '../../domain/entities/conversation_state.dart';
 import '../../domain/entities/conversation_summary.dart';
 import '../../domain/entities/group_role.dart';
 import '../../domain/entities/inbox_channel_rules.dart';
+import '../../domain/entities/message_location.dart';
 import 'message_attachment_remote_data_source.dart';
 
 final class ConversationRemoteDataSource {
@@ -1422,7 +1424,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     preview:
         groupPreview ??
         (lastMessageBody.isNotEmpty
-            ? lastMessageBody
+            ? messagePreviewText(lastMessageBody)
             : stringField(map, const ['description', 'preview'])),
     avatarLabel: _avatarLabel(stringField(map, const ['name', 'title'])),
     avatarUrl: nullableStringField(map, const ['avatar_url', 'avatarUrl']),
@@ -1453,6 +1455,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     privateSessionMode: privateSessionMode,
     isAutomation: boolField(map, const ['is_automation', 'isAutomation']),
     noticeBot: noticeBot,
+    e2ee: boolField(map, const ['e2ee']),
     slug: nullableStringField(map, const ['slug']),
     lastMessageAt: lastMessageAt,
     myRole: groupRoleFromApi(field(map, const ['my_role', 'myRole'])),
@@ -1510,7 +1513,7 @@ ConversationSummary _directConversationFromMap(JsonMap map) {
       'username',
       'email',
     ], fallback: tr('Tin nhắn riêng', 'Direct message')),
-    preview: stringField(lastMessage, const ['body']),
+    preview: messagePreviewText(stringField(lastMessage, const ['body'])),
     avatarLabel: _avatarLabel(
       stringField(displaySource, const [
         'display_name',
@@ -1560,6 +1563,7 @@ PresenceSummary _presenceFromMap(JsonMap map) {
       'last_heartbeat_at',
       'lastHeartbeatAt',
     ]),
+    busyState: UserBusyState.fromPresenceMap(map),
   );
 }
 
@@ -1588,6 +1592,7 @@ ContactSummary _contactFromMap(JsonMap map) {
     contactRequestId: nullableStringField(map, const ['id']),
     contactStatus: contactStatus.isEmpty ? null : contactStatus,
     contactDirection: nullableStringField(map, const ['direction']),
+    busyState: UserBusyState.fromPresenceMap(source),
   );
 }
 
@@ -1608,6 +1613,7 @@ ContactSummary _workspaceMemberFromMap(JsonMap map) {
     avatarUrl: nullableStringField(source, const ['avatar_url', 'avatarUrl']),
     gender: nullableStringField(source, const ['gender']),
     title: nullableStringField(source, const ['title', 'role']),
+    busyState: UserBusyState.fromPresenceMap(source),
   );
 }
 
@@ -1640,6 +1646,7 @@ ChannelMember _channelMemberFromMap(JsonMap map, {required String channelId}) {
       'last_read_at',
       'lastReadAt',
     ]),
+    busyState: UserBusyState.fromPresenceMap(source),
     role: groupRoleFromApi(
       field(source, const ['role', 'group_role']),
       fallback: GroupRole.member,

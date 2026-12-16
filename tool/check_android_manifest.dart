@@ -2,8 +2,9 @@ import 'dart:io';
 
 const _forbiddenPermissions = <String>{
   'android.permission.ACCESS_BACKGROUND_LOCATION',
-  'android.permission.ACCESS_COARSE_LOCATION',
-  'android.permission.ACCESS_FINE_LOCATION',
+  // Vị trí lúc dùng (COARSE + FINE) được phép để gửi vị trí; nền / dịch vụ nền
+  // vị trí thì không.
+  'android.permission.FOREGROUND_SERVICE_LOCATION',
   'android.permission.ACCESS_NOTIFICATION_POLICY',
   'android.permission.MANAGE_EXTERNAL_STORAGE',
   // Screen sharing is intentionally disabled for the first Play release.
@@ -35,6 +36,9 @@ const _forbiddenPermissions = <String>{
 const _legacyStoragePermissionMaxSdk = <String, int>{
   'android.permission.WRITE_EXTERNAL_STORAGE': 29,
 };
+
+/// Kiểu dịch vụ nền không được xuất hiện trong manifest đã gộp.
+const _forbiddenForegroundTypes = <String>{'location'};
 
 const _foregroundPermissionByType = <String, String>{
   'camera': 'android.permission.FOREGROUND_SERVICE_CAMERA',
@@ -151,6 +155,9 @@ AndroidManifestPolicyReport checkAndroidManifestPolicy(String xml) {
     foregroundTypes.addAll(match.group(1)!.split('|'));
   }
   for (final type in foregroundTypes) {
+    if (_forbiddenForegroundTypes.contains(type)) {
+      failures.add('forbidden foreground service type present: $type');
+    }
     final permission = _foregroundPermissionByType[type];
     if (permission != null && !permissions.contains(permission)) {
       failures.add('$type foreground service is missing $permission');

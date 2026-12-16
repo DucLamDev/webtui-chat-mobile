@@ -59,6 +59,8 @@
 	<string>WebTUI Chat lưu ảnh và video bạn chọn từ cuộc trò chuyện vào thư viện ảnh của máy.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>WebTUI Chat dùng Face ID để mở khóa ứng dụng khi bạn bật khóa ứng dụng, và để mở và xác nhận trong VPSTTT IDE.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>WebTUI Chat hỏi quyền vị trí khi bạn bấm Vị trí trong cuộc trò chuyện, và chỉ gửi vị trí hiện tại của bạn khi bạn bấm Gửi vị trí này. Ứng dụng không theo dõi vị trí khi bạn không dùng tính năng này.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>WebTUI Chat kết nối đến máy chủ tự lưu trữ trong mạng nội bộ do bạn hoặc tổ chức của bạn chọn.</string>
 	<key>UIBackgroundModes</key>
