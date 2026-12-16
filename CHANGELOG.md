@@ -10,6 +10,9 @@ danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số k�
   và gửi. Mỗi lần nhận tối đa 20 mục; có mục không đọc được thì báo rõ trước khi chuyển sang app. Ảnh HEIC của iPhone
   được đổi sang JPEG (cạnh dài tối đa 4096 điểm ảnh) để máy nào cũng xem được. iPhone không cho tự mở app thì nội dung
   được giữ sẵn trong 24 giờ: mở WebTUI Chat là chọn nơi gửi được ngay.
+- Đang ở màn đăng nhập mà chia sẻ vào app: đăng nhập xong là hiện bảng chọn nơi gửi
+  iPhone: kể cả khi app bị tắt giữa chừng (trong 24 giờ). Android: khi app chưa bị tắt; trước đây nội dung mất mà không
+  báo gì. Android mở một liên kết của app thì liên kết đó không còn bị coi là nội dung cần chia sẻ.
 - Mục này chỉ có trong bản phát hành sau khi làm xong phần chuẩn bị bên Apple
   Các bước ở `docs/ios-testflight-release.md` mục 1.5. Chưa làm thì bản TestFlight / App Store vẫn dựng và chạy như cũ.
 - Yêu cầu gộp đụng mã iPhone được dựng thử trên máy macOS

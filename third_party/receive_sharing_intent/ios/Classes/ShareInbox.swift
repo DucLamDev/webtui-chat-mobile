@@ -97,29 +97,40 @@ struct ShareInbox {
   // MARK: - App đọc
 
   struct Received {
+    /// Tên thư mục của lần chia sẻ, dùng để xác nhận đã nhận (`remove(shareIds:)`).
+    var shareId: String
     var kind: Item.Kind
-    /// Chữ, liên kết, hoặc đường dẫn tuyệt đối của tệp đã chuyển vào thư mục của app.
+    /// Chữ, liên kết, hoặc đường dẫn tuyệt đối của bản sao trong thư mục của app.
     var value: String
     var mimeType: String?
   }
 
-  /// Lấy mọi lần chia sẻ đang chờ (cũ trước), chuyển tệp sang `destination` rồi xoá khỏi App Group: mỗi lần chia sẻ chỉ
-  /// được nhận đúng một lần và không để lại bản sao.
-  func takeAll(into destination: URL) -> [Received] {
+  /// Đọc mọi lần chia sẻ đang chờ (cũ trước), chép tệp sang `destination`. Bản trong App Group còn nguyên cho tới khi app
+  /// gọi `remove(shareIds:)`: app bị tắt trước lúc đó thì lần mở sau vẫn đọc lại được. `excluding` là các lần chia sẻ đã
+  /// đọc trong lần chạy này. Lần chia sẻ hỏng (không có mục nào dùng được) thì xoá luôn.
+  func readPending(into destination: URL, excluding known: Set<String> = []) -> [Received] {
     let manager = FileManager.default
     var received: [Received] = []
     for batch in pendingBatches() {
-      defer { try? manager.removeItem(at: batch) }
-      guard
-        let data = try? Data(contentsOf: batch.appendingPathComponent(Self.manifestName)),
-        let manifest = try? JSONDecoder().decode(Manifest.self, from: data)
-      else { continue }
+      let shareId = batch.lastPathComponent
+      if known.contains(shareId) { continue }
+      // Không đọc được lúc này thì để nguyên cho lần sau; chỉ xoá khi nội dung hỏng thật.
+      guard let data = try? Data(contentsOf: batch.appendingPathComponent(Self.manifestName)) else {
+        continue
+      }
+      guard let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else {
+        try? manager.removeItem(at: batch)
+        continue
+      }
       let target = destination.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      var items: [Received] = []
+      var copyFailed = false
       for (index, item) in manifest.items.prefix(Self.maxItems).enumerated() {
         switch item.kind {
         case .text, .url:
           if let text = item.text, !text.isEmpty {
-            received.append(Received(kind: item.kind, value: text, mimeType: "text/plain"))
+            items.append(
+              Received(shareId: shareId, kind: item.kind, value: text, mimeType: "text/plain"))
           }
         case .image, .video, .file:
           guard
@@ -127,19 +138,37 @@ struct ShareInbox {
             let source = Self.regularFile(relativePath, in: batch)
           else { continue }
           let folder = target.appendingPathComponent(String(index), isDirectory: true)
-          let moved = folder.appendingPathComponent(
+          let copy = folder.appendingPathComponent(
             Self.safeFileName(source.lastPathComponent), isDirectory: false)
           do {
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            try manager.moveItem(at: source, to: moved)
-            received.append(Received(kind: item.kind, value: moved.path, mimeType: item.mimeType))
+            try manager.copyItem(at: source, to: copy)
+            items.append(
+              Received(
+                shareId: shareId, kind: item.kind, value: copy.path, mimeType: item.mimeType))
           } catch {
-            continue
+            copyFailed = true
           }
         }
       }
+      if copyFailed {
+        // Không chép đủ (máy hết chỗ trống): không giao thiếu, để nguyên cho lần sau trong hạn `unclaimedRetention`.
+        try? manager.removeItem(at: target)
+      } else if items.isEmpty {
+        try? manager.removeItem(at: batch)
+      } else {
+        received.append(contentsOf: items)
+      }
     }
     return received
+  }
+
+  /// App đã nhận hẳn các lần chia sẻ này: xoá bản trong App Group. Chỉ xoá thư mục con có thật của hộp nên tên lạ không
+  /// trỏ ra ngoài được.
+  func remove(shareIds: Set<String>) {
+    for batch in Self.subfolders(of: root) where shareIds.contains(batch.lastPathComponent) {
+      try? FileManager.default.removeItem(at: batch)
+    }
   }
 
   /// Xoá thư mục con cũ hơn `age`: lần chia sẻ bị bỏ dở, không được nhận, hoặc tệp app đã dùng xong từ lâu.

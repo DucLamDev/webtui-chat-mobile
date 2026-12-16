@@ -2,11 +2,11 @@
 
 This directory vendors `receive_sharing_intent` 1.8.1 from pub.dev
 (https://pub.dev/packages/receive_sharing_intent, upstream
-https://github.com/KasemJaffer/receive_sharing_intent). The Dart API and the
-method / event channel names are unchanged; the native file handling differs on
-both platforms (the Dart sources only got two lint-only edits so the app's
-`flutter analyze` stays clean). The `example/` and `test/` folders of the upstream package are
-not vendored.
+https://github.com/KasemJaffer/receive_sharing_intent). The method / event
+channel names are unchanged; the native file handling differs on both platforms.
+Dart changes: two lint-only edits so the app's `flutter analyze` stays clean,
+`SharedMediaFile.shareId`, and `reset(shareIds: ...)` to confirm shares.
+The `example/` and `test/` folders of the upstream package are not vendored.
 
 ## Android (`android/src/main/kotlin/com/kasem/receive_sharing_intent/`)
 
@@ -22,6 +22,11 @@ not vendored.
   directly inside the share directory before anything is written.
 - `toJsonObject` drops a stream URI that could not be copied (keeps the shared
   text, if any). Video thumbnails are written next to the copied file.
+- Only `SEND` / `SEND_MULTIPLE` count as shared content. `VIEW` links (app links,
+  the sign-in callback) belong to the app's deep link handling; upstream emitted
+  them as shared URLs.
+- Shares that arrive before Dart listens are all queued for `getInitialMedia`;
+  upstream kept only the launch intent and lost the ones from `onNewIntent`.
 
 ## iOS (`ios/Classes/`)
 
@@ -31,11 +36,13 @@ not vendored.
   Xcode project by `tool/enable_ios_share_extension.dart`.
 - `ShareInbox.swift` is the hand-over format, compiled into BOTH the plugin and
   the extension: one folder per share in the App Group, `manifest.json` written
-  last, deleted as soon as the app takes it.
-- `SwiftReceiveSharingIntentPlugin` moves the files to
+  last, deleted only when the app confirms it with `reset(shareIds: ...)`.
+- `SwiftReceiveSharingIntentPlugin` copies the files to
   `Library/Caches/receive_sharing_intent/<random>/<index>/<name>` when the app
   opens through `ShareMedia-<bundle id>:share` or becomes active, then emits
-  them on the upstream channels. The URL itself carries no data.
+  them on the upstream channels, once per app run. Until Dart listens it reads
+  nothing, so a share survives the app being killed on the sign-in screen. The
+  URL itself carries no data.
 - Unclaimed shares are deleted after 24 hours, received files after 7 days.
 
 The app side (`lib/core/platform/shared_file_path_guard.dart`) only accepts

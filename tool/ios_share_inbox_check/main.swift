@@ -46,9 +46,9 @@ guard let inbox = ShareInbox(container: container) else {
   print("FAIL: inbox was not created")
   exit(1)
 }
-check(inbox.takeAll(into: destination).isEmpty, "nothing to take before the first share")
+check(inbox.readPending(into: destination).isEmpty, "nothing to take before the first share")
 
-// Một lần chia sẻ: giữ đúng thứ tự, hai tệp trùng tên không đè nhau, lấy đúng một lần.
+// Một lần chia sẻ: giữ đúng thứ tự, hai tệp trùng tên không đè nhau, chỉ xoá khi app xác nhận đã nhận.
 do {
   let batch = try inbox.makeBatch()
   batch.add(text: "  xin chào \n", kind: .text)
@@ -58,7 +58,7 @@ do {
   batch.add(text: "https://example.com/a", kind: .url)
   try batch.commit()
 
-  let received = inbox.takeAll(into: destination)
+  let received = inbox.readPending(into: destination)
   check(received.map(\.kind) == [.text, .file, .file, .url], "items keep their order")
   check(received.first?.value == "xin chào", "text is trimmed")
   check(received.last?.value == "https://example.com/a", "link is kept")
@@ -66,16 +66,29 @@ do {
   check(files.map { text(at: $0.value) } == ["một", "hai"], "files with the same name stay separate")
   check(
     files.allSatisfy { $0.value.hasPrefix(destination.path + "/") && $0.value.hasSuffix("/báo cáo.txt") },
-    "files move into the app folder under their own name")
-  check(folders(in: inbox.root).isEmpty, "nothing stays in the App Group")
-  check(inbox.takeAll(into: destination).isEmpty, "a share is taken only once")
+    "files are copied into the app folder under their own name")
+  let shareId = batch.directory.lastPathComponent
+  check(received.allSatisfy { $0.shareId == shareId }, "items carry the id of their share")
+  check(
+    inbox.readPending(into: destination, excluding: [shareId]).isEmpty,
+    "a delivered share is not read again in the same run")
+  // App bị tắt trước khi xác nhận: lần chạy sau (chưa biết lần chia sẻ này) đọc lại được đủ.
+  let again = inbox.readPending(into: destination)
+  check(
+    again.filter { $0.kind == .file }.map { text(at: $0.value) } == ["một", "hai"],
+    "an unconfirmed share survives until the next run")
+  inbox.remove(shareIds: ["..", "", "khac"])
+  check(folders(in: inbox.root) == [shareId], "unknown ids remove nothing")
+  inbox.remove(shareIds: [shareId])
+  check(folders(in: inbox.root).isEmpty, "a confirmed share leaves the App Group")
+  check(files.map { text(at: $0.value) } == ["một", "hai"], "received files stay after confirming")
 }
 
 // Chưa ghi manifest (phần mở rộng đang chép hoặc bị tắt giữa chừng): app không đụng vào.
 do {
   let batch = try inbox.makeBatch()
   try addFile("dang-chep.txt", "dở", to: batch)
-  check(inbox.takeAll(into: destination).isEmpty, "an unfinished share is ignored")
+  check(inbox.readPending(into: destination).isEmpty, "an unfinished share is ignored")
   check(manager.fileExists(atPath: batch.directory.path), "an unfinished share is not deleted")
 
   ShareInbox.removeFolders(in: inbox.root, olderThan: ShareInbox.unclaimedRetention)
@@ -96,7 +109,9 @@ do {
       [.modificationDate: Date(timeIntervalSinceNow: Double(index - 10) * 60)],
       ofItemAtPath: batch.directory.path)
   }
-  check(inbox.takeAll(into: destination).map(\.value) == ["cu", "moi"], "older shares come first")
+  let received = inbox.readPending(into: destination)
+  check(received.map(\.value) == ["cu", "moi"], "older shares come first")
+  inbox.remove(shareIds: Set(received.map(\.shareId)))
 }
 
 // Danh sách trỏ ra ngoài thư mục của lần chia sẻ: từ chối, không chuyển tệp khác của máy.
@@ -113,7 +128,7 @@ do {
   try writeManifest(
     paths.map { ShareInbox.Item(kind: .file, text: nil, file: $0, mimeType: nil) }, in: folder)
 
-  check(inbox.takeAll(into: destination).isEmpty, "paths outside the share are refused")
+  check(inbox.readPending(into: destination).isEmpty, "paths outside the share are refused")
   check(text(at: secret.path) == "bí mật", "a file outside the share is left alone")
   check(folders(in: inbox.root).isEmpty, "a bad share is deleted")
 }
@@ -124,14 +139,16 @@ do {
   try manager.createDirectory(at: broken, withIntermediateDirectories: true)
   try "{".write(
     to: broken.appendingPathComponent(ShareInbox.manifestName), atomically: true, encoding: .utf8)
-  check(inbox.takeAll(into: destination).isEmpty, "a broken share gives nothing")
+  check(inbox.readPending(into: destination).isEmpty, "a broken share gives nothing")
   check(folders(in: inbox.root).isEmpty, "a broken share is deleted")
 
   let many = (0..<30).map {
     ShareInbox.Item(kind: .text, text: "\($0)", file: nil, mimeType: nil)
   }
   try writeManifest(many, in: inbox.root.appendingPathComponent(UUID().uuidString))
-  check(inbox.takeAll(into: destination).count == ShareInbox.maxItems, "items are capped")
+  let capped = inbox.readPending(into: destination)
+  check(capped.count == ShareInbox.maxItems, "items are capped")
+  inbox.remove(shareIds: Set(capped.map(\.shareId)))
 }
 
 // Huỷ giữa chừng thì xoá phần đã chép.

@@ -121,6 +121,11 @@ Add the following filters to your [android/app/src/main/AndroidManifest.xml](./e
 
 ## iOS
 
+> **WebTUI:** the iOS steps below are the upstream guide and no longer apply to
+> this copy. `RSIShareViewController` has been removed; the share extension is
+> the app's own target in `ios/ShareExtension/`. See
+> [WEBTUI_PATCH.md](./WEBTUI_PATCH.md).
+
 #### 1. Create Share Extension
 
 - Using Xcode, go to File/New/Target and Choose "Share Extension".

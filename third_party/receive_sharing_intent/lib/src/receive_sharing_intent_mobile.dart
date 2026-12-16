@@ -49,7 +49,7 @@ class ReceiveSharingIntentMobile extends ReceiveSharingIntent {
   }
 
   @override
-  Future<dynamic> reset() {
-    return mChannel.invokeMethod('reset');
+  Future<dynamic> reset({List<String> shareIds = const []}) {
+    return mChannel.invokeMethod('reset', {'shareIds': shareIds});
   }
 }
