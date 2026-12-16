@@ -238,6 +238,9 @@ final class SelfHostedServerDiscovery {
         stickers: capabilities['stickers'] == true,
         locations: capabilities['locations'] == true,
         userStatus: capabilities['user_status'] == true,
+        // Báo lỗi app tự động và thông báo công ty; thiếu cờ = tắt / ẩn.
+        clientErrors: capabilities['client_errors'] == true,
+        announcements: capabilities['announcements'] == true,
         // Quản lý nhóm (vai trò, chế độ nhắn) và danh sách cuộc gọi; thiếu = tắt.
         groupManagement: capabilities['group_management'] == true,
         callHistory: capabilities['call_history'] == true,
@@ -494,6 +497,8 @@ final class SelfHostedCapabilities {
     this.stickers = false,
     this.locations = false,
     this.userStatus = false,
+    this.clientErrors = false,
+    this.announcements = false,
     this.groupManagement = false,
     this.callHistory = false,
   });
@@ -575,6 +580,11 @@ final class SelfHostedCapabilities {
 
   /// Máy chủ có trạng thái Bận (`/users/me/status`, trường `busy` ở hiện diện).
   final bool userStatus;
+  /// Máy chủ nhận báo lỗi tự gửi của app (`client-errors`).
+  final bool clientErrors;
+
+  /// Máy chủ có Thông báo công ty (danh sách, xác nhận đã đọc).
+  final bool announcements;
 
   /// Máy chủ có vai trò trong nhóm (trưởng / phó nhóm) và chế độ chỉ quản trị được nhắn.
   final bool groupManagement;
@@ -619,6 +629,8 @@ final class SelfHostedCapabilities {
       'stickers': stickers,
       'locations': locations,
       'user_status': userStatus,
+      'client_errors': clientErrors,
+      'announcements': announcements,
       'group_management': groupManagement,
       'call_history': callHistory,
     };

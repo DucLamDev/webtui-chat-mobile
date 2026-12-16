@@ -1,3 +1,4 @@
+import '../../features/announcements/presentation/announcement_routes.dart';
 import '../../features/conversations/domain/entities/message_card.dart';
 import '../../features/inbox/presentation/screens/inbox_list_screen.dart';
 import '../../features/meeting_calendar/presentation/meeting_calendar_routes.dart';
@@ -7,6 +8,12 @@ import '../../l10n/app_strings.dart';
 /// Đường dẫn của màn cần mở cho một thông báo / liên kết đã phân tích; `null`
 /// khi không đủ thông tin để mở.
 String? locationForNotificationTarget(NotificationTarget target) {
+  if (target.isAnnouncement) {
+    return announcementDetailLocation(
+      workspaceId: target.workspaceId,
+      announcementId: target.announcementId,
+    );
+  }
   if (target.isInboxConversation) {
     return inboxConversationLocation(
       conversationId: target.inboxConversationId!,

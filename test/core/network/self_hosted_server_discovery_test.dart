@@ -363,6 +363,40 @@ void main() {
     },
   );
 
+  test(
+    'client_errors và announcements: mặc định tắt, đọc và giữ trong bản lưu',
+    () {
+      final payload = _payload();
+      final discovery =
+          (payload['data']! as Map<String, Object?>)['discovery']!
+              as Map<String, Object?>;
+      final old = SelfHostedServerDiscovery.fromApiResponse(
+        payload: payload,
+        requestedServer: Uri.parse('https://chat.company.example'),
+        mobileVersion: '1.2.0',
+      );
+      expect(old.capabilities.clientErrors, isFalse);
+      expect(old.capabilities.announcements, isFalse);
+
+      final caps = discovery['capabilities']! as Map<String, Object?>;
+      caps['client_errors'] = true;
+      caps['announcements'] = true;
+      final parsed = SelfHostedServerDiscovery.fromApiResponse(
+        payload: payload,
+        requestedServer: Uri.parse('https://chat.company.example'),
+        mobileVersion: '1.2.0',
+      );
+      expect(parsed.capabilities.clientErrors, isTrue);
+      expect(parsed.capabilities.announcements, isTrue);
+      final restored = SelfHostedServerDiscovery.fromStorageSnapshot(
+        encodedSnapshot: parsed.toStorageSnapshot(),
+        mobileVersion: '1.2.0',
+      );
+      expect(restored.capabilities.clientErrors, isTrue);
+      expect(restored.capabilities.announcements, isTrue);
+    },
+  );
+
   test('máy chủ cũ còn gửi cờ ide (IDE native đã gỡ): bỏ qua êm', () {
     final payload = _payload();
     final discovery =

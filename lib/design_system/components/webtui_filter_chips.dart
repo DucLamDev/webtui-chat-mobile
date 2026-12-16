@@ -38,6 +38,7 @@ class WebTuiFilterChipBar extends StatefulWidget {
     required this.onSelected,
     this.semanticLabel,
     this.palette,
+    this.horizontalPadding = 16,
     super.key,
   });
 
@@ -46,6 +47,10 @@ class WebTuiFilterChipBar extends StatefulWidget {
   final ValueChanged<int> onSelected;
   final String? semanticLabel;
   final WebTuiChipPalette? palette;
+
+  /// Lề trái / phải của hàng chip. Mặc định 16 (hàng tràn mép màn hình); đặt
+  /// trong thẻ đã có lề thì 0 để chip thẳng hàng với chữ trong thẻ.
+  final double horizontalPadding;
 
   @override
   State<WebTuiFilterChipBar> createState() => _WebTuiFilterChipBarState();
@@ -130,7 +135,7 @@ class _WebTuiFilterChipBarState extends State<WebTuiFilterChipBar> {
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
       itemCount: widget.chips.length,
       separatorBuilder: (_, _) => const SizedBox(width: 8),
       itemBuilder: (context, index) {

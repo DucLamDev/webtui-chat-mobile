@@ -324,6 +324,8 @@ void main() {
         'NSPrivacyCollectedDataTypeDeviceID',
         'NSPrivacyCollectedDataTypePreciseLocation',
         'NSPrivacyCollectedDataTypeCoarseLocation',
+        // Báo lỗi app tự gửi lên máy chủ công ty, gắn với tài khoản.
+        'NSPrivacyCollectedDataTypeCrashData',
       ],
     ),
     _ReleaseCheck(
@@ -431,13 +433,19 @@ void main() {
       mustContain: const [
         'Android 16/API 36',
         'Data safety',
+        'Crash logs',
         'Internal testing',
       ],
     ),
     _ReleaseCheck(
       label: 'Privacy policy draft',
       file: File('docs/privacy-policy-draft.md'),
-      mustContain: const ['Data We Process', 'User Controls', 'Contact'],
+      mustContain: const [
+        'Data We Process',
+        'Crash reports',
+        'User Controls',
+        'Contact',
+      ],
     ),
     _ReleaseCheck(
       label: 'Cross-store release readiness',

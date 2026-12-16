@@ -70,6 +70,13 @@ Data safety declaration must match actual app behavior:
 - User content: messages, files, attachments, reactions.
 - Location (approximate + precise): collected only when the user taps "Send this location" in a chat; sent to the chat recipients as a message; optional; no background collection.
 - App activity: notification/device registration, session/device state, diagnostics if enabled.
+- App info and performance → Crash logs and Diagnostics: collected (the app
+  sends error reports to the user's company server: error type, code location,
+  screen name, app and OS version, linked to the account; phone numbers,
+  emails, links, file names and secrets are masked on the device first). Not
+  shared with third parties. Purpose: App functionality. Optional: users can
+  turn it off in Settings ("Tự gửi báo lỗi cho quản trị công ty"), which also
+  deletes pending reports.
 - Device or other IDs: app-generated device ID, FCM token when push is enabled.
 - Security practices: HTTPS transport, secure storage for refresh token, access token memory-only, workspace-scoped cache.
 - Data deletion: authenticated `DELETE /api/v1/users/me` plus the public

@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webtui_chat/app/flavor/app_config.dart';
 import 'package:webtui_chat/app/flavor/app_flavor.dart';
 import 'package:webtui_chat/app/providers/foundation_providers.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_report.dart';
+import 'package:webtui_chat/core/diagnostics/client_error_reporter.dart';
 import 'package:webtui_chat/core/network/self_hosted_server_discovery.dart';
 import 'package:webtui_chat/core/storage/local_media_cache_usage.dart';
 import 'package:webtui_chat/design_system/components/webtui_components.dart';
@@ -21,6 +26,8 @@ void main() {
     WidgetTester tester, {
     required bool dark,
     _FakeMediaCacheUsage? mediaCache,
+    bool clientErrors = false,
+    ClientErrorReporter? reporter,
   }) async {
     tester.view.physicalSize = const Size(390, 1800);
     tester.view.devicePixelRatio = 1;
@@ -38,7 +45,11 @@ void main() {
             ),
           ),
           appSettingsRepositoryProvider.overrideWithValue(_MemoryRepository()),
-          activeServerDiscoveryProvider.overrideWithValue(_discovery()),
+          activeServerDiscoveryProvider.overrideWithValue(
+            _discovery(clientErrors: clientErrors),
+          ),
+          if (reporter != null)
+            clientErrorReporterProvider.overrideWithValue(reporter),
           localMediaCacheUsageProvider.overrideWithValue(
             mediaCache ?? _FakeMediaCacheUsage(),
           ),
@@ -181,6 +192,78 @@ void main() {
     },
   );
 
+  testWidgets('thiếu cờ client_errors: không có công tắc báo lỗi', (
+    tester,
+  ) async {
+    await pumpScreen(tester, dark: false);
+    expect(
+      find.byKey(const ValueKey('app-settings-client-errors')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('công tắc báo lỗi: mặc định bật, tắt thì xoá hàng chờ', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('client_errors_settings');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final reporter = ClientErrorReporter();
+    await tester.runAsync(
+      () => reporter.configure(
+        appVersion: '1.0.0',
+        directory: dir,
+        platform: 'android',
+      ),
+    );
+    reporter.record(kind: ClientErrorKind.dart, error: StateError('x'));
+    expect(reporter.queuedCount, 1);
+
+    await pumpScreen(
+      tester,
+      dark: false,
+      clientErrors: true,
+      reporter: reporter,
+    );
+    final row = find.byKey(const ValueKey('app-settings-client-errors'));
+    await tester.ensureVisible(row);
+    final toggle = find.descendant(
+      of: row,
+      matching: find.byType(WebTuiToggle),
+    );
+    expect(tester.widget<WebTuiToggle>(toggle).value, isTrue);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(tester.widget<WebTuiToggle>(toggle).value, isFalse);
+    expect(reporter.enabled, isFalse);
+    expect(reporter.queuedCount, 0);
+  });
+
+  testWidgets('công tắc báo lỗi: câu giải thích hiện trọn, tiêu đề 2 dòng', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await pumpScreen(tester, dark: false, clientErrors: true);
+    final row = find.byKey(const ValueKey('app-settings-client-errors'));
+    await tester.ensureVisible(row);
+    final subtitle = find.descendant(
+      of: row,
+      matching: find.textContaining('Tắt thì không ghi'),
+    );
+    // Câu giải thích là lời hứa về dữ liệu: không bị cắt "...".
+    expect(
+      tester.renderObject<RenderParagraph>(subtitle).didExceedMaxLines,
+      isFalse,
+    );
+    final title = find.descendant(
+      of: row,
+      matching: find.text('Tự gửi báo lỗi cho quản trị công ty'),
+    );
+    expect(tester.widget<Text>(title).maxLines, 2);
+  });
+
   test('định dạng dung lượng', () {
     expect(formatStorageBytes(0), '0 B');
     expect(formatStorageBytes(512), '512 B');
@@ -228,23 +311,25 @@ class _MemoryRepository implements AppSettingsRepository {
   Future<void> save(AppSettings settings) async => _settings = settings;
 }
 
-SelfHostedServerDiscovery _discovery() => SelfHostedServerDiscovery(
-  instanceId: '11111111-1111-4111-8111-111111111111',
-  discoveryVersion: '1',
-  domain: 'localhost',
-  name: 'Company Chat',
-  apiBaseUri: Uri.parse('http://localhost:8080'),
-  wsBaseUri: Uri.parse('ws://localhost:8080/ws'),
-  registrationMode: 'open',
-  appVersion: 'test',
-  apiContractVersion: 1,
-  serverVersion: 'test',
-  minimumSupportedMobileVersion: '1.0.0',
-  capabilities: const SelfHostedCapabilities(
-    moderation: true,
-    reporting: true,
-    blocking: true,
-    accountDeletion: true,
-    legalAcceptance: true,
-  ),
-);
+SelfHostedServerDiscovery _discovery({bool clientErrors = false}) =>
+    SelfHostedServerDiscovery(
+      instanceId: '11111111-1111-4111-8111-111111111111',
+      discoveryVersion: '1',
+      domain: 'localhost',
+      name: 'Company Chat',
+      apiBaseUri: Uri.parse('http://localhost:8080'),
+      wsBaseUri: Uri.parse('ws://localhost:8080/ws'),
+      registrationMode: 'open',
+      appVersion: 'test',
+      apiContractVersion: 1,
+      serverVersion: 'test',
+      minimumSupportedMobileVersion: '1.0.0',
+      capabilities: SelfHostedCapabilities(
+        moderation: true,
+        reporting: true,
+        blocking: true,
+        accountDeletion: true,
+        legalAcceptance: true,
+        clientErrors: clientErrors,
+      ),
+    );

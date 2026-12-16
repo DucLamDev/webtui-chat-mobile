@@ -12,6 +12,7 @@ import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/core/result/result.dart';
 import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
 import 'package:webtui_chat/design_system/tokens/webtui_colors.dart';
+import 'package:webtui_chat/features/announcements/presentation/controllers/announcement_providers.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_bridge_dispatcher.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
@@ -268,7 +269,10 @@ class _TileScene extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Công việc')),
     body: ProviderScope(
-      overrides: [workHubEnabledProvider.overrideWithValue(false)],
+      overrides: [
+        workHubEnabledProvider.overrideWithValue(false),
+        announcementsEnabledProvider.overrideWithValue(false),
+      ],
       child: WorkAppsSection(
         workspaceId: 'ws',
         extraApps: [

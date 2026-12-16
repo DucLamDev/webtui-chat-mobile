@@ -9,6 +9,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/providers/foundation_providers.dart';
 import '../../../../app/router/notification_locations.dart';
+import '../../../../core/diagnostics/client_error_session.dart';
+import '../../../../core/diagnostics/client_error_sync.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/notifications/call_tone_player.dart';
 import '../../../../core/notifications/native_incoming_call_service.dart';
@@ -25,6 +27,7 @@ import '../../../../design_system/tokens/webtui_spacing.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../admin_panel/application/admin_panel_access.dart';
+import '../../../announcements/presentation/controllers/announcement_providers.dart';
 import '../../../approvals/application/approval_notification_actions.dart';
 import '../../../approvals/presentation/controllers/approval_list_controller.dart';
 import '../../../auth/application/session_termination.dart';
@@ -327,6 +330,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           unawaited(_runWorkspaceCatchUp(activeWorkspace.id));
           // Mở app: gửi lại tin chờ của mọi hội thoại, không đợi mở đúng phòng.
           _drainMessageOutbox(activeWorkspace.id);
+          unawaited(_syncClientErrors(activeWorkspace.id));
         }
       });
     }
@@ -1105,6 +1109,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
         return;
       }
       if (target.isMeeting) bumpMeetingCalendar(ref.read);
+      if (target.isAnnouncement) bumpAnnouncements(ref.read);
       final location = locationForNotificationTarget(target);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1118,6 +1123,33 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
         ),
       );
     });
+  }
+
+  /// Đã đăng nhập và có workspace: gửi báo lỗi app sập từ các lần chạy trước
+  /// (chỉ khi máy chủ có cờ). Lỗi ở đây không được ảnh hưởng gì khác.
+  Future<void> _syncClientErrors(String workspaceId) async {
+    try {
+      final discovery = ref.read(activeServerDiscoveryProvider);
+      if (discovery == null) return;
+      final userId = await ref
+          .read(resolveCurrentUserIdUseCaseProvider)
+          .execute();
+      if (!mounted || userId == null) return;
+      // Gắn báo lỗi với đúng tài khoản / máy chủ / workspace này: báo cáo chỉ
+      // được gửi bằng chính phiên đã ghi ra nó.
+      await syncClientErrors(
+        reporter: ref.read(clientErrorReporterProvider),
+        api: ref.read(apiTransportProvider),
+        capabilities: discovery.capabilities,
+        session: ClientErrorSession(
+          instanceScopeId: discovery.instanceScope.storageId,
+          userId: userId,
+          workspaceId: workspaceId,
+        ),
+      );
+    } on Object {
+      // Lần mở app sau gửi lại.
+    }
   }
 
   void _openNotificationTarget(NotificationTarget target) {
@@ -1857,8 +1889,10 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           if (event.type == ConversationRealtimeEventType.reconnected) {
             // Mỗi phòng đang mở cũng nhận sự kiện này; danh sách chỉ tải 1 lần.
             if (event.channelId.isNotEmpty) return;
-            // Sự kiện hiện diện trong lúc mất kết nối không được đẩy lại.
+            // Sự kiện hiện diện, thông báo công ty trong lúc mất kết nối không
+            // được đẩy lại.
             refreshPresenceNow(ref.read);
+            bumpAnnouncements(ref.read);
             final home = conversationHomeControllerProvider(workspaceId);
             unawaited(ref.read(home.notifier).syncSilently());
             // WebSocket nối lại = có mạng lại: gửi tin chờ của mọi hội thoại.
@@ -1900,6 +1934,10 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
           }
           // Lịch họp đổi: danh sách / chi tiết họp đang mở tự tải lại.
           if (handleMeetingRealtimeEvent(read: ref.read, event: event)) {
+            return;
+          }
+          // Thông báo công ty đổi: danh sách / số chờ xử lý / bài đang mở tải lại.
+          if (handleAnnouncementRealtimeEvent(read: ref.read, event: event)) {
             return;
           }
           // Nhóm bị xoá / mình rời nhóm ở máy khác: bỏ nhóm khỏi danh sách,

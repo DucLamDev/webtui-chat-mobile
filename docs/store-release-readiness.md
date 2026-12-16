@@ -177,7 +177,10 @@ Before store review, deploy them to the final production domains and verify:
       for every native library, including WebRTC and SQLite.
 - [ ] Complete Data safety for account/profile data, user messages/files/audio,
       workspace membership, device ID, FCM/APNs tokens, sessions, and any
-      diagnostics actually enabled in production.
+      diagnostics actually enabled in production. Error reporting is on by
+      default: declare App info and performance → Crash logs and Diagnostics
+      as collected, not shared, optional (Settings switch), purpose App
+      functionality.
 - [ ] Supply the privacy-policy URL and account-deletion web URL.
 - [ ] Complete foreground-service declarations for `phoneCall`, `microphone`,
       and `camera`, including reviewer videos of incoming and outgoing
@@ -220,7 +223,9 @@ Before store review, deploy them to the final production domains and verify:
       manifests/signatures, and export-compliance answer.
 - [ ] Generate Xcode's privacy report. Complete App Privacy for names,
       email/phone/user IDs, messages/files/photos/audio, workspace/account data,
-      device/push identifiers, and diagnostics actually collected. Mark data as
+      device/push identifiers, and diagnostics actually collected (Crash Data:
+      linked to the user, not tracking, App Functionality; matches
+      `PrivacyInfo.xcprivacy`). Mark data as
       linked to the user where applicable; do not claim tracking unless it
       occurs.
 - [ ] Publish the final privacy policy and support URL in metadata and keep the

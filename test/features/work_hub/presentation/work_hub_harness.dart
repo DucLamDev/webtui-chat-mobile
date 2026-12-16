@@ -5,6 +5,8 @@ import 'package:webtui_chat/app/providers/foundation_providers.dart';
 import 'package:webtui_chat/core/platform/biometric_auth_service.dart';
 import 'package:webtui_chat/core/platform/external_url_launcher.dart';
 import 'package:webtui_chat/design_system/theme/webtui_theme.dart';
+import 'package:webtui_chat/features/announcements/domain/repositories/announcement_repository.dart';
+import 'package:webtui_chat/features/announcements/presentation/controllers/announcement_providers.dart';
 import 'package:webtui_chat/features/conversations/presentation/screens/workspace_tools_screen.dart';
 import 'package:webtui_chat/features/embedded_web/application/embedded_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
@@ -39,6 +41,8 @@ Widget workHubApp({
   required FakeTaskRepository tasks,
   Widget home = const Scaffold(body: WorkspaceToolsScreen(workspaceId: 'ws')),
   bool workHub = true,
+  bool announcements = false,
+  AnnouncementRepository? announcementRepository,
   bool myNotes = true,
   bool autosocial = false,
   bool ideWeb = false,
@@ -114,6 +118,11 @@ Widget workHubApp({
         Uri.parse('https://h.example.com/'),
       ),
       workHubEnabledProvider.overrideWithValue(workHub),
+      announcementsEnabledProvider.overrideWithValue(announcements),
+      if (announcementRepository != null)
+        announcementRepositoryProvider.overrideWithValue(
+          announcementRepository,
+        ),
       myNotesEnabledProvider.overrideWithValue(myNotes),
       ideWebEnabledProvider.overrideWithValue(ideWeb),
       ideDeviceConfirmationProvider.overrideWithValue(
