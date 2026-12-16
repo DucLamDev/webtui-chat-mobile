@@ -317,9 +317,9 @@ String _configuration(String id, String name, [List<String> extra = const []]) {
       '\t\t\t\t\t"@executable_path/../../Frameworks",\n'
       '\t\t\t\t);';
   final settings = [
-    // Mở app chính cần UIApplication.open, lệnh Apple không cho gọi thẳng trong
-    // phần mở rộng (ShareViewController.openHostApp).
-    'APPLICATION_EXTENSION_API_ONLY = NO;',
+    // Xcode bắt phần mở rộng dựng với YES. Vì vậy ShareViewController.openHostApp
+    // gọi lệnh mở app chính qua bộ máy Objective-C, không gọi thẳng.
+    'APPLICATION_EXTENSION_API_ONLY = YES;',
     'CLANG_ENABLE_MODULES = YES;',
     'CODE_SIGN_ENTITLEMENTS = ShareExtension/ShareExtension.entitlements;',
     'CURRENT_PROJECT_VERSION = "\$(FLUTTER_BUILD_NUMBER)";',

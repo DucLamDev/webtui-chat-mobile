@@ -63,6 +63,19 @@ void main() {
     expect(embed, contains('ShareExtension.appex'));
   });
 
+  test('phần mở rộng dựng với APPLICATION_EXTENSION_API_ONLY = YES', () {
+    // Xcode từ chối phần mở rộng dựng với NO, nên mã Swift không được gọi thẳng
+    // lệnh chỉ dành cho app (UIApplication.shared, UIApplication.open).
+    expect(enabled, contains('APPLICATION_EXTENSION_API_ONLY = YES;'));
+    expect(enabled, isNot(contains('APPLICATION_EXTENSION_API_ONLY = NO;')));
+    final controller = File(
+      'ios/ShareExtension/ShareViewController.swift',
+    ).readAsStringSync();
+    expect(controller, isNot(contains('UIApplication.shared')));
+    expect(controller, isNot(contains('.open(url')));
+    expect(controller, contains('"openURL:options:completionHandler:"'));
+  });
+
   test('mã đối tượng không trùng, chạy lại không đổi thêm', () {
     final ids = RegExp(
       r'^\t\t([0-9A-F]{24})(?: /\*.*?\*/)? = \{',

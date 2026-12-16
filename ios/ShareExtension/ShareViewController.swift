@@ -188,18 +188,27 @@ final class ShareViewController: UIViewController {
     return String(bundleId[..<dot])
   }
 
-  /// iOS không có lệnh chính thức để phần mở rộng Chia sẻ mở app của nó; cách dùng chung của các app chat là gọi qua
-  /// chuỗi phản hồi. iOS chặn thì chuyển sang nhắc người dùng tự mở: nội dung đã nằm sẵn trong App Group.
+  /// iOS không có lệnh chính thức để phần mở rộng Chia sẻ mở app của nó; cách dùng chung của các app chat là tìm
+  /// UIApplication trong chuỗi phản hồi rồi gọi `openURL:options:completionHandler:` qua bộ máy Objective-C. Gọi thẳng
+  /// thì trình biên dịch chặn, vì phần mở rộng bắt buộc dựng với APPLICATION_EXTENSION_API_ONLY = YES. iOS chặn hoặc
+  /// không còn hàm đó thì chuyển sang nhắc người dùng tự mở: nội dung đã nằm sẵn trong App Group.
   private func openHostApp() {
+    let selector = NSSelectorFromString("openURL:options:completionHandler:")
     guard
       let hostBundleId,
       let url = URL(string: "ShareMedia-\(hostBundleId):share"),
-      let application = hostApplication
+      let application = hostApplication,
+      application.responds(to: selector),
+      let implementation = application.method(for: selector)
     else {
       showReady()
       return
     }
-    application.open(url, options: [:]) { [weak self] opened in
+    typealias OpenURL = @convention(c) (
+      NSObject, Selector, NSURL, NSDictionary, @convention(block) (Bool) -> Void
+    ) -> Void
+    let open = unsafeBitCast(implementation, to: OpenURL.self)
+    open(application, selector, url as NSURL, NSDictionary()) { [weak self] opened in
       DispatchQueue.main.async {
         if opened {
           self?.finish()
