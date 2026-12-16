@@ -44,6 +44,23 @@ final class MeetingParticipantView {
   final bool speaking;
 }
 
+/// Một luồng chia sẻ màn hình trong phòng (tách khỏi hình camera của cùng người).
+final class MeetingScreenShareView {
+  const MeetingScreenShareView({
+    required this.participantId,
+    required this.name,
+    this.isLocal = false,
+    this.hasFrames = false,
+  });
+
+  final String participantId;
+  final String name;
+  final bool isLocal;
+
+  /// `false` khi track đã được công bố nhưng chưa có khung hình (đang tải).
+  final bool hasFrames;
+}
+
 /// Người dùng chưa cấp quyền micro / camera của hệ điều hành.
 final class MeetingMediaPermissionException implements Exception {
   const MeetingMediaPermissionException(this.device);
@@ -57,6 +74,9 @@ abstract interface class MeetingRoomClient {
   Stream<MeetingRoomSignal> get signals;
   List<MeetingParticipantView> get participants;
 
+  /// Những người đang chia sẻ màn hình (không gồm hình camera).
+  List<MeetingScreenShareView> get screenShares;
+
   Future<void> connect({required String serverUrl, required String token});
   Future<void> setMicrophone(bool enabled);
   Future<void> setCamera(bool enabled);
@@ -67,6 +87,10 @@ abstract interface class MeetingRoomClient {
 
   /// Hình video của một người; `null` khi không có hình (hiện chữ cái đầu).
   Widget? videoFor(String participantId);
+
+  /// Hình màn hình đang chia sẻ của một người, vừa khung, không cắt mép;
+  /// `null` khi chưa có khung hình.
+  Widget? screenFor(String participantId);
 }
 
 /// Trạng thái màn họp: kết nối, mic, camera, loa và danh sách người.
@@ -98,6 +122,10 @@ class MeetingRoomController extends ChangeNotifier {
   bool _speakerOn = true;
   bool _busy = false;
 
+  /// Người đang chia sẻ, xếp theo thứ tự bắt đầu (cuối = mới nhất).
+  final List<String> _shareOrder = [];
+  String? _pickedShareId;
+
   MeetingConnectionState get state => _state;
 
   /// Lỗi kết nối (câu tiếng Việt) khi [state] là `failed` / `disconnected`.
@@ -119,6 +147,48 @@ class MeetingRoomController extends ChangeNotifier {
       _state == MeetingConnectionState.reconnecting;
 
   Widget? videoFor(String participantId) => _client.videoFor(participantId);
+  Widget? screenFor(String participantId) => _client.screenFor(participantId);
+
+  /// Mọi luồng chia sẻ đang có, cũ trước, mới sau.
+  List<MeetingScreenShareView> get screenShares {
+    final byId = {for (final s in _client.screenShares) s.participantId: s};
+    return [
+      for (final id in _shareOrder)
+        if (byId[id] != null) byId[id]!,
+    ];
+  }
+
+  /// Luồng đang xem: người được chọn tay nếu còn chia sẻ, không thì người mới
+  /// nhất; `null` khi không ai chia sẻ (về lưới như cũ).
+  MeetingScreenShareView? get activeShare {
+    final shares = screenShares;
+    if (shares.isEmpty) return null;
+    for (final share in shares) {
+      if (share.participantId == _pickedShareId) return share;
+    }
+    return shares.last;
+  }
+
+  /// Chọn xem màn hình của một người khi có nhiều người cùng chia sẻ.
+  void selectShare(String participantId) {
+    if (!_shareOrder.contains(participantId) ||
+        _pickedShareId == participantId) {
+      return;
+    }
+    _pickedShareId = participantId;
+    _notify();
+  }
+
+  /// Đối chiếu danh sách chia sẻ của SDK: người mới thêm vào cuối, người đã
+  /// dừng / rời phòng bị bỏ (kể cả lựa chọn tay của họ).
+  void _syncShares() {
+    final live = {for (final s in _client.screenShares) s.participantId};
+    _shareOrder.removeWhere((id) => !live.contains(id));
+    for (final id in live) {
+      if (!_shareOrder.contains(id)) _shareOrder.add(id);
+    }
+    if (!_shareOrder.contains(_pickedShareId)) _pickedShareId = null;
+  }
 
   Future<void> start() async {
     if (_state == MeetingConnectionState.connecting || _isLive) return;
@@ -154,6 +224,7 @@ class MeetingRoomController extends ChangeNotifier {
     await _client.disconnect().catchError((_) {});
     _micOn = false;
     _cameraOn = false;
+    _clearShares();
     _state = MeetingConnectionState.idle;
     await start();
   }
@@ -206,6 +277,7 @@ class MeetingRoomController extends ChangeNotifier {
     if (_disposed) return;
     _micOn = false;
     _cameraOn = false;
+    _clearShares();
     _set(MeetingConnectionState.disconnected, error: null);
   }
 
@@ -265,6 +337,7 @@ class MeetingRoomController extends ChangeNotifier {
         if (_isLive) {
           _micOn = false;
           _cameraOn = false;
+          _clearShares();
           _set(
             MeetingConnectionState.disconnected,
             error: tr(
@@ -274,8 +347,14 @@ class MeetingRoomController extends ChangeNotifier {
           );
         }
       case MeetingRoomSignal.participantsChanged:
+        _syncShares();
         _notify();
     }
+  }
+
+  void _clearShares() {
+    _shareOrder.clear();
+    _pickedShareId = null;
   }
 
   void _fail(Object error) {
