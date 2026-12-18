@@ -3,6 +3,13 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.93.0 · 16/12/2026
+### Thêm hai bộ nhãn dán động: Bông và Mèo Tũn
+- Bảng nhãn dán có hàng nút chọn bộ: "Mèo Cam", "Bông", "Mèo Tũn". Hai bộ mới mỗi bộ 24 hình động, câu chữ vẽ sẵn trong
+  hình. Gửi xong mở lại, bảng vẫn ở bộ vừa dùng.
+- Máy bật "Giảm chuyển động" thì nhãn dán động hiện thành hình đứng yên.
+- Cần máy chủ bản 1.89.0 trở lên: máy chủ cũ hơn sẽ từ chối nhãn dán của hai bộ mới (bộ "Mèo Cam" vẫn gửi bình thường).
+
 ## 1.92.0 · 16/12/2026
 ### Vuốt để trả lời, nhãn dán, gửi vị trí và trạng thái "Bận"
 - Vuốt một tin sang trái để trả lời ngay tin đó (rung nhẹ khi kéo đủ xa). Không áp dụng khi đang chọn nhiều tin, tin đã
