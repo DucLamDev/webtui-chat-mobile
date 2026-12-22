@@ -366,10 +366,11 @@ Future<void> runConversationQuickAction(
     case ConversationQuickAction.markRead:
       // Báo máy chủ như khi mở phòng, để lần đồng bộ sau (và máy khác) không
       // hiện lại số chưa đọc. Lỗi thì giữ nguyên, không xoá số giả trên máy.
+      final room = conversation.sessionChannelId ?? '';
       if (await _markReadOnServer(
         ref,
         workspaceId: workspaceId,
-        channelId: conversation.channelId,
+        channelId: room.isEmpty ? conversation.channelId : room,
       )) {
         controller.setMarkedUnread(conversation, false);
       } else {

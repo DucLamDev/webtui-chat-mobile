@@ -50,9 +50,13 @@ bool shouldShowChannelInInbox(
 /// kênh gốc không xem / đánh dấu đã đọc được nên số của nó không bao giờ mất
 /// (lỗi 07/12: tab Tin nhắn hiện 60 mà không hội thoại nào chưa đọc). Máy chủ
 /// mới đã trả 0; app vẫn tự bỏ để máy chủ cũ, bộ nhớ đệm cũ và tin realtime
-/// không cộng lại.
-int channelUnreadCount(int count, {required bool privateSessionMode}) =>
-    privateSessionMode ? 0 : count;
+/// không cộng lại. Trừ kênh có [ConversationSummary.sessionChannelId] (Bot Kế
+/// toán): số của dòng là số của phòng riêng, mở dòng là hết.
+int channelUnreadCount(
+  int count, {
+  required bool privateSessionMode,
+  String? sessionChannelId,
+}) => privateSessionMode && sessionChannelId == null ? 0 : count;
 
 /// Gộp chat 1-1 và kênh cho Tin nhắn: bỏ trùng theo `channelId` (bản trong
 /// [directs] được giữ), lọc kênh theo [shouldShowChannelInInbox], rồi xếp theo

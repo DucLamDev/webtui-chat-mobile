@@ -532,10 +532,13 @@ final class ConversationHomeController
     final realtime = _realtime;
     if (realtime == null || !mounted) return;
     final ids = {
-      for (final item in [...state.conversations, ...state.channels])
+      for (final item in [...state.conversations, ...state.channels]) ...[
         if (item.channelId.trim().isNotEmpty &&
             (item.kind != ConversationKind.channel || item.isMember))
           item.channelId.trim(),
+        // Phòng riêng hiện hoạt động lên dòng kênh nguồn.
+        if (item.sessionChannelId?.isNotEmpty ?? false) item.sessionChannelId!,
+      ],
     };
     if (_realtimeSubscription != null &&
         ids.length == _watchedChannelIds.length &&
@@ -616,6 +619,7 @@ final class ConversationHomeController
             ? channelUnreadCount(
                 (item.unreadCount + 1).clamp(0, _unreadCountCap).toInt(),
                 privateSessionMode: item.privateSessionMode,
+                sessionChannelId: item.sessionChannelId,
               )
             : null,
         updatedAt: newer ? at : null,
@@ -694,7 +698,8 @@ final class ConversationHomeController
       var hit = false;
       final next = [
         for (final item in items)
-          if (item.channelId.trim() == channelId)
+          if (item.channelId.trim() == channelId ||
+              item.sessionChannelId == channelId)
             () {
               hit = true;
               return update(item);
@@ -1385,6 +1390,7 @@ final class ConversationHomeController
       return;
     }
     _forgetUnreadMessages(conversation.channelId);
+    _forgetUnreadMessages(conversation.sessionChannelId ?? '');
     final opened = _withoutUnread(conversation);
     state = state.copyWith(
       conversations: _markOpenedInList(state.conversations, opened),
@@ -1436,6 +1442,8 @@ final class ConversationHomeController
         );
         // Mở phòng ngay; danh sách cập nhật ngầm phía sau.
         unawaited(syncSilently());
+        // Dòng kênh đang hiện số của phòng này thì mở là hết.
+        if (channel.sessionChannelId != null) markConversationOpened(channel);
         return conversation;
       case FailureResult<ConversationSummary>(failure: final failure):
         state = state.copyWith(errorMessage: failure.message);

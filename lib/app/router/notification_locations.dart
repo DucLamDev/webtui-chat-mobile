@@ -1,6 +1,7 @@
 import '../../features/announcements/presentation/announcement_routes.dart';
 import '../../features/conversations/domain/entities/message_card.dart';
 import '../../features/inbox/presentation/screens/inbox_list_screen.dart';
+import '../../features/invoices/presentation/invoice_routes.dart';
 import '../../features/meeting_calendar/presentation/meeting_calendar_routes.dart';
 import '../../features/notifications/domain/entities/mobile_notification.dart';
 import '../../l10n/app_strings.dart';
@@ -135,5 +136,10 @@ String? locationForCardOpenTarget(
           'startCall': mode == MessageCardCallMode.video ? 'video' : 'audio',
         },
       ).toString();
+    case MessageCardOpenTargetType.invoice:
+      return invoiceDetailLocation(
+        workspaceId: workspaceId,
+        invoiceId: target.invoiceId,
+      );
   }
 }

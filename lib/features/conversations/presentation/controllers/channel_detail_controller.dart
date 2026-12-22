@@ -283,6 +283,7 @@ final class ChannelDetailController extends StateNotifier<ChannelDetailState> {
       canLeave: current.canLeave,
       canDelete: current.canDelete,
       privateSessionMode: current.privateSessionMode,
+      sessionChannelId: current.sessionChannelId,
       isAutomation: current.isAutomation,
       noticeBot: current.noticeBot,
       slug: current.slug,
