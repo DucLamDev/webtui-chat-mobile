@@ -11,6 +11,7 @@ import 'package:webtui_chat/features/conversations/presentation/screens/workspac
 import 'package:webtui_chat/features/embedded_web/application/embedded_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_access.dart';
 import 'package:webtui_chat/features/ide_web/application/ide_web_device_confirmation.dart';
+import 'package:webtui_chat/features/invoices/presentation/controllers/invoice_providers.dart';
 import 'package:webtui_chat/features/meeting_calendar/application/meeting_calendar_providers.dart';
 import 'package:webtui_chat/features/meeting_calendar/presentation/controllers/meeting_calendar_controllers.dart';
 import 'package:webtui_chat/features/meeting_calendar/presentation/screens/meeting_detail_screen.dart';
@@ -119,6 +120,7 @@ Widget workHubApp({
       ),
       workHubEnabledProvider.overrideWithValue(workHub),
       announcementsEnabledProvider.overrideWithValue(announcements),
+      invoicesEnabledProvider.overrideWithValue(false),
       if (announcementRepository != null)
         announcementRepositoryProvider.overrideWithValue(
           announcementRepository,

@@ -28,6 +28,7 @@ import 'package:webtui_chat/features/ide_web/domain/ide_web_launch.dart';
 import 'package:webtui_chat/features/ide_web/presentation/screens/ide_web_screen.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_floating_back.dart';
 import 'package:webtui_chat/features/ide_web/presentation/widgets/ide_web_prompt_sheet.dart';
+import 'package:webtui_chat/features/invoices/presentation/controllers/invoice_providers.dart';
 import 'package:webtui_chat/features/work_hub/presentation/controllers/work_hub_providers.dart';
 import 'package:webtui_chat/features/work_hub/presentation/widgets/work_apps_grid.dart';
 
@@ -272,6 +273,7 @@ class _TileScene extends StatelessWidget {
       overrides: [
         workHubEnabledProvider.overrideWithValue(false),
         announcementsEnabledProvider.overrideWithValue(false),
+        invoicesEnabledProvider.overrideWithValue(false),
       ],
       child: WorkAppsSection(
         workspaceId: 'ws',

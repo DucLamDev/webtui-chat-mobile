@@ -29,6 +29,11 @@ import '../../features/ide_web/application/ide_web_access.dart';
 import '../../features/ide_web/presentation/screens/ide_web_screen.dart';
 import '../../features/inbox/presentation/screens/inbox_conversation_screen.dart';
 import '../../features/inbox/presentation/screens/inbox_list_screen.dart';
+import '../../features/invoices/presentation/invoice_routes.dart';
+import '../../features/invoices/presentation/screens/invoice_companies_screen.dart';
+import '../../features/invoices/presentation/screens/invoice_detail_screen.dart';
+import '../../features/invoices/presentation/screens/invoice_sites_screen.dart';
+import '../../features/invoices/presentation/screens/invoices_screen.dart';
 import '../../features/meeting_calendar/presentation/screens/meeting_detail_screen.dart';
 import '../../features/my_notes/presentation/screens/my_note_editor_screen.dart';
 import '../../features/my_notes/presentation/screens/my_notes_screen.dart';
@@ -344,6 +349,46 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => _workspaceScoped(
           state,
           (workspaceId) => ShortcutsManageScreen(workspaceId: workspaceId),
+        ),
+      ),
+      // Sổ hoá đơn: quyền do máy chủ kiểm; màn chi tiết tự báo 403 / bot tắt.
+      GoRoute(
+        path: invoicesPath,
+        name: 'invoices',
+        builder: (context, state) => _workspaceScoped(
+          state,
+          (workspaceId) => InvoicesScreen(workspaceId: workspaceId),
+        ),
+      ),
+      GoRoute(
+        path: '$invoicesPath/:invoice_id',
+        name: 'invoice-detail',
+        builder: (context, state) {
+          final id = state.pathParameters['invoice_id'] ?? '';
+          return _workspaceScoped(
+            state,
+            (workspaceId) => InvoiceDetailScreen(
+              key: ValueKey('invoice_$workspaceId/$id'),
+              workspaceId: workspaceId,
+              invoiceId: id,
+            ),
+          );
+        },
+      ),
+      GoRoute(
+        path: invoiceCompaniesPath,
+        name: 'invoice-companies',
+        builder: (context, state) => _workspaceScoped(
+          state,
+          (workspaceId) => InvoiceCompaniesScreen(workspaceId: workspaceId),
+        ),
+      ),
+      GoRoute(
+        path: invoiceSitesPath,
+        name: 'invoice-sites',
+        builder: (context, state) => _workspaceScoped(
+          state,
+          (workspaceId) => InvoiceSitesScreen(workspaceId: workspaceId),
         ),
       ),
       // Thông báo công ty: màn tự kiểm capabilities.announcements.

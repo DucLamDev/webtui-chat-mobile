@@ -55,6 +55,7 @@ import '../../../conversations/presentation/screens/workspace_tools_screen.dart'
 import '../../../conversations/presentation/widgets/conversation_home_views.dart';
 import '../../../conversations/presentation/widgets/incoming_call_view.dart';
 import '../../../embedded_web/application/embedded_web_access.dart';
+import '../../../invoices/presentation/controllers/invoice_providers.dart';
 import '../../../meeting_calendar/presentation/controllers/meeting_calendar_controllers.dart';
 import '../../../meetings/application/group_call_coordinator.dart';
 import '../../../meetings/application/meeting_providers.dart';
@@ -1893,6 +1894,7 @@ class _HomeShellScreenState extends ConsumerState<HomeShellScreen>
             // được đẩy lại.
             refreshPresenceNow(ref.read);
             bumpAnnouncements(ref.read);
+            bumpInvoices(ref.read);
             final home = conversationHomeControllerProvider(workspaceId);
             unawaited(ref.read(home.notifier).syncSilently());
             // WebSocket nối lại = có mạng lại: gửi tin chờ của mọi hội thoại.

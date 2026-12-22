@@ -168,6 +168,9 @@ import '../../features/inbox/data/datasources/inbox_remote_data_source.dart';
 import '../../features/inbox/data/repositories/inbox_repository_impl.dart';
 import '../../features/inbox/data/repositories/web_socket_inbox_realtime_repository.dart';
 import '../../features/inbox/domain/repositories/inbox_repository.dart';
+import '../../features/invoices/data/datasources/invoice_remote_data_source.dart';
+import '../../features/invoices/data/repositories/invoice_repository_impl.dart';
+import '../../features/invoices/domain/repositories/invoice_repository.dart';
 import '../../features/mfa/application/mfa_use_cases.dart';
 import '../../features/mfa/data/mfa_repository_impl.dart';
 import '../../features/moderation/application/use_cases/moderation_use_cases.dart';
@@ -1616,6 +1619,12 @@ final listAssignedTasksUseCaseProvider = Provider<ListAssignedTasksUseCase>((
 final workHubRepositoryProvider = Provider<WorkHubRepository>((ref) {
   return WorkHubRepositoryImpl(
     WorkHubRemoteDataSource(ref.watch(apiTransportProvider)),
+  );
+});
+
+final invoiceRepositoryProvider = Provider<InvoiceRepository>((ref) {
+  return InvoiceRepositoryImpl(
+    InvoiceRemoteDataSource(ref.watch(apiTransportProvider)),
   );
 });
 
