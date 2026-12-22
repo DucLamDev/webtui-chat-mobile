@@ -3,6 +3,19 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.94.0 · 22/12/2026
+### Sổ hoá đơn: xem lại hoá đơn đã gửi cho Bot Kế toán
+- Tab Công việc có ô "Sổ hoá đơn": nhân viên xem hoá đơn mình đã gửi cho Bot Kế toán, kế toán xem được tất cả. Số trên ô
+  là số hoá đơn đang chờ kế toán.
+- Tìm theo bên bán, số hoá đơn, mã số thuế; lọc theo tình trạng, tháng, công ty, người gửi.
+- Mở một hoá đơn thấy đang vướng gì, tiền hàng, thuế, tổng tiền và lệch bao nhiêu, tệp gốc, ảnh chụp trang, thư gửi tới,
+  từng bước bot đã làm. Thêm được ghi chú, cho bot chạy lại hoặc bỏ hoá đơn.
+- Kế toán sửa số liệu rồi nhận vào sổ, ghi hoá đơn dịch vụ số, ghép hoá đơn trong thư vào yêu cầu đang chờ, khai công ty,
+  gỡ trang bot đang được tự gửi, tải gộp tệp theo tháng.
+- Thẻ của bot có nút mở thẳng hoá đơn trong sổ. Ảnh, tệp kèm tin có thẻ nay hiện dưới thẻ (trước đây app bỏ qua).
+- Dòng Bot Kế toán trong Tin nhắn hiện số chưa đọc và câu cuối như một chat riêng.
+- Ô chỉ hiện khi máy chủ công ty có Bot Kế toán (máy chủ bản 1.92.0 trở lên), quản trị đã bật và bạn được cấp quyền.
+
 ## 1.93.0 · 16/12/2026
 ### Thêm hai bộ nhãn dán động: Bông và Mèo Tũn
 - Bảng nhãn dán có hàng nút chọn bộ: "Mèo Cam", "Bông", "Mèo Tũn". Hai bộ mới mỗi bộ 24 hình động, câu chữ vẽ sẵn trong

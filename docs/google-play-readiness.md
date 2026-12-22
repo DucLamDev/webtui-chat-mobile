@@ -77,6 +77,12 @@ Data safety declaration must match actual app behavior:
   shared with third parties. Purpose: App functionality. Optional: users can
   turn it off in Settings ("Tự gửi báo lỗi cho quản trị công ty"), which also
   deletes pending reports.
+- Company invoices, only on servers where the accounting bot is turned on:
+  files, links and photos sent to the bot, plus notes and corrected figures
+  typed in the invoice list, are stored on the organization's own server and
+  shown to the sender and to its accounting staff. Before release the publisher
+  decides whether to declare Financial info (Purchase history / Other financial
+  info) for this.
 - Device or other IDs: app-generated device ID, FCM token when push is enabled.
 - Security practices: HTTPS transport, secure storage for refresh token, access token memory-only, workspace-scoped cache.
 - Data deletion: authenticated `DELETE /api/v1/users/me` plus the public

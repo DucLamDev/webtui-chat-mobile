@@ -45,6 +45,8 @@ Phase M4 triển khai feature-first Clean Architecture cho màn Tin nhắn, Danh
   kênh công khai có thể tham gia nằm ở Danh bạ > Kênh.
 - Dòng bot thông báo (kênh `notice_bot`, loại `direct`): giờ và dòng xem trước lấy từ `last_message` /
   `last_message_at` máy chủ trả trong danh sách kênh; máy chủ cũ không trả thì dùng giờ sửa kênh và mô tả kênh.
+- Dòng Bot Kế toán (kênh phiên riêng có `session_channel_id`): số chưa đọc, giờ và câu cuối là của phòng riêng giữa
+  mình với bot; mở dòng là hết số. Kênh phiên riêng không có trường này luôn hiện 0 tin chưa đọc.
 - Chấm trực tuyến: danh sách hội thoại, Danh bạ và danh sách thành viên nhóm cùng đọc `workspacePresenceProvider`
   (`GET /presence`, gộp nhiều thiết bị theo người, tải lại mỗi 30 giây). Không vẽ chấm theo trạng thái thành viên
   nhóm (`active` chỉ nghĩa là còn ở trong nhóm).
