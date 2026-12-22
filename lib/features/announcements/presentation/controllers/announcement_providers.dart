@@ -88,6 +88,7 @@ final class PagedState<T> {
     this.loading = true,
     this.loadingMore = false,
     this.error,
+    this.errorCode,
     this.forbidden = false,
     this.moreError,
   });
@@ -101,6 +102,9 @@ final class PagedState<T> {
 
   /// Lỗi tải trang đầu (không có dữ liệu cũ để giữ).
   final String? error;
+
+  /// Mã lỗi máy chủ đi kèm [error] (nếu có).
+  final String? errorCode;
 
   /// 403: không có quyền xem.
   final bool forbidden;
@@ -119,12 +123,19 @@ typedef PageFetch<T> =
 /// Bộ điều khiển danh sách phân trang theo con trỏ: tải trang đầu, tải thêm,
 /// tải lại (giữ dữ liệu cũ trong lúc tải). Bỏ bản trùng mã khi nối trang.
 class PagedController<T> extends StateNotifier<PagedState<T>> {
-  PagedController(this._fetch, this._idOf) : super(const PagedState()) {
+  /// [errorText]: câu báo lỗi của tính năng dùng bộ điều khiển này.
+  PagedController(
+    this._fetch,
+    this._idOf, {
+    String Function(Object error) errorText = announcementFailureText,
+  }) : _errorText = errorText,
+       super(const PagedState()) {
     unawaited(reload());
   }
 
   final PageFetch<T> _fetch;
   final String Function(T item) _idOf;
+  final String Function(Object error) _errorText;
   int _generation = 0;
   bool _reloading = false;
 
@@ -168,7 +179,8 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
         if (!loaded) {
           state = PagedState<T>(
             loading: false,
-            error: announcementFailureText(failure),
+            error: _errorText(failure),
+            errorCode: failure.code,
             forbidden: failure.kind == FailureKind.forbidden,
           );
         }
@@ -238,7 +250,7 @@ class PagedController<T> extends StateNotifier<PagedState<T>> {
         items: state.items,
         nextCursor: cursor,
         loading: false,
-        moreError: announcementFailureText(failure),
+        moreError: _errorText(failure),
       ),
     );
   }

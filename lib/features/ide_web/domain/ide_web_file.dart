@@ -137,6 +137,26 @@ final class IdeWebFileException implements Exception {
 final class IdeWebFile {
   const IdeWebFile._(this.name, this.mime, this.bytes);
 
+  /// Tệp app tự tải từ máy chủ chat để lưu ra máy: cùng cách đặt tên an toàn
+  /// và chặn đuôi như tệp từ trang IDE, không giới hạn cỡ.
+  factory IdeWebFile.download({
+    required String name,
+    required String mime,
+    required List<int> bytes,
+  }) {
+    final safe = ideWebSafeFileName(name);
+    final extension = ideWebExtension(safe);
+    if (_blockedExtensions.contains(extension) ||
+        _blockedMimes.contains(mime.trim().toLowerCase())) {
+      throw const IdeWebFileException(IdeWebFileIssue.blocked);
+    }
+    return IdeWebFile._(
+      safe,
+      _mimeByExtension[extension] ?? 'application/octet-stream',
+      Uint8List.fromList(bytes),
+    );
+  }
+
   factory IdeWebFile.fromBridge({
     required String name,
     required String mime,

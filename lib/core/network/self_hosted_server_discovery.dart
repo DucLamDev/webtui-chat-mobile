@@ -241,6 +241,7 @@ final class SelfHostedServerDiscovery {
         // Báo lỗi app tự động và thông báo công ty; thiếu cờ = tắt / ẩn.
         clientErrors: capabilities['client_errors'] == true,
         announcements: capabilities['announcements'] == true,
+        invoices: capabilities['invoices'] == true,
         // Quản lý nhóm (vai trò, chế độ nhắn) và danh sách cuộc gọi; thiếu = tắt.
         groupManagement: capabilities['group_management'] == true,
         callHistory: capabilities['call_history'] == true,
@@ -499,6 +500,7 @@ final class SelfHostedCapabilities {
     this.userStatus = false,
     this.clientErrors = false,
     this.announcements = false,
+    this.invoices = false,
     this.groupManagement = false,
     this.callHistory = false,
   });
@@ -587,6 +589,9 @@ final class SelfHostedCapabilities {
   /// Máy chủ có Thông báo công ty (danh sách, xác nhận đã đọc).
   final bool announcements;
 
+  /// Máy chủ có Sổ hoá đơn của Bot Kế toán.
+  final bool invoices;
+
   /// Máy chủ có vai trò trong nhóm (trưởng / phó nhóm) và chế độ chỉ quản trị được nhắn.
   final bool groupManagement;
 
@@ -632,6 +637,7 @@ final class SelfHostedCapabilities {
       'user_status': userStatus,
       'client_errors': clientErrors,
       'announcements': announcements,
+      'invoices': invoices,
       'group_management': groupManagement,
       'call_history': callHistory,
     };
