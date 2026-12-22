@@ -80,6 +80,18 @@ String invoiceConfirmText(String problemCode) => switch (problemCode) {
   _ => tr('Tôi đã xem, đúng như vậy', 'I checked it, this is correct'),
 };
 
+/// Việc nên làm tiếp khi chưa có quyền dùng Sổ hoá đơn.
+String get invoiceAskAccessText => tr(
+  'Hãy nhờ quản trị tổ chức cấp quyền.',
+  'Ask an organization administrator for access.',
+);
+
+/// Việc nên làm tiếp khi tổ chức chưa bật bot.
+String get invoiceAskBotText => tr(
+  'Hãy nhờ quản trị máy chủ bật bot.',
+  'Ask a server administrator to turn it on.',
+);
+
 /// Câu báo lỗi dễ hiểu. Câu của máy chủ đã viết cho người dùng nên giữ nguyên
 /// khi đang dùng tiếng Việt.
 String invoiceFailureText(Object error) {

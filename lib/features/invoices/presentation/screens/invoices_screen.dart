@@ -185,6 +185,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
                   'Tổ chức này chưa bật Bot Kế toán',
                   'The accounting bot is not turned on',
                 ),
+                message: invoiceAskBotText,
               )
             : _content(loaded),
       ),
@@ -416,6 +417,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
         key: const Key('invoice_bot_off'),
         icon: WebTuiIcons.file,
         title: state.error!,
+        message: invoiceAskBotText,
       );
     }
     if (state.forbidden) {
@@ -426,6 +428,7 @@ class _InvoicesScreenState extends ConsumerState<InvoicesScreen> {
           'Bạn chưa được cấp quyền dùng Sổ hoá đơn',
           'You don\'t have access to invoices',
         ),
+        message: invoiceAskAccessText,
       );
     }
     if (state.error != null) {

@@ -163,7 +163,13 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
               'This invoice doesn\'t exist or you can\'t view it.',
             )
           : tr('Không tải được hoá đơn', 'Couldn\'t load the invoice'),
-      message: off || forbidden || missing ? '' : invoiceFailureText(failure),
+      message: off
+          ? invoiceAskBotText
+          : forbidden
+          ? invoiceAskAccessText
+          : missing
+          ? ''
+          : invoiceFailureText(failure),
       actionLabel: off || forbidden || missing ? null : tr('Thử lại', 'Retry'),
       onAction: _refresh,
     );

@@ -139,16 +139,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('invoice_empty')), findsOneWidget);
 
-      for (final (failure, key) in [
-        (fakeFailure(FailureKind.forbidden), 'invoice_forbidden'),
+      for (final (failure, key, next) in [
+        (
+          fakeFailure(FailureKind.forbidden),
+          'invoice_forbidden',
+          'Hãy nhờ quản trị tổ chức cấp quyền.',
+        ),
         (
           fakeFailure(FailureKind.notFound, code: 'INVOICE_BOT_OFF'),
           'invoice_bot_off',
+          'Hãy nhờ quản trị máy chủ bật bot.',
         ),
       ]) {
         await tester.pumpWidget(const SizedBox());
         await pumpInvoices(tester, FakeInvoiceRepository(listFailure: failure));
         expect(find.byKey(Key(key)), findsOneWidget);
+        expect(find.text(next), findsOneWidget);
         expect(find.byKey(const Key('invoice_search')), findsNothing);
       }
     });
@@ -375,6 +381,7 @@ void main() {
         find.text('Bạn chưa được cấp quyền dùng Sổ hoá đơn'),
         findsOneWidget,
       );
+      expect(find.text('Hãy nhờ quản trị tổ chức cấp quyền.'), findsOneWidget);
     });
   });
 
