@@ -79,6 +79,45 @@ void main() {
     );
   });
 
+  test('màu trang giấy: chữ trắng đủ rõ, nền tối không chìm vào thẻ', () {
+    addTearDown(() => WebTuiColors.apply(Brightness.light));
+    double contrast(Color a, Color b) {
+      final (x, y) = (a.computeLuminance() + 0.05, b.computeLuminance() + 0.05);
+      return x > y ? x / y : y / x;
+    }
+
+    for (final brightness in Brightness.values) {
+      WebTuiColors.apply(brightness);
+      for (final (name, mime) in const [
+        ('a.pdf', ''),
+        ('a.docx', ''),
+        ('a.xlsx', ''),
+        ('a.csv', ''),
+        ('a.pptx', ''),
+        ('a.zip', ''),
+        ('a.json', ''),
+        ('a.md', ''),
+        ('a.txt', ''),
+        ('a', 'image/heic'),
+        ('a', 'video/mp4'),
+        ('a', 'audio/mpeg'),
+      ]) {
+        final page = fileTypeColor(name, mimeType: mime);
+        final reason = '$name $mime $brightness';
+        expect(
+          contrast(page, Colors.white),
+          greaterThanOrEqualTo(4.5),
+          reason: reason,
+        );
+        expect(
+          contrast(page, WebTuiColors.surface),
+          greaterThanOrEqualTo(3),
+          reason: reason,
+        );
+      }
+    }
+  });
+
   testWidgets('tin mình và tin người khác cùng một kiểu thẻ, vừa bề ngang', (
     tester,
   ) async {

@@ -36,39 +36,56 @@ String fileTypeLabel(String name) {
       : '';
 }
 
-/// Màu trang giấy theo loại tệp, cùng bảng màu với bản web.
+/// Màu trang giấy theo loại tệp, cùng bảng màu với bản web. Nền tối dùng màu
+/// sáng hơn một bậc để trang giấy tách khỏi thẻ mà chữ trắng vẫn đủ rõ.
 Color fileTypeColor(String name, {String mimeType = ''}) {
   final mime = mimeType.trim().toLowerCase();
-  return switch (_extensionOf(name)) {
-    'pdf' => const Color(0xFFDC2626),
+  final (light, dark) = switch (_extensionOf(name)) {
+    'pdf' => (0xFFDC2626, 0xFFDF2B29),
     'doc' ||
     'docx' ||
     'docm' ||
     'dot' ||
     'dotx' ||
     'odt' ||
-    'rtf' => const Color(0xFF1D4ED8),
-    'xls' || 'xlsx' || 'xlsm' || 'ods' => const Color(0xFF15803D),
-    'csv' => const Color(0xFF0F766E),
+    'rtf' => (0xFF1D4ED8, 0xFF336AF5),
+    'xls' || 'xlsx' || 'xlsm' || 'ods' => (0xFF15803D, 0xFF1E8542),
+    'csv' => (0xFF0F766E, 0xFF238179),
     'ppt' ||
     'pptx' ||
     'pps' ||
     'ppsx' ||
     'odp' ||
-    'key' => const Color(0xFFC2410C),
+    'key' => (0xFFC2410C, 0xFFCB4A1A),
     'zip' ||
     'rar' ||
     '7z' ||
     'tar' ||
     'gz' ||
     'tgz' ||
-    'bz2' => const Color(0xFF92400E),
-    _ when mime == 'application/pdf' => const Color(0xFFDC2626),
-    _ when mime.startsWith('image/') => const Color(0xFF047857),
-    _ when mime.startsWith('video/') => const Color(0xFFBE185D),
-    _ when mime.startsWith('audio/') => const Color(0xFF6D28D9),
-    _ => const Color(0xFF475569),
+    'bz2' => (0xFF92400E, 0xFFB35D31),
+    'css' ||
+    'go' ||
+    'html' ||
+    'js' ||
+    'json' ||
+    'php' ||
+    'py' ||
+    'sh' ||
+    'sql' ||
+    'ts' ||
+    'tsx' ||
+    'xml' ||
+    'yaml' ||
+    'yml' => (0xFF0E7490, 0xFF1F7E9A),
+    'md' || 'markdown' => (0xFF334155, 0xFF66758C),
+    _ when mime == 'application/pdf' => (0xFFDC2626, 0xFFDF2B29),
+    _ when mime.startsWith('image/') => (0xFF047857, 0xFF1D8462),
+    _ when mime.startsWith('video/') => (0xFFBE185D, 0xFFD4336E),
+    _ when mime.startsWith('audio/') => (0xFF6D28D9, 0xFF874DFB),
+    _ => (0xFF475569, 0xFF67768B),
   };
+  return Color(WebTuiColors.brightness == Brightness.dark ? dark : light);
 }
 
 /// Trang giấy gấp góc in đuôi tệp, màu theo loại. Tệp không có đuôi ngắn thì
@@ -145,7 +162,8 @@ class _FileTypePagePainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          stops: const [0.4, 1],
+          // Sáng dần từ dưới dòng chữ trở xuống, chữ trắng không bị nhạt.
+          stops: const [0.72, 1],
           colors: [color, Color.lerp(color, Colors.white, 0.16)!],
         ).createShader(const Rect.fromLTWH(0, 0, 42, 52)),
     );
