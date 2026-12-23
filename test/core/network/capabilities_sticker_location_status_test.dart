@@ -40,6 +40,12 @@ SelfHostedCapabilities _caps(Map<String, Object?> extra) =>
     ).capabilities;
 
 void main() {
+  test('cờ Sổ hoá đơn: thiếu = tắt, lưu lại được', () {
+    expect(_caps(const {}).invoices, isFalse);
+    expect(_caps(const {'invoices': true}).invoices, isTrue);
+    expect(_caps(const {'invoices': true}).toJson()['invoices'], isTrue);
+  });
+
   test('thiếu cờ nhãn dán / vị trí / trạng thái = ẩn', () {
     final caps = _caps(const {});
     expect(caps.stickers, isFalse);

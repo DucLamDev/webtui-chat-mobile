@@ -5401,6 +5401,16 @@ class _MessageRow extends StatelessWidget {
               children: [
                 if (senderName != null) _SenderName(name: senderName!),
                 card,
+                // Ảnh, tệp đính kèm tin có thẻ đứng dưới thẻ.
+                if (message.attachments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: WebTuiSpacing.xs),
+                    child: _MessageAttachmentList(
+                      attachments: message.attachments,
+                      outgoing: false,
+                      timeLabel: mediaTimeLabel,
+                    ),
+                  ),
                 if (reactions.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: WebTuiSpacing.xs),

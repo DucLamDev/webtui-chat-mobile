@@ -406,6 +406,43 @@ void main() {
     expect(controller.state.unreadBadgeCount(), 1);
   });
 
+  test('kênh có phòng riêng (Bot Kế toán): tin trong phòng cộng lên dòng kênh, '
+      'mở phòng là hết', () async {
+    final repository = _FakeConversationRepository(
+      channels: [
+        _summary(
+          id: 'bot',
+          channelId: 'bot',
+          kind: ConversationKind.channel,
+          isAutomation: true,
+          privateSessionMode: true,
+          sessionChannelId: 'room',
+          slug: 'bot-ke-toan',
+          unread: 1,
+        ),
+      ],
+    );
+    final realtime = _FakeRealtimeRepository();
+    final controller = _controller(
+      repository,
+      realtime: realtime,
+      automationEnabled: true,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(realtime.watched.last, contains('room'));
+
+    realtime.emitMessage('room', id: 'm-1', body: 'Đã vào sổ');
+    await Future<void>.delayed(Duration.zero);
+
+    final row = controller.state.channels.single;
+    expect(row.unreadCount, 2);
+    expect(row.preview, 'Đã vào sổ');
+
+    controller.markConversationOpened(row);
+    expect(controller.state.channels.single.unreadCount, 0);
+  });
+
   test(
     'dòng phụ chat 1-1: tin bí mật không lộ nội dung, tin rỗng giữ dòng cũ',
     () async {
@@ -1686,6 +1723,7 @@ ConversationSummary _summary({
   int unread = 0,
   bool isAutomation = false,
   bool privateSessionMode = false,
+  String? sessionChannelId,
   String? slug,
   DateTime? updatedAt,
   DateTime? pinnedAt,
@@ -1707,6 +1745,7 @@ ConversationSummary _summary({
     membershipStatus: membership,
     isAutomation: isAutomation,
     privateSessionMode: privateSessionMode,
+    sessionChannelId: sessionChannelId,
     slug: slug,
     favorite: pinnedAt != null,
     pinnedAt: pinnedAt,

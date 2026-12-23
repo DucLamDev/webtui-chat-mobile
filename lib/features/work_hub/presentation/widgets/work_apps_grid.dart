@@ -12,6 +12,8 @@ import '../../../../design_system/tokens/webtui_colors.dart';
 import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../announcements/presentation/announcement_routes.dart';
 import '../../../announcements/presentation/controllers/announcement_providers.dart';
+import '../../../invoices/presentation/controllers/invoice_providers.dart';
+import '../../../invoices/presentation/invoice_routes.dart';
 import '../../../scheduled_items/presentation/screens/scheduled_items_screen.dart';
 import '../../application/use_cases/work_hub_use_cases.dart';
 import '../../domain/entities/work_hub.dart';
@@ -187,6 +189,18 @@ class WorkAppsSection extends ConsumerWidget {
                   ?.pendingCount ??
               0
         : 0;
+    // Ô Sổ hoá đơn: máy chủ có cờ và mình có ít nhất một quyền.
+    final invoices =
+        ref.watch(invoicesEnabledProvider) &&
+        (ref
+                .watch(invoiceOptionsProvider(workspaceId))
+                .valueOrNull
+                ?.access
+                .any ??
+            false);
+    final waitingInvoices = invoices
+        ? ref.watch(invoiceBadgeProvider(workspaceId))
+        : 0;
     final items = <Widget>[
       if (workHub)
         _AppTile(
@@ -222,6 +236,18 @@ class WorkAppsSection extends ConsumerWidget {
           color: workAppTeal,
           badge: pendingAnnouncements,
           onTap: () => context.push(announcementsListLocation(workspaceId)),
+        ),
+      if (invoices)
+        _AppTile(
+          key: const Key('app_invoices'),
+          icon: Icons.receipt_long_rounded,
+          label: tr('Sổ hoá đơn', 'Invoices'),
+          color: workAppViolet,
+          badge: waitingInvoices,
+          onTap: () async {
+            await context.push(invoicesLocation(workspaceId));
+            if (context.mounted) bumpInvoices(ref.read);
+          },
         ),
       // Đường dẫn hẹn giờ / nhắc có từ lâu ở máy chủ; máy chủ cũ thì màn tự báo
       // "chưa hỗ trợ", nên ô luôn hiện.

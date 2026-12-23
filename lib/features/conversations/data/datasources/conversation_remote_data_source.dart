@@ -1389,6 +1389,11 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     'private_session_mode',
     'privateSessionMode',
   ]);
+  // Có khoá (kể cả "") = dòng kênh hiện theo phòng riêng.
+  final sessionChannelId = field(map, const [
+    'session_channel_id',
+    'sessionChannelId',
+  ])?.toString().trim();
   // Nhóm (không phải chat 1-1 / bot thông báo): "Tên: nội dung" như Zalo.
   // Máy chủ cũ không trả tin cuối cho nhóm thì rơi về mô tả nhóm.
   final groupPreview =
@@ -1437,6 +1442,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     unreadCount: channelUnreadCount(
       intField(map, const ['unread_count', 'unreadCount']),
       privateSessionMode: privateSessionMode,
+      sessionChannelId: sessionChannelId,
     ),
     favorite:
         boolField(map, const ['is_favorite', 'favorite']) ||
@@ -1453,6 +1459,7 @@ ConversationSummary _channelFromMap(JsonMap map, {String? currentUserId}) {
     canLeave: boolField(map, const ['can_leave', 'canLeave']),
     canDelete: boolField(map, const ['can_delete', 'canDelete']),
     privateSessionMode: privateSessionMode,
+    sessionChannelId: sessionChannelId,
     isAutomation: boolField(map, const ['is_automation', 'isAutomation']),
     noticeBot: noticeBot,
     e2ee: boolField(map, const ['e2ee']),

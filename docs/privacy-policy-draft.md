@@ -14,6 +14,10 @@ Webtui Chat processes:
   (coordinates and accuracy, as a chat message to that conversation) only after
   you tap "Send this location". The app does
   not track your location in the background and does not read it at any other time.
+- Company invoices, only when the organization turns on the accounting bot:
+  files, links, and photos you send to the bot, the details read from them
+  (seller, buyer, tax IDs, amounts), and your notes. You and the organization's
+  accounting staff can see them.
 - Busy status (optional): the Busy flag, note, and end time you set are visible
   to colleagues in the same workspace; Busy does not mute notifications.
 - Device and session data such as app-generated device ID, refresh session, FCM token, platform, app version, and release channel.

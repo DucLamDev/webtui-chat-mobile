@@ -425,6 +425,9 @@ enum MessageCardOpenTargetType {
   inboxConversation,
   deviceApproval,
   callBack,
+
+  /// Một hoá đơn trong Sổ hoá đơn.
+  invoice,
 }
 
 /// Chế độ gọi của đích `call_back`.
@@ -443,6 +446,7 @@ final class MessageCardOpenTarget {
     this.sessionId,
     this.userId,
     this.callMode,
+    this.invoiceId,
     this.deepLink,
   });
 
@@ -456,6 +460,7 @@ final class MessageCardOpenTarget {
   final String? sessionId;
   final String? userId;
   final MessageCardCallMode? callMode;
+  final String? invoiceId;
 
   /// Chỉ để dự phòng; app ưu tiên [type] và các id.
   final String? deepLink;
@@ -665,6 +670,7 @@ MessageCardOpenTarget? _openTarget(Object? raw) {
     'inbox_conversation' => MessageCardOpenTargetType.inboxConversation,
     'device_approval' => MessageCardOpenTargetType.deviceApproval,
     'call_back' => MessageCardOpenTargetType.callBack,
+    'invoice' => MessageCardOpenTargetType.invoice,
     _ => null,
   };
   if (type == null) return null;
@@ -689,6 +695,7 @@ MessageCardOpenTarget? _openTarget(Object? raw) {
   final conversationId = id('conversation_id');
   final sessionId = id('session_id');
   final userId = id('user_id');
+  final invoiceId = id('invoice_id');
   final callMode = switch (_text(map['call_mode'], 16)) {
     'audio' => MessageCardCallMode.audio,
     'video' => MessageCardCallMode.video,
@@ -709,6 +716,7 @@ MessageCardOpenTarget? _openTarget(Object? raw) {
     MessageCardOpenTargetType.deviceApproval => sessionId != null,
     MessageCardOpenTargetType.callBack =>
       channelId != null && userId != null && callMode != null,
+    MessageCardOpenTargetType.invoice => invoiceId != null,
   };
   if (!complete) return null;
   return MessageCardOpenTarget(
@@ -722,6 +730,7 @@ MessageCardOpenTarget? _openTarget(Object? raw) {
     sessionId: sessionId,
     userId: userId,
     callMode: callMode,
+    invoiceId: invoiceId,
     deepLink: deepLinkText.isEmpty ? null : deepLinkText,
   );
 }

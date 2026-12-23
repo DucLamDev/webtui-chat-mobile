@@ -373,6 +373,7 @@ Map<String, Object?> _conversationToJson(ConversationSummary item) {
     'canLeave': item.canLeave,
     'canDelete': item.canDelete,
     'privateSessionMode': item.privateSessionMode,
+    'sessionChannelId': item.sessionChannelId,
     'isAutomation': item.isAutomation,
     'noticeBot': item.noticeBot,
     'e2ee': item.e2ee,
@@ -412,6 +413,7 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
     unreadCount: channelUnreadCount(
       _int(json['unreadCount']),
       privateSessionMode: _bool(json['privateSessionMode']),
+      sessionChannelId: json['sessionChannelId']?.toString(),
     ),
     favorite: _bool(json['favorite']) || _dateTime(json['pinnedAt']) != null,
     muted: _bool(json['muted']),
@@ -431,6 +433,7 @@ ConversationSummary _conversationFromJson(Map<String, Object?> json) {
     canLeave: _bool(json['canLeave']),
     canDelete: _bool(json['canDelete']),
     privateSessionMode: _bool(json['privateSessionMode']),
+    sessionChannelId: json['sessionChannelId']?.toString(),
     isAutomation: _bool(json['isAutomation']),
     noticeBot: _bool(json['noticeBot']),
     e2ee: _bool(json['e2ee']),

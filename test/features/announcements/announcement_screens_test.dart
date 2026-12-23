@@ -14,6 +14,7 @@ import 'package:webtui_chat/features/announcements/presentation/controllers/anno
 import 'package:webtui_chat/features/announcements/presentation/screens/announcement_detail_screen.dart';
 import 'package:webtui_chat/features/announcements/presentation/screens/announcements_screen.dart';
 import 'package:webtui_chat/features/announcements/presentation/widgets/announcement_widgets.dart';
+import 'package:webtui_chat/features/invoices/presentation/controllers/invoice_providers.dart';
 import 'package:webtui_chat/features/work_hub/presentation/controllers/work_hub_providers.dart';
 import 'package:webtui_chat/features/work_hub/presentation/widgets/work_apps_grid.dart';
 
@@ -1088,6 +1089,7 @@ void main() {
           workHubEnabledProvider.overrideWithValue(false),
           announcementRepositoryProvider.overrideWithValue(repo),
           announcementsEnabledProvider.overrideWithValue(enabled),
+          invoicesEnabledProvider.overrideWithValue(false),
         ],
         child: MaterialApp(
           theme: WebTuiTheme.light(),

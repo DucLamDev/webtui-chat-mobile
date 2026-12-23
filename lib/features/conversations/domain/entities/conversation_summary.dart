@@ -33,6 +33,7 @@ final class ConversationSummary {
     this.canLeave = false,
     this.canDelete = false,
     this.privateSessionMode = false,
+    this.sessionChannelId,
     this.isAutomation = false,
     this.noticeBot = false,
     this.e2ee = false,
@@ -79,6 +80,12 @@ final class ConversationSummary {
   /// (`can_delete`). Máy chủ cũ không trả cờ → `false`.
   final bool canDelete;
   final bool privateSessionMode;
+
+  /// Phòng riêng của mình dưới kênh phiên riêng, máy chủ trả ở
+  /// `session_channel_id` cho kênh hiện hoạt động của phòng đó lên chính dòng
+  /// này (Bot Kế toán): `""` = chưa có phòng, `null` = kênh không dùng (kiểu cũ
+  /// hoặc máy chủ cũ).
+  final String? sessionChannelId;
   final bool isAutomation;
 
   /// Kênh chat riêng của bot thông báo (chỉ đọc).
@@ -191,6 +198,7 @@ final class ConversationSummary {
       canLeave: canLeave,
       canDelete: canDelete,
       privateSessionMode: privateSessionMode,
+      sessionChannelId: sessionChannelId,
       isAutomation: isAutomation,
       noticeBot: noticeBot,
       e2ee: e2ee,
@@ -237,6 +245,7 @@ final class ConversationSummary {
       canLeave: canLeave,
       canDelete: canDelete,
       privateSessionMode: privateSessionMode,
+      sessionChannelId: sessionChannelId,
       isAutomation: isAutomation,
       noticeBot: noticeBot,
       slug: slug,
