@@ -115,22 +115,34 @@ class WebTuiMessageBubble extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (reactions.isNotEmpty) ...[
-                  const SizedBox(height: WebTuiSpacing.xs),
-                  Wrap(
-                    spacing: WebTuiSpacing.xs,
-                    runSpacing: WebTuiSpacing.xs,
-                    children: [
-                      for (final reaction in reactions)
-                        _ReactionChip(label: reaction),
-                    ],
-                  ),
-                ],
+                if (reactions.isNotEmpty)
+                  WebTuiReactionChips(reactions: reactions),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// Hàng cảm xúc dưới một tin (bong bóng chữ, thẻ tệp, ảnh).
+class WebTuiReactionChips extends StatelessWidget {
+  const WebTuiReactionChips({required this.reactions, super.key});
+
+  final List<String> reactions;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: WebTuiSpacing.xs),
+      child: Wrap(
+        spacing: WebTuiSpacing.xs,
+        runSpacing: WebTuiSpacing.xs,
+        children: [
+          for (final reaction in reactions) _ReactionChip(label: reaction),
+        ],
+      ),
     );
   }
 }

@@ -65,6 +65,7 @@ import '../widgets/message_action_overlay.dart';
 import '../widgets/message_cards/message_card_view.dart';
 import '../widgets/message_cards/streaming_message_bubble.dart';
 import '../widgets/message_extras_widgets.dart';
+import '../widgets/message_file_card.dart';
 import '../widgets/message_media_widgets.dart';
 import '../widgets/message_parts/location_message_card.dart';
 import '../widgets/message_parts/secret_message_widgets.dart';
@@ -4320,7 +4321,7 @@ class _AttachmentQueuePreview extends StatelessWidget {
                         ),
                         Text(
                           [
-                            if (size != null) _formatBytes(size),
+                            if (size != null) messageFileSizeText(size),
                             item.compressing
                                 ? tr('Đang nén…', 'Compressing…')
                                 : _attachmentUploadLabel(item.status),
@@ -4392,6 +4393,18 @@ class _PendingAttachmentPreview extends StatelessWidget {
   }
 
   Widget _fallback() {
+    final file = item.uploadedFile;
+    final kind =
+        item.picked?.kind ??
+        item.attachment?.kind ??
+        MessageAttachmentKind.file;
+    if (kind == MessageAttachmentKind.file) {
+      return FileTypePage(
+        name: file?.name ?? item.picked?.fileName ?? '',
+        mimeType: file?.mimeType ?? item.picked?.mimeType ?? '',
+        width: 36,
+      );
+    }
     return SizedBox.square(
       dimension: 44,
       child: DecoratedBox(
@@ -5489,6 +5502,9 @@ class _MessageRow extends StatelessWidget {
     // xem trước liên kết dưới bong bóng chữ.
     final parts = <Widget>[
       ?attachmentList,
+      // Tin chỉ có tệp / ảnh: không có bong bóng chữ để mang cảm xúc.
+      if (attachmentList != null && bubble == null && reactions.isNotEmpty)
+        WebTuiReactionChips(reactions: reactions),
       if (bubble != null)
         Padding(
           padding: EdgeInsets.only(
@@ -6074,7 +6090,7 @@ class _MessageAttachmentList extends StatelessWidget {
   /// Giờ gửi hiện trên góc dưới phải của ảnh / video cuối của tin.
   final String? timeLabel;
 
-  /// Tiến độ nén / tải của tin đang gửi (phủ lên video tạm).
+  /// Tiến độ nén / tải của tin đang gửi (phủ lên video tạm, ghi trên thẻ tệp).
   final double? uploadProgress;
   final String? uploadStage;
 
@@ -6174,8 +6190,8 @@ class _MessageAttachmentList extends StatelessWidget {
               child: attachment.isImage
                   ? MessageFileAttachmentView(
                       attachment: attachment,
-                      outgoing: outgoing,
                       apiBaseUri: networkScope?.apiBaseUri,
+                      uploadProgress: uploadProgress,
                     )
                   : attachment.isAudio
                   ? VoiceAttachmentWithTranscript(
@@ -6199,8 +6215,8 @@ class _MessageAttachmentList extends StatelessWidget {
                     )
                   : MessageFileAttachmentView(
                       attachment: attachment,
-                      outgoing: outgoing,
                       apiBaseUri: networkScope?.apiBaseUri,
+                      uploadProgress: uploadProgress,
                     ),
             ),
           if (hiddenAttachmentCount > 0)
@@ -6769,22 +6785,6 @@ String _attachmentUploadLabel(MessageAttachmentUploadStatus status) {
     MessageAttachmentUploadStatus.failed => tr('Lỗi tải lên', 'Upload failed'),
     MessageAttachmentUploadStatus.canceled => tr('Đã hủy', 'Canceled'),
   };
-}
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) {
-    return '$bytes B';
-  }
-  final kb = bytes / 1024;
-  if (kb < 1024) {
-    return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
-  }
-  final mb = kb / 1024;
-  if (mb < 1024) {
-    return '${mb.toStringAsFixed(mb < 10 ? 1 : 0)} MB';
-  }
-  final gb = mb / 1024;
-  return '${gb.toStringAsFixed(gb < 10 ? 1 : 0)} GB';
 }
 
 String _formatVoiceDuration(Duration value) {
