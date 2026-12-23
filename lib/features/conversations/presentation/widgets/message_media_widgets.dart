@@ -34,8 +34,10 @@ import '../../domain/entities/chat_message.dart';
 import '../../domain/entities/message_voice.dart';
 import '../controllers/media_cache_providers.dart';
 import '../controllers/media_gallery_saver.dart';
+import '../controllers/message_file_saver.dart';
 import '../controllers/message_video_stream.dart';
 import '../controllers/voice_playback_link.dart';
+import 'message_file_card.dart';
 
 export '../../data/files/attachment_media_cache_keys.dart'
     show attachmentDownloadUri, attachmentThumbnailUri, galleryFileName;
@@ -2444,138 +2446,150 @@ class _MessageLocalVideoPreviewState extends State<MessageLocalVideoPreview> {
   }
 }
 
+/// Thẻ tệp (PDF, Word, zip...) của tin nhắn: bấm thẻ để tải về rồi mở, bấm nút
+/// vuông để lưu về máy.
 class MessageFileAttachmentView extends ConsumerStatefulWidget {
   const MessageFileAttachmentView({
     required this.attachment,
-    required this.outgoing,
     this.apiBaseUri,
+    this.uploadProgress,
     super.key,
   });
 
   final MessageAttachment attachment;
-  final bool outgoing;
   final Uri? apiBaseUri;
+
+  /// Tiến độ gửi 0..1 của tin tạm; `null`: không gửi.
+  final double? uploadProgress;
 
   @override
   ConsumerState<MessageFileAttachmentView> createState() =>
       _MessageFileAttachmentViewState();
 }
 
+enum _FileJob { opening, saving }
+
 class _MessageFileAttachmentViewState
     extends ConsumerState<MessageFileAttachmentView> {
-  bool _opening = false;
+  _FileJob? _job;
 
-  Future<void> _open() async {
-    if (_opening) return;
+  /// Phần đã tải (0..1) của việc đang chạy; `null`: chưa biết.
+  double? _received;
+
+  void _onProgress(int received, int total) {
+    if (total <= 0 || !mounted) return;
+    final next = received / total;
+    // Chỉ vẽ lại khi phần trăm đổi.
+    if (_percent(next) == _percent(_received ?? -1)) return;
+    setState(() => _received = next);
+  }
+
+  static int _percent(double value) => (value * 100).floor();
+
+  Future<void> _run(_FileJob job) async {
+    if (_job != null) return;
+    final file = widget.attachment.file;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void notify(String message) => messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
     final uri = attachmentDownloadUri(widget.attachment, widget.apiBaseUri);
     if (uri == null) {
-      _showFailure(tr('Đường dẫn tệp không hợp lệ.', 'Invalid file path.'));
+      notify(tr('Đường dẫn tệp không hợp lệ.', 'Invalid file path.'));
       return;
     }
-    setState(() => _opening = true);
+    // Giữ sẵn bộ lưu: rời phòng chat giữa chừng thì tệp vẫn được lưu xong.
+    final saver = ref.read(messageFileSaverProvider);
+    setState(() {
+      _job = job;
+      _received = null;
+    });
     try {
       final target = await _downloadAttachmentFile(
         ref.read,
         attachment: widget.attachment,
         uri: uri,
         apiBaseUri: widget.apiBaseUri,
-        originalName: widget.attachment.file.name,
+        originalName: file.name,
+        onProgress: _onProgress,
       );
+      if (job == _FileJob.saving) {
+        switch (await saver.save(target, name: file.name)) {
+          case MessageFileSaveResult.saved:
+            notify(
+              tr(
+                'Đã lưu vào thư mục Tải về của máy.',
+                'Saved to your Downloads folder.',
+              ),
+            );
+            return;
+          case MessageFileSaveResult.shared:
+            return;
+          case MessageFileSaveResult.failed:
+            throw StateError('save failed');
+          case MessageFileSaveResult.unsupported:
+            if (!mounted) throw StateError('save unsupported');
+            notify(
+              tr(
+                'Máy này chưa lưu thẳng được: mở bằng ứng dụng khác để lưu.',
+                "This device can't save it directly: opening another app to save.",
+              ),
+            );
+        }
+      }
       // Đã rời màn trong lúc tải thì không bật app khác lên.
       if (!mounted) return;
-      final opened = await OpenFilex.open(
-        target.path,
-        type: widget.attachment.file.mimeType,
-      );
+      final opened = await OpenFilex.open(target.path, type: file.mimeType);
       if (opened.type != ResultType.done) {
         throw StateError(opened.message);
       }
     } on Object {
-      _showFailure(
-        tr(
-          'Không thể tải hoặc mở tệp này trên thiết bị.',
-          'Couldn\'t download or open this file on your device.',
-        ),
-      );
+      if (job == _FileJob.saving) {
+        notify(
+          tr(
+            'Không lưu được tệp. Kiểm tra mạng rồi thử lại.',
+            "Couldn't save the file. Check your connection and try again.",
+          ),
+        );
+      } else if (mounted) {
+        notify(
+          tr(
+            'Không thể tải hoặc mở tệp này trên thiết bị.',
+            'Couldn\'t download or open this file on your device.',
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _opening = false);
+      if (mounted) setState(() => _job = null);
     }
-  }
-
-  void _showFailure(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 270),
-      child: Material(
-        color: widget.outgoing
-            ? WebTuiColors.messageOutgoing
-            : WebTuiColors.surface,
-        borderRadius: BorderRadius.circular(WebTuiRadii.lg),
-        child: InkWell(
-          onTap: _opening ? null : _open,
-          borderRadius: BorderRadius.circular(WebTuiRadii.lg),
-          child: Padding(
-            padding: const EdgeInsets.all(WebTuiSpacing.sm),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox.square(
-                  dimension: 38,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: WebTuiColors.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(WebTuiRadii.md),
-                    ),
-                    child: Center(
-                      child: _opening
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              CupertinoIcons.doc_fill,
-                              size: 20,
-                              color: WebTuiColors.primary,
-                            ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: WebTuiSpacing.sm),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.attachment.file.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: WebTuiTypography.labelSmall.copyWith(
-                          color: WebTuiColors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        '${_formatByteSize(widget.attachment.file.byteSize)} · ${tr('Nhấn để mở', 'Tap to open')}',
-                        style: WebTuiTypography.labelSmall.copyWith(
-                          color: WebTuiColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+    final file = widget.attachment.file;
+    final uploaded = widget.uploadProgress;
+    final received = _received;
+    final onServer = file.downloadPath.trim().isNotEmpty;
+    return MessageFileCard(
+      name: file.name,
+      byteSize: file.byteSize,
+      mimeType: file.mimeType,
+      status: uploaded != null
+          ? tr(
+              'Đang tải lên ${_percent(uploaded)}%',
+              'Uploading ${_percent(uploaded)}%',
+            )
+          : _job == null
+          ? null
+          : received == null
+          ? tr('Đang tải về…', 'Downloading…')
+          : tr(
+              'Đang tải về ${_percent(received)}%',
+              'Downloading ${_percent(received)}%',
             ),
-          ),
-        ),
-      ),
+      progress: uploaded ?? received,
+      onOpen: onServer ? () => unawaited(_run(_FileJob.opening)) : null,
+      onSave: onServer ? () => unawaited(_run(_FileJob.saving)) : null,
     );
   }
 }
@@ -2678,6 +2692,7 @@ Future<File> _downloadAttachmentFile(
   required Uri? apiBaseUri,
   required String originalName,
   String purpose = 'file',
+  void Function(int receivedBytes, int totalBytes)? onProgress,
 }) async {
   final binding = await _captureAttachmentDownloadBinding(
     read: read,
@@ -2703,6 +2718,7 @@ Future<File> _downloadAttachmentFile(
       accept: attachment.file.mimeType,
       bearerToken: binding.bearerToken,
       isStillCurrent: binding.isStillCurrent,
+      onProgress: onProgress,
     ),
   );
   if (!await binding.isStillCurrent()) {
@@ -3034,14 +3050,4 @@ String _rateLabel(double value) {
   return value == value.roundToDouble()
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(1);
-}
-
-String _formatByteSize(int bytes) {
-  if (bytes >= 1024 * 1024) {
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-  if (bytes >= 1024) {
-    return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  }
-  return '$bytes B';
 }

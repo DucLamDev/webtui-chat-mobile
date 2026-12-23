@@ -91,6 +91,10 @@ String ideWebExtension(String name) {
   return dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
 }
 
+/// MIME để lưu tệp ra máy, chỉ theo đuôi tên.
+String ideWebMimeTypeFor(String name) =>
+    _mimeByExtension[ideWebExtension(name)] ?? 'application/octet-stream';
+
 /// Bỏ đường dẫn, ký tự điều khiển, ký tự định dạng Unicode (đảo chiều chữ như
 /// U+202E, ẩn như U+200B), dấu chấm / cách ở hai đầu; giữ đuôi khi cắt ngắn.
 String ideWebSafeFileName(String raw) {
@@ -152,7 +156,7 @@ final class IdeWebFile {
     }
     return IdeWebFile._(
       safe,
-      _mimeByExtension[extension] ?? 'application/octet-stream',
+      ideWebMimeTypeFor(safe),
       Uint8List.fromList(bytes),
     );
   }
@@ -186,11 +190,7 @@ final class IdeWebFile {
     if (bytes.length > ideWebMaxFileBytes) {
       throw const IdeWebFileException(IdeWebFileIssue.tooLarge);
     }
-    return IdeWebFile._(
-      safe,
-      _mimeByExtension[extension] ?? 'application/octet-stream',
-      bytes,
-    );
+    return IdeWebFile._(safe, ideWebMimeTypeFor(safe), bytes);
   }
 
   final String name;

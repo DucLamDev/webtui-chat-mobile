@@ -108,6 +108,9 @@ ChatMessage harnessMedia(
   required DateTime at,
   required String mime,
   required String name,
+  int byteSize = 1000,
+  String? downloadPath,
+  List<MessageReactionSummary> reactions = const [],
   String body = '',
   String? localPath,
   int? width,
@@ -124,6 +127,7 @@ ChatMessage harnessMedia(
     senderId: mine ? 'me' : 'peer',
     isMine: mine,
     metadata: metadata,
+    reactions: reactions,
     attachments: [
       MessageAttachment(
         id: 'att-$id',
@@ -135,8 +139,8 @@ ChatMessage harnessMedia(
           id: 'file-$id',
           name: name,
           mimeType: mime,
-          byteSize: 1000,
-          downloadPath: '/files/$id',
+          byteSize: byteSize,
+          downloadPath: downloadPath ?? '/files/$id',
           createdAt: at,
           localPath: localPath,
           width: width,
@@ -151,6 +155,7 @@ ChatMessage harnessMedia(
 Future<void> pumpChatRoom(
   WidgetTester tester, {
   required List<ChatMessage> messages,
+  List<MessageAttachmentUploadItem> pendingAttachments = const [],
   String draft = '',
   String? seenMessageId,
   bool withAppBar = false,
@@ -208,6 +213,7 @@ Future<void> pumpChatRoom(
   final state = ChatRoomState(
     scope: harnessScope,
     messages: messages,
+    pendingAttachments: pendingAttachments,
     currentUserId: 'me',
     draft: draft,
   );

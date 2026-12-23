@@ -3,6 +3,16 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.95.0 · 23/12/2026
+### Tin nhắn tệp kiểu Zalo, lưu tệp về máy bằng một nút
+- Tệp gửi trong chat (PDF, Word, Excel, PowerPoint, zip...) hiện thành thẻ gọn: trang giấy in đuôi tệp, mỗi loại một màu,
+  tên tệp tối đa hai dòng, dung lượng. Tin của mình và của người khác cùng một kiểu thẻ.
+- Chạm thẻ để mở tệp. Nút vuông ở góc phải để lưu về máy: Android 10 trở lên lưu vào thư mục Tải về, iPhone mở bảng chia
+  sẻ để chọn "Lưu vào Tệp", Android cũ hơn mở bằng ứng dụng khác để lưu.
+- Thẻ ghi phần trăm khi đang gửi hoặc đang tải về. Rời phòng chat giữa chừng thì tệp vẫn được lưu xong.
+- Cảm xúc nay hiện cả dưới tin chỉ có tệp hoặc ảnh (trước đây app không hiện).
+- Ô tệp chờ gửi trong ô soạn tin và tệp trong Ghi chú dùng cùng kiểu này.
+
 ## 1.94.0 · 22/12/2026
 ### Sổ hoá đơn: xem lại hoá đơn đã gửi cho Bot Kế toán
 - Tab Công việc có ô "Sổ hoá đơn": nhân viên xem hoá đơn mình đã gửi cho Bot Kế toán, kế toán xem được tất cả. Số trên ô

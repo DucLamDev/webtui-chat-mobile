@@ -405,7 +405,6 @@ class _FileRow extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: MessageFileAttachmentView(
           attachment: attachment,
-          outgoing: false,
           apiBaseUri: apiBaseUri,
         ),
       ),

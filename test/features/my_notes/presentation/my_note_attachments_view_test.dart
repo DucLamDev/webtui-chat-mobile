@@ -62,7 +62,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Báo cáo.pdf'), findsOneWidget);
-    expect(find.textContaining('2.0 KB'), findsOneWidget);
+    expect(find.textContaining('2,0 KB'), findsOneWidget);
   });
 
   testWidgets('một ảnh thì hiện rộng cả hàng', (tester) async {
