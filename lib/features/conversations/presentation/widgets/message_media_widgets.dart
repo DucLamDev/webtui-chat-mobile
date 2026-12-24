@@ -42,12 +42,15 @@ import 'message_file_card.dart';
 export '../../data/files/attachment_media_cache_keys.dart'
     show attachmentDownloadUri, attachmentThumbnailUri, galleryFileName;
 
+/// Mở màn xem ảnh. Ảnh chưa gửi thì đặt [canSave] là false: ảnh đang ở sẵn
+/// trên máy nên không có nút lưu.
 Future<void> openMessageImageGallery(
   BuildContext context, {
   required List<MessageAttachment> attachments,
   required int initialIndex,
   Uri? apiBaseUri,
   String? title,
+  bool canSave = true,
 }) {
   if (attachments.isEmpty) return Future.value();
   return Navigator.of(context).push<void>(
@@ -58,6 +61,7 @@ Future<void> openMessageImageGallery(
         attachments: attachments,
         initialIndex: initialIndex.clamp(0, attachments.length - 1),
         title: title ?? tr('Ảnh đã gửi', 'Sent photos'),
+        canSave: canSave,
       ),
     ),
   );
@@ -68,12 +72,14 @@ class _MessageImageGalleryScreen extends StatefulWidget {
     required this.attachments,
     required this.initialIndex,
     required this.title,
+    required this.canSave,
     this.apiBaseUri,
   });
 
   final List<MessageAttachment> attachments;
   final int initialIndex;
   final String title;
+  final bool canSave;
   final Uri? apiBaseUri;
 
   @override
@@ -137,7 +143,7 @@ class _MessageImageGalleryScreenState
           ],
         ),
         actions: [
-          if (isGallerySaveable(widget.attachments[_index]))
+          if (widget.canSave && isGallerySaveable(widget.attachments[_index]))
             IconButton(
               key: const ValueKey('gallery-save'),
               tooltip: tr('Lưu ảnh về máy', 'Save photo to device'),

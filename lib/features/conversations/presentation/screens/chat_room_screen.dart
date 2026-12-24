@@ -4292,6 +4292,7 @@ class _AttachmentQueuePreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final images = attachments.map(_pendingImage).nonNulls.toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: WebTuiSpacing.sm),
       child: SizedBox(
@@ -4307,6 +4308,54 @@ class _AttachmentQueuePreview extends StatelessWidget {
             final failed = item.status == MessageAttachmentUploadStatus.failed;
             final uploading =
                 item.status == MessageAttachmentUploadStatus.uploading;
+            final status = [
+              if (size != null) messageFileSizeText(size),
+              item.compressing
+                  ? tr('Đang nén…', 'Compressing…')
+                  : _attachmentUploadLabel(item.status),
+            ].join(' · ');
+            final summary = Row(
+              children: [
+                _PendingAttachmentPreview(item: item, failed: failed),
+                const SizedBox(width: WebTuiSpacing.sm),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name.isEmpty ? 'Attachment' : name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: WebTuiTypography.labelSmall.copyWith(
+                          color: WebTuiColors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: WebTuiTypography.labelSmall.copyWith(
+                          color: failed
+                              ? WebTuiColors.danger
+                              : WebTuiColors.textMuted,
+                        ),
+                      ),
+                      if (uploading)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: LinearProgressIndicator(
+                            value: item.progress <= 0 ? null : item.progress,
+                            minHeight: 3,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+            final image = _pendingImage(item);
             return Container(
               width: 220,
               padding: const EdgeInsets.all(WebTuiSpacing.sm),
@@ -4321,47 +4370,23 @@ class _AttachmentQueuePreview extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  _PendingAttachmentPreview(item: item, failed: failed),
-                  const SizedBox(width: WebTuiSpacing.sm),
                   Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name.isEmpty ? 'Attachment' : name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: WebTuiTypography.labelSmall.copyWith(
-                            color: WebTuiColors.textPrimary,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        Text(
-                          [
-                            if (size != null) messageFileSizeText(size),
-                            item.compressing
-                                ? tr('Đang nén…', 'Compressing…')
-                                : _attachmentUploadLabel(item.status),
-                          ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: WebTuiTypography.labelSmall.copyWith(
-                            color: failed
-                                ? WebTuiColors.danger
-                                : WebTuiColors.textMuted,
-                          ),
-                        ),
-                        if (uploading)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: LinearProgressIndicator(
-                              value: item.progress <= 0 ? null : item.progress,
-                              minHeight: 3,
+                    child: image == null
+                        ? summary
+                        : _PendingImageButton(
+                            label:
+                                '${tr('Xem ảnh', 'View photo')} $name, $status',
+                            onTap: () => openMessageImageGallery(
+                              context,
+                              attachments: images,
+                              initialIndex: images.indexWhere(
+                                (other) => other.id == image.id,
+                              ),
+                              title: tr('Ảnh chờ gửi', 'Photos to send'),
+                              canSave: false,
                             ),
+                            child: summary,
                           ),
-                      ],
-                    ),
                   ),
                   if (failed)
                     IconButton(
@@ -4379,6 +4404,66 @@ class _AttachmentQueuePreview extends StatelessWidget {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Ảnh chờ gửi, dựng thành tệp của tin để màn xem ảnh mở thẳng bản trên máy.
+/// Tệp khác, hoặc ảnh không còn đường dẫn trên máy: null.
+MessageAttachment? _pendingImage(MessageAttachmentUploadItem item) {
+  final picked = item.picked;
+  if (picked == null || picked.path.trim().isEmpty) return null;
+  final id = 'local-${item.clientAttachmentId}';
+  final now = DateTime.now();
+  final attachment = MessageAttachment(
+    id: id,
+    workspaceId: '',
+    messageId: '',
+    fileId: id,
+    createdAt: now,
+    file: UploadedMessageFile(
+      id: id,
+      name: picked.fileName,
+      mimeType: picked.mimeType,
+      byteSize: picked.byteSize,
+      downloadPath: '',
+      createdAt: now,
+      status: 'local-preview',
+      localPath: picked.path,
+    ),
+  );
+  return picked.kind == MessageAttachmentKind.image && attachment.isImage
+      ? attachment
+      : null;
+}
+
+/// Phần ảnh + tên của ô ảnh chờ gửi: chạm để xem lớn. Nút gỡ / thử lại nằm ngoài.
+class _PendingImageButton extends StatelessWidget {
+  const _PendingImageButton({
+    required this.label,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(WebTuiRadii.md),
+          onTap: onTap,
+          child: child,
         ),
       ),
     );
