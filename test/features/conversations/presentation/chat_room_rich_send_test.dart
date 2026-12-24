@@ -244,6 +244,84 @@ void main() {
       expect(find.byKey(const Key('chat_composer_sticker')), findsNothing);
     });
   });
+
+  group('ảnh gửi từ ô soạn tin (UI thật)', () {
+    // Bấm nút ảnh rồi "Chụp ảnh"; trả các nguồn ảnh app đã mở.
+    Future<List<MessageAttachmentPickSource>> pickIn(
+      WidgetTester tester, {
+      required String sessionChannelId,
+    }) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final picker = _Picker();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ..._baseOverrides(
+              _Repo(
+                channels: [
+                  ConversationSummary(
+                    id: 'bot-1',
+                    workspaceId: 'ws-1',
+                    channelId: 'bot-1',
+                    kind: ConversationKind.channel,
+                    title: 'Bot Kế toán',
+                    preview: '',
+                    updatedAt: _at,
+                    slug: 'bot-ke-toan',
+                    privateSessionMode: true,
+                    sessionChannelId: sessionChannelId,
+                  ),
+                ],
+              ),
+              picker: picker,
+            ),
+            activeServerDiscoveryProvider.overrideWithValue(_discovery()),
+            moderationControllerProvider('ws-1').overrideWith(
+              (ref) => ModerationController.forTesting(
+                workspaceId: 'ws-1',
+                initialState: const ModerationState(),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: WebTuiTheme.light(),
+            // Mở từ thông báo: phòng chỉ biết mã kênh.
+            home: const ChatRoomScreen(
+              workspaceId: 'ws-1',
+              channelId: 'ch-1',
+              title: 'Phòng thử',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat_composer_image')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('chat_composer_attach')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chụp ảnh'));
+      await tester.pumpAndSettle();
+      return picker.sources;
+    }
+
+    testWidgets('phòng Bot Kế toán: ảnh hoá đơn gửi nét như quét tài liệu', (
+      tester,
+    ) async {
+      expect(await pickIn(tester, sessionChannelId: 'ch-1'), [
+        MessageAttachmentPickSource.documentGallery,
+        MessageAttachmentPickSource.documentScan,
+      ]);
+    });
+
+    testWidgets('phòng khác: ảnh gửi gọn như trước', (tester) async {
+      expect(await pickIn(tester, sessionChannelId: 'phong-bot'), [
+        MessageAttachmentPickSource.gallery,
+        MessageAttachmentPickSource.camera,
+      ]);
+    });
+  });
 }
 
 SelfHostedServerDiscovery _discovery() => SelfHostedServerDiscovery(
@@ -280,7 +358,7 @@ ConversationSummary _conversation({required bool e2ee}) => ConversationSummary(
   e2ee: e2ee,
 );
 
-List<Override> _baseOverrides(_Repo repo) => [
+List<Override> _baseOverrides(_Repo repo, {_Picker? picker}) => [
   appConfigProvider.overrideWithValue(
     AppConfig(
       flavor: AppFlavor.dev,
@@ -300,7 +378,9 @@ List<Override> _baseOverrides(_Repo repo) => [
   ),
   messageMediaUploaderProvider.overrideWithValue(_Uploader()),
   messageAttachmentRepositoryProvider.overrideWithValue(_Attachments()),
-  messageAttachmentPickerRepositoryProvider.overrideWithValue(_Picker()),
+  messageAttachmentPickerRepositoryProvider.overrideWithValue(
+    picker ?? _Picker(),
+  ),
   messageVoiceRecorderRepositoryProvider.overrideWithValue(_Recorder()),
   callRepositoryProvider.overrideWithValue(_Calls()),
   richMessageRepositoryProvider.overrideWithValue(_Rich()),
@@ -316,14 +396,15 @@ typedef _Call = ({
 });
 
 final class _Repo implements ConversationRepository {
-  _Repo({this.results = const [], this.gate});
+  _Repo({this.results = const [], this.gate, this.channels = const []});
 
   /// Kết quả lần gửi thứ n; hết danh sách thì thành công.
   final List<Result<ChatMessage>> results;
   final Completer<Result<ChatMessage>>? gate;
+  final List<ConversationSummary> channels;
   final List<_Call> calls = [];
 
-  // Phòng chat đọc danh sách hội thoại (vai trò nhóm, chế độ nhắn): trả rỗng.
+  // Phòng chat đọc danh sách hội thoại (vai trò nhóm, chế độ nhắn).
   @override
   Future<Result<List<ConversationSummary>>> listDirectConversations({
     required String workspaceId,
@@ -332,7 +413,7 @@ final class _Repo implements ConversationRepository {
   @override
   Future<Result<List<ConversationSummary>>> listChannels({
     required String workspaceId,
-  }) async => const Success([]);
+  }) async => Success(channels);
 
   @override
   Future<Result<List<ContactSummary>>> listContacts() async =>
@@ -486,8 +567,15 @@ final class _Attachments implements MessageAttachmentRepository {
 }
 
 final class _Picker implements MessageAttachmentPickerRepository {
+  final List<MessageAttachmentPickSource> sources = [];
+
   @override
-  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+  Future<Result<PickedMessageAttachment?>> pick(
+    MessageAttachmentPickSource source,
+  ) async {
+    sources.add(source);
+    return const Success(null);
+  }
 }
 
 final class _Recorder implements MessageVoiceRecorderRepository {

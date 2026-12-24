@@ -28,13 +28,15 @@ final class ImagePickerMessageAttachmentRepository
         return await _pickVideo();
       }
       final documentScan = source == MessageAttachmentPickSource.documentScan;
+      final document =
+          documentScan || source == MessageAttachmentPickSource.documentGallery;
       final image = await _picker.pickImage(
         source: source == MessageAttachmentPickSource.camera || documentScan
             ? ImageSource.camera
             : ImageSource.gallery,
-        imageQuality: documentScan ? 92 : 82,
-        maxHeight: documentScan ? 2400 : 1600,
-        maxWidth: documentScan ? 2400 : 1600,
+        imageQuality: document ? 92 : 82,
+        maxHeight: document ? 2400 : 1600,
+        maxWidth: document ? 2400 : 1600,
       );
       if (image == null) {
         return const Success(null);
