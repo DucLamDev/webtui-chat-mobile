@@ -3,6 +3,11 @@
 Mỗi lần sửa (mỗi Pull Request): tăng VERSION (sửa lỗi → số cuối, tính năng → số giữa) và thêm đúng một mục mới ở đầu
 danh sách, theo mẫu bên dưới. Hàng chờ gộp tự đổi sang số kế tiếp khi hai nhánh cùng lấy một số.
 
+## 1.96.0 · 24/12/2026
+### Chạm vào ảnh chờ gửi để xem lớn trước khi gửi
+- Ảnh đã chọn trong ô soạn tin nay chạm vào là xem được bản lớn: chụm hai ngón để phóng to, vuốt ngang để sang ảnh chờ gửi khác.
+- Nút × gỡ ảnh và nút gửi lại khi lỗi vẫn ở chỗ cũ, chạm vào không mở ảnh.
+
 ## 1.95.1 · 24/12/2026
 ### Ảnh hoá đơn gửi cho Bot Kế toán nét hơn
 - Chụp ảnh hoặc chọn ảnh trong phòng Bot Kế toán thì app gửi ảnh rộng tới 2400 điểm ảnh, nét như "Quét tài liệu", để bot đọc đúng chữ số
