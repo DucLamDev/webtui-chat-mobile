@@ -22,6 +22,7 @@ import '../../../../design_system/tokens/webtui_typography.dart';
 import '../../../../l10n/app_strings.dart';
 import '../../../customer_tickets/application/customer_ticket_channel_route.dart';
 import '../../../customer_tickets/presentation/controllers/customer_ticket_access_provider.dart';
+import '../../../invoices/presentation/invoice_bot_room.dart';
 import '../../../moderation/presentation/controllers/moderation_controller.dart';
 import '../../../moderation/presentation/widgets/moderation_actions.dart';
 import '../../../my_notes/presentation/widgets/save_message_to_my_note.dart';
@@ -312,6 +313,21 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
       if (item.channelId == widget.channelId) return item.noticeBot;
     }
     return false;
+  }
+
+  /// Phòng riêng của mình với Bot Kế toán: ảnh gửi vào đây là hoá đơn, máy
+  /// phải đọc được từng chữ số.
+  bool _isInvoiceBotRoom(String workspaceId) {
+    final home = conversationHomeControllerProvider(workspaceId);
+    return ref.exists(home) &&
+        ref
+            .read(home)
+            .channels
+            .any(
+              (item) =>
+                  item.slug == invoiceBotChannelSlug &&
+                  item.sessionChannelId == widget.channelId,
+            );
   }
 
   /// Ảnh nhóm mới nhất trong danh sách hội thoại đã tải (đổi ảnh nhóm /
@@ -821,7 +837,9 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
         onDraftChanged: controller.updateDraft,
         onThreadDraftChanged: controller.updateThreadDraft,
         onPickAttachment: filesEnabled
-            ? controller.pickAttachment
+            ? (source) => controller.pickAttachment(
+                _isInvoiceBotRoom(workspaceId) ? source.forDocument : source,
+              )
             : (_) => _showCapabilityUnavailable(
                 context,
                 tr(

@@ -185,7 +185,21 @@ final class ChatMessage {
 
 enum MessageAttachmentKind { image, video, audio, file }
 
-enum MessageAttachmentPickSource { camera, gallery, video, file, documentScan }
+enum MessageAttachmentPickSource {
+  camera,
+  gallery,
+  video,
+  file,
+  documentScan,
+  documentGallery;
+
+  /// Cùng nguồn, nhưng ảnh là giấy tờ cần đọc chữ nên gửi nét hơn ảnh thường.
+  MessageAttachmentPickSource get forDocument => switch (this) {
+    camera => documentScan,
+    gallery => documentGallery,
+    _ => this,
+  };
+}
 
 enum MessageAttachmentUploadStatus {
   queued,
